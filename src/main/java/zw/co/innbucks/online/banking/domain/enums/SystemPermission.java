@@ -112,6 +112,11 @@ public enum SystemPermission {
 	// ----- back office: onboarding and client maintenance (dual control) -----
 	// Two pairs, not one: an admin must be able to hand out the right to CAPTURE onboarding without
 	// also handing out the right to change a live client's users, mandates or details.
+	//
+	// The read permission is not decoration. This queue is the record of who captured a change to a
+	// client and who approved it — exactly the evidence an auditor or a reviewer asks for — so it has
+	// to be readable by somebody who may act on none of it.
+	ONBOARDING_VIEW("View captured client changes and who approved them", BACK_OFFICE, "Onboarding"),
 	ONBOARDING_INITIATE("Capture client onboarding (users, accounts, tiers)", BACK_OFFICE, "Onboarding"),
 	ONBOARDING_APPROVE("Verify and approve or reject client onboarding", BACK_OFFICE, "Onboarding"),
 	CLIENT_MAINTAIN_INITIATE("Capture changes to a client's users or details", BACK_OFFICE, "Onboarding"),

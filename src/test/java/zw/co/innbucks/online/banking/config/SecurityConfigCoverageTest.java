@@ -205,7 +205,7 @@ class SecurityConfigCoverageTest {
 
 		// the GET rule must stay BELOW every decision rule, and must never become verb-less — a
 		// verb-less variant of it would hand approve and reject to anyone who can read the queue
-		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/onboarding/requests/approve\""))
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/onboarding/requests/initiate/approval\""))
 				.isLessThan(positionOf("\"/api/back-office/onboarding/requests/**\""));
 		assertThat(source).doesNotContain(".requestMatchers(\"/api/back-office/onboarding/**\")",
 				".requestMatchers(\"/api/back-office/onboarding/requests/**\")");

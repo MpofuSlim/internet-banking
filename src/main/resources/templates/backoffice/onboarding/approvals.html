@@ -203,10 +203,12 @@
                         <i class="bi-x-circle me-1"></i> Withdraw
                     </button>
                     <button type="button" class="btn btn-soft-danger d-none" id="rejectRequestBtn"
+                            sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ONBOARDING_APPROVE', 'CLIENT_MAINTAIN_APPROVE')"
                             data-bs-toggle="modal" data-bs-target="#rejectRequestModal">
                         <i class="bi-x-lg me-1"></i> Reject
                     </button>
-                    <button type="button" class="btn btn-soft-success d-none" id="approveRequestBtn">
+                    <button type="button" class="btn btn-soft-success d-none" id="approveRequestBtn"
+                            sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ONBOARDING_APPROVE', 'CLIENT_MAINTAIN_APPROVE')">
                         <i class="bi-check2-circle me-1"></i> Approve
                     </button>
                 </div>

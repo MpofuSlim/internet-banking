@@ -176,8 +176,8 @@ public class SecurityConfig {
 						// what became of their own captures, and the queue is the only place that says so.
 						.requestMatchers(HttpMethod.GET, "/back-office/onboarding/approvals",
 								"/api/back-office/onboarding/requests/**")
-							.hasAnyAuthority("ROLE_ADMIN", "ONBOARDING_APPROVE", "CLIENT_MAINTAIN_APPROVE",
-									"ONBOARDING_INITIATE", "CLIENT_MAINTAIN_INITIATE")
+							.hasAnyAuthority("ROLE_ADMIN", "ONBOARDING_VIEW", "ONBOARDING_APPROVE",
+									"CLIENT_MAINTAIN_APPROVE", "ONBOARDING_INITIATE", "CLIENT_MAINTAIN_INITIATE")
 
 						// ---- STP messages portal (read view of the MT103 traffic, proxied to
 						// trustlink-integration). GET only on purpose: the non-GET methods deliberately

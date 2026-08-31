@@ -87,8 +87,7 @@ public class BackOfficeOnboardingApiController {
 		// Keyed on the client: a tier save replaces the whole ruleset, so two pending saves for one
 		// client are two people writing over each other.
 		return ResponseEntity.ok(service.submit(BackOfficeOperation.CONFIGURE_APPROVAL_TIERS, clientId, clientId,
-				String.format("%d approval tiers", request.getTiers() == null ? 0 : request.getTiers().size()),
-				request));
+				request.describe(), request));
 	}
 
 	@PostMapping("individual")

@@ -102,7 +102,7 @@ public class ClientApiController extends AbstractApi<ParticipantDto, Participant
 	}
 
 	@PutMapping(value = "/status")
-	ResponseEntity<ActionResponseDto> updateClientStatus(@RequestBody StatusUpdateDto request)
+	ResponseEntity<ActionResponseDto> updateClientStatus(@Valid @RequestBody StatusUpdateDto request)
 			throws ValidationException {
 
 		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.CHANGE_CLIENT_STATUS,

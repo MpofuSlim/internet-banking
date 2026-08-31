@@ -64,8 +64,7 @@ public class BackOfficeApprovalTierApiController {
 
 		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.CONFIGURE_APPROVAL_TIERS,
 				clientId, clientId,
-				String.format("%d approval tiers", request.getTiers() == null ? 0 : request.getTiers().size()),
-				request));
+				request.describe(), request));
 	}
 
 	@SneakyThrows

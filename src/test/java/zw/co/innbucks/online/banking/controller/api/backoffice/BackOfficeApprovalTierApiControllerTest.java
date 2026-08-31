@@ -117,7 +117,7 @@ class BackOfficeApprovalTierApiControllerTest {
 			// The tier configuration belongs to the client itself, so it is both the client and the
 			// target of the request.
 			verify(changeRequestService).submit(eq(BackOfficeOperation.CONFIGURE_APPROVAL_TIERS),
-					eq(CLIENT_ID), eq(CLIENT_ID), eq("1 approval tiers"),
+					eq(CLIENT_ID), eq(CLIENT_ID), eq("1 approval tier"),
 					any(SaveApprovalTiersRequest.class));
 			verify(service, never()).saveTiers(anyString(), any());
 		}
