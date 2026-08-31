@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeChangeRequestStatus;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeChangeRequest;
 
 import java.util.Optional;
@@ -13,12 +14,19 @@ import java.util.Optional;
 public interface BackOfficeChangeRequestRepository extends JpaCrudRepository<BackOfficeChangeRequest> {
 
 	/**
-	 * The one-in-flight guard for operations that edit an existing thing: a second pending request on
-	 * the same target is refused, so two makers cannot queue conflicting edits for one checker to
-	 * untangle.
+	 * The one-in-flight guard for operations that edit an existing thing: a second pending request for
+	 * the same record AND the same operation is refused, so two makers cannot queue conflicting edits
+	 * for one checker to untangle.
+	 *
+	 * <p>Scoped to the operation deliberately. Several operations target the client id itself — details,
+	 * status, conversion, individual deletion — so an unqualified key would let a routine details edit
+	 * waiting in the queue block an urgent deactivation of the same client, which is the one change
+	 * nobody can afford to have queued behind another. A change to the same record by a DIFFERENT
+	 * operation is still caught at apply time by the snapshot comparison, which is the check that
+	 * actually protects against overwriting somebody else's work.
 	 */
-	Optional<BackOfficeChangeRequest> findFirstByTargetIdAndStatus(String targetId,
-	                                                               BackOfficeChangeRequestStatus status);
+	Optional<BackOfficeChangeRequest> findFirstByTargetIdAndOperationAndStatus(
+			String targetId, BackOfficeOperation operation, BackOfficeChangeRequestStatus status);
 
 	long countByStatus(BackOfficeChangeRequestStatus status);
 

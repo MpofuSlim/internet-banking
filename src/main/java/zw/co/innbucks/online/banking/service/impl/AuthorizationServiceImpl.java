@@ -84,7 +84,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				|| Action.STP_MESSAGE_RESUBMIT == actionRequest.getAction()
 				|| Action.STP_MESSAGE_REPAIR == actionRequest.getAction()
 				|| Action.STP_MESSAGE_REPROCESS == actionRequest.getAction()
-				|| Action.INVOICE_DISCOUNTING == actionRequest.getAction())) {
+				|| Action.INVOICE_DISCOUNTING == actionRequest.getAction()
+				// Without these two the maker gate below never runs for a client change, leaving the
+				// URL rules as the only thing standing between any signed-in back office user and
+				// capturing one. Every action whose initiate permission is worth checking belongs here.
+				|| Action.CLIENT_ONBOARDING == actionRequest.getAction()
+				|| Action.CLIENT_MAINTENANCE == actionRequest.getAction())) {
 
 			boolean isClientInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
 					&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));

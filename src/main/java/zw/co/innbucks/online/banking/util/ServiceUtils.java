@@ -755,7 +755,7 @@ public class ServiceUtils {
 
 	/** The maker is told what happened after their capture was approved — applied, or not. */
 	public static String getBackOfficeChangeOutcomeEmailNotification(
-			BackOfficeChangeRequest request, String decidedBy, String appBaseUrl) {
+			BackOfficeChangeRequest request, String decidedBy, String capturedByName, String appBaseUrl) {
 
 		boolean applied = BackOfficeChangeRequestStatus.COMPLETED == request.getStatus();
 
@@ -766,7 +766,7 @@ public class ServiceUtils {
 						? "The change you captured has been approved and applied:"
 						: "The change you captured was approved, but it could not be applied:"));
 
-		emailBuilder.append(backOfficeChangeSummary(request));
+		emailBuilder.append(backOfficeChangeSummary(request, capturedByName));
 		emailBuilder.append(String.format("<h4>Approved By: %s</h4>", escapeEmailHtml(decidedBy)));
 
 		if (!applied) {
@@ -789,6 +789,17 @@ public class ServiceUtils {
 	/** The three client-change emails describe the same request the same way — one builder, no drift. */
 	private static String backOfficeChangeSummary(BackOfficeChangeRequest request) {
 
+		return backOfficeChangeSummary(request, null);
+	}
+
+	/**
+	 * @param capturedByName the maker, named when the recipient is not already the maker. The services
+	 *                       that apply an approved change record the CHECKER as the actor, so an
+	 *                       approval notice that never names the maker leaves "who asked for this?"
+	 *                       answerable only by going back to the queue.
+	 */
+	private static String backOfficeChangeSummary(BackOfficeChangeRequest request, String capturedByName) {
+
 		var summary = new StringBuilder();
 		summary.append(String.format("<h4>Change: %s</h4>", getDisplayText(String.valueOf(request.getOperation()))));
 
@@ -797,6 +808,9 @@ public class ServiceUtils {
 		}
 		if (StringUtils.isNotBlank(request.getDisplayName())) {
 			summary.append(String.format("<h4>Record: %s</h4>", escapeEmailHtml(request.getDisplayName())));
+		}
+		if (StringUtils.isNotBlank(capturedByName)) {
+			summary.append(String.format("<h4>Captured By: %s</h4>", escapeEmailHtml(capturedByName)));
 		}
 		return summary.toString();
 	}

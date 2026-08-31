@@ -7,6 +7,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 import zw.co.innbucks.core.exception.ValidationException;
@@ -43,10 +44,12 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
 import java.util.EnumMap;
+import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.Set;
 
 /**
@@ -76,9 +79,6 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	 */
 	private static final Set<ActionStatus> CANCELLABLE_ACTION_STATUSES =
 			Set.of(ActionStatus.PENDING, ActionStatus.PARTIALLY_APPROVED);
-
-	private static final String ALREADY_PENDING =
-			"There is already a change awaiting approval for this record — wait for it to be decided or cancelled";
 
 	private static final String TARGET_MOVED =
 			"This record was changed by someone else while the request was waiting — capture it again";
@@ -172,6 +172,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	}
 
 	@Override
+	@SneakyThrows
 	public ActionResponseDto submit(BackOfficeOperation operation, String clientId, String targetId,
 	                                String displayName, Object payload) throws ValidationException {
 
@@ -193,7 +194,12 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 
 		// Handler validation first: an impossible request must be refused on the maker's screen, not
 		// discovered by a checker who has already approved it.
-		handler.validate(request);
+		try {
+			handler.validate(request);
+		} catch (Exception e) {
+			auditDenied(profile, request, e.getMessage());
+			throw e;
+		}
 
 		// Dual control switched off: apply the change here and now, exactly as the screen did before
 		// this gate existed. Keeping the fallback INSIDE the service means the browser never has to
@@ -205,11 +211,20 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 
 		request.setBeforeSnapshot(handler.snapshot(request));
 
-		// One in-flight change per record: two makers editing the same user leaves the checker holding
-		// two conflicting proposals, and whichever is approved second silently undoes the first.
-		if (targetId != null && repository.findFirstByTargetIdAndStatus(targetId,
-				BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION).isPresent()) {
-			throw new ValidationException(ALREADY_PENDING);
+		// One in-flight change per record PER OPERATION: two makers editing the same user leaves the
+		// checker holding two conflicting proposals, and whichever is approved second silently undoes
+		// the first. Keyed on the operation as well as the record because several operations target
+		// the client id itself — an unqualified key would let a routine details edit sitting in the
+		// queue block an urgent deactivation of the same client. Cross-operation staleness is still
+		// caught at apply time by the snapshot comparison.
+		if (targetId != null) {
+			var inFlight = repository.findFirstByTargetIdAndOperationAndStatus(targetId, operation,
+					BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION);
+			if (inFlight.isPresent()) {
+				var refusal = alreadyPending(operation);
+				auditDenied(profile, request, refusal);
+				throw new ValidationException(refusal);
+			}
 		}
 
 		BackOfficeChangeRequest saved;
@@ -220,7 +235,9 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 			// index is what actually makes the duplicate impossible; the loser lands here and is given
 			// the same refusal as the maker who simply arrived second.
 			log.info("Concurrent {} request refused for target {}", operation, targetId);
-			throw new ValidationException(ALREADY_PENDING);
+			var refusal = alreadyPending(operation);
+			auditDenied(profile, request, refusal);
+			throw new ValidationException(refusal);
 		}
 
 		var queuedAction = QueuedAction.builder()
@@ -235,16 +252,25 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 				.groupId(WebUtil.getGroupId())
 				.build();
 
-		// No amount: onboarding a client is not a payment. Both actions are listed as amount-less in
-		// the engine, so a tiered back office still resolves a tier for them.
-		var actionResponse = authorizationService.initiateAction(queuedAction);
+		ActionResponseDto actionResponse;
+		try {
+			// No amount: onboarding a client is not a payment. Both actions are listed as amount-less in
+			// the engine, so a tiered back office still resolves a tier for them.
+			actionResponse = authorizationService.initiateAction(queuedAction);
+		} catch (Exception e) {
+			// The engine refuses a maker over their pending-request limit by THROWING, and a checked
+			// exception does not roll this transaction back — so without this the row above would
+			// commit as pending with no action to decide it, blocking that record for good and giving
+			// nobody a way to clear it. Close the row on the way past, then let the refusal travel.
+			log.warn("Queueing the {} request for target {} failed: {}", operation, targetId, e.getMessage());
+			closeUnqueuedRow(profile, saved, e.getMessage());
+			throw e;
+		}
 
 		if (!ResponseCodes.SUCCESS.equalsIgnoreCase(actionResponse.getResponseCode())) {
-			// The request row must not linger as pending when the action was never queued (forbidden,
-			// pending-request limit, invalid participant, ...).
-			saved.setStatus(BackOfficeChangeRequestStatus.REJECTED);
-			saved.setFailureMessage(actionResponse.getResponseDescription());
-			put(saved);
+			// The same hazard by the other route: a refusal returned rather than thrown (forbidden,
+			// invalid participant, ...) must not leave the row looking like work awaiting a checker.
+			closeUnqueuedRow(profile, saved, actionResponse.getResponseDescription());
 			return actionResponse;
 		}
 
@@ -269,6 +295,47 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 				.twoFactorAuthEnabled(actionResponse.isTwoFactorAuthEnabled())
 				.responseDescription("Submitted for approval — it takes effect once another officer approves it.")
 				.build();
+	}
+
+	/** Names the operation already holding the record, so the maker knows what to go and look for. */
+	private static String alreadyPending(BackOfficeOperation blocking) {
+
+		return String.format("There is already a %s awaiting approval for this record — wait for it to be "
+				+ "decided or cancelled", WebUtil.getDisplayText(String.valueOf(blocking)).toLowerCase(Locale.ROOT));
+	}
+
+	/**
+	 * Closes a row whose action never made it onto the queue. A row left at pending with nothing to
+	 * decide it is work nobody can approve and nobody can withdraw, and it holds the one-in-flight
+	 * guard against that record indefinitely.
+	 */
+	private void closeUnqueuedRow(OperationProfile profile, BackOfficeChangeRequest request, String reason) {
+
+		request.setStatus(BackOfficeChangeRequestStatus.REJECTED);
+		request.setFailureMessage(reason);
+		put(request);
+		auditDenied(profile, request, reason);
+	}
+
+	/**
+	 * Records a capture that was refused before it ever became work. Published as its own event
+	 * because a refusal leaves no row a reader can later find — without this, an operator repeatedly
+	 * turned away at the door is invisible, which is exactly the pattern worth being able to see.
+	 */
+	private void auditDenied(OperationProfile profile, BackOfficeChangeRequest request, String reason) {
+
+		var event = AuditEvent.builder()
+				.action(profile.requested())
+				.result(AuditResult.DENIED)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(request.getId())
+				.failureReason(reason)
+				.build();
+		event.with("operation", request.getOperation());
+		event.with("clientId", request.getClientId());
+		event.with("targetId", request.getTargetId());
+		event.with("displayName", request.getDisplayName());
+		auditEventPublisher.publish(event);
 	}
 
 	/**
@@ -315,11 +382,14 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 		return authorizationService.initiateActionApproval(queuedAction);
 	}
 
-	// Default propagation, unlike the STP equivalent: every handler here is a local database mutation
-	// plus an asynchronous email, so there is no external call whose failure could mark an enclosing
-	// transaction rollback-only and vaporise the committed-looking status writes. Give a handler an
-	// upstream call one day and this needs the same NOT_SUPPORTED treatment.
+	// NOT_SUPPORTED for the same reason as the STP actions: authorizeAction commits the checker's
+	// decision in its own short transaction, and the handler then runs OUTSIDE any transaction of
+	// ours. A handler failing on a database constraint marks its own transaction rollback-only, and
+	// under shared propagation that verdict would take the catch block's FAILED write down with it —
+	// so the checker sees a 500, the row stays pending, and the one-in-flight guard silently blocks
+	// that record for good. Outside a shared transaction the FAILED write commits on its own.
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public BackOfficeChangeRequest processApproval(ActionApprovalRequest request) {
 
 		return approvalDelegator.process(request, new ApprovalFlowHooks());
@@ -415,6 +485,34 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	public BackOfficeChangeRequestDto toDto(BackOfficeChangeRequest request) {
 
 		return mapper.toDto(request, fullNameOf(request.getCreatedBy()));
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<BackOfficeChangeRequestDto> toDtos(List<BackOfficeChangeRequest> requests) {
+
+		if (CollectionUtils.isEmpty(requests)) {
+			return List.of();
+		}
+
+		// One lookup for the whole page. Resolving the maker's name row by row is a query per row on
+		// the busiest read in this subsystem, and nothing caches it — a queue of fifty is fifty
+		// round trips to render one screen.
+		var makerIds = requests.stream()
+				.map(BackOfficeChangeRequest::getCreatedBy)
+				.filter(Objects::nonNull)
+				.collect(Collectors.toSet());
+
+		Map<String, String> namesById = userService.getRepository().findAllById(makerIds).stream()
+				.collect(Collectors.toMap(User::getId,
+						user -> String.format("%s %s", user.getFirstName(), user.getLastName()).trim()));
+
+		return requests.stream()
+				// A maker whose account has since gone leaves their id showing rather than a blank
+				// column — the queue must still say who captured the work.
+				.map(request -> mapper.toDto(request,
+						namesById.getOrDefault(request.getCreatedBy(), request.getCreatedBy())))
+				.toList();
 	}
 
 	/**
@@ -529,6 +627,12 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 				event.with("clientId", request.getClientId());
 				event.with("displayName", request.getDisplayName());
 				event.with("affectedId", affectedId);
+				// The services the handler calls stamp the CHECKER as the actor — they run on this
+				// thread and know nothing of the capture — so the maker is recorded here explicitly.
+				// Without it, answering "who asked for this user to exist?" means correlating audit
+				// records by timestamp, which is exactly the archaeology the trail exists to avoid.
+				event.with("capturedBy", request.getCreatedBy());
+				event.with("capturedByName", fullNameOf(request.getCreatedBy()));
 				auditEventPublisher.publish(event);
 
 			} catch (Exception e) {
@@ -635,7 +739,8 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 								WebUtil.getDisplayText(String.valueOf(request.getOperation())), outcome,
 								WebUtil.getParticipantName()),
 						ServiceUtils.getBackOfficeChangeOutcomeEmailNotification(request,
-								WebUtil.getUserFullName(), serviceConfig.getAppBaseUrl()), true));
+								WebUtil.getUserFullName(), fullNameOf(request.getCreatedBy()),
+								serviceConfig.getAppBaseUrl()), true));
 	}
 
 	@SneakyThrows

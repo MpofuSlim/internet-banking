@@ -10,6 +10,8 @@ import zw.co.innbucks.online.banking.domain.enums.BackOfficeChangeRequestStatus;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeChangeRequest;
 
+import java.util.List;
+
 /**
  * Dual control over back office changes to a client: the maker captures, a second officer decides,
  * and only then does anything actually happen to the client's record.
@@ -55,4 +57,11 @@ public interface BackOfficeChangeRequestService {
 	BackOfficeChangeRequest getRequest(String requestId) throws ValidationException;
 
 	BackOfficeChangeRequestDto toDto(BackOfficeChangeRequest request);
+
+	/**
+	 * One page of requests as DTOs. Exists so the maker NAMES are resolved in a single lookup for the
+	 * whole page rather than one query per row — the queue is the busiest read in this subsystem and
+	 * the per-row lookup is not cached.
+	 */
+	List<BackOfficeChangeRequestDto> toDtos(List<BackOfficeChangeRequest> requests);
 }
