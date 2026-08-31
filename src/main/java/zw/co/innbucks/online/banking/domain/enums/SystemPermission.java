@@ -109,6 +109,15 @@ public enum SystemPermission {
 	APPROVAL_TIERS_VIEW("View approval tiers and their audit log", BACK_OFFICE, "Approval tiers"),
 	APPROVAL_TIERS_MANAGE("Create and update approval tiers", BACK_OFFICE, "Approval tiers"),
 
+	// ----- back office: onboarding and client maintenance (dual control) -----
+	// Two pairs, not one: an admin must be able to hand out the right to CAPTURE onboarding without
+	// also handing out the right to change a live client's users, mandates or details.
+	ONBOARDING_INITIATE("Capture client onboarding (users, accounts, tiers)", BACK_OFFICE, "Onboarding"),
+	ONBOARDING_APPROVE("Verify and approve or reject client onboarding", BACK_OFFICE, "Onboarding"),
+	CLIENT_MAINTAIN_INITIATE("Capture changes to a client's users or details", BACK_OFFICE, "Onboarding"),
+	CLIENT_MAINTAIN_APPROVE("Verify and approve or reject changes to a client's users or details",
+			BACK_OFFICE, "Onboarding"),
+
 	// ----- back office: administration -----
 	SYSTEM_SETTINGS_VIEW("View system settings", BACK_OFFICE, "System settings"),
 	SYSTEM_SETTINGS_MANAGE("Update system settings", BACK_OFFICE, "System settings"),

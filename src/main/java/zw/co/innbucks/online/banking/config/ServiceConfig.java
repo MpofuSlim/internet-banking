@@ -169,4 +169,14 @@ public class ServiceConfig {
 	// without unassigning departments from every user — for an emergency where cross-team approval
 	// is needed. The per-user null-department skip already covers gradual rollout.
 	private boolean departmentSegregationEnabled = true;
+
+	// Back office dual control on client onboarding and maintenance. When true every gated mutation
+	// is captured as a BackOfficeChangeRequest and applied only after a second officer approves —
+	// credentials included. Set false and the capture endpoints apply immediately again, which is
+	// the agreed rollback: if dual control ever blocks onboarding, ops restores the previous
+	// behaviour with a config flip instead of waiting for a redeploy.
+	//
+	// Deliberately a ServiceConfig flag and NOT a ClientFeature: the matrix gates CLIENT-facing
+	// capabilities per participant type, whereas this changes how back office staff work.
+	private boolean onboardingMakerCheckerEnabled = true;
 }
