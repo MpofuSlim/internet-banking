@@ -597,6 +597,10 @@
                                          th:src="@{/svg/illustrations-light/oc-error.svg}">
                                 </div>
                                 <h3 id="invoiceResponseMessageHeader"></h3>
+                                <!-- Same reference line every other client flow ends on (transfer.html's
+                                     tranReferenceHeader) — it is what a customer quotes when they call in,
+                                     and the invoice has one from the moment it is submitted. -->
+                                <h3 class="d-none" id="invoiceReferenceHeader"></h3>
                                 <div class="mx-auto">
                                     <a class="btn btn-soft-primary" id="viewInvoiceResultBtn">
                                         View Invoice Details

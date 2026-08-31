@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Existing environments need the accompanying database script, which carries the old bank-wide rates onto every existing supplier so that nobody's pricing changes on the day of the upgrade (docs/db/invoice-discounting-per-supplier-rates.sql)
 - Setting a customer's discounting limit is now a separate permission from reviewing their invoices
   - The credit team asked for this during testing: the people who decide how much a customer may borrow are not the people who review the individual invoices drawn against that limit, and until now one permission covered both
-  - Setting limits, facility expiry dates and the bank client ID now needs the new **Invoice Discounting Limits** permission; reviewing and approving invoices does not carry it
+  - Setting limits, facility expiry dates and the bank client ID now needs the new **Invoice Discounting Limits Manage** permission; reviewing and approving invoices does not carry it
   - Credit Officer and Credit Supervisor keep everything they had apart from limit setting; that separation is the point of the change
   - The permission is deliberately not part of any ready-made role — it is granted from Admin → Roles to whoever the credit team confirms does this job, rather than being handed to everyone who happens to hold a role name
   - For everyone else the Invoice Discounting settings on a corporate's record now open read-only, with the fields locked and the Save button removed, rather than accepting an edit and refusing it on save
@@ -38,8 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Downloading needs its own permission (Credit Supervisor) because the file carries customer names and settlement accounts out of the bank; existing environments need the accompanying database script before the button works (docs/db/invoice-discounting-export-role-grant.sql)
   - The date range is required for a download and is capped — 31 days by default, adjustable in System Settings
 - Invoice discounting payouts now run at any hour, any day
-  - The payout used to run only between 08:00 and 17:00 Monday to Friday, so an invoice confirmed at 16:58 on a Friday sat until Monday morning; the credit team asked during testing that money go out "anytime upon approval"
-  - A confirmed invoice is now paid within about five minutes whatever the time, including nights, weekends and public holidays
+  - The payout used to run only between 08:00 and 17:00 Monday to Friday, so an invoice approved at 16:58 on a Friday sat until Monday morning; the credit team asked during testing that money go out "anytime upon approval"
+  - An approved invoice is now paid within about five minutes whatever the time, including nights, weekends and public holidays
   - The number of attempts before a payout is given up on is unchanged, which does mean a payout can now run out of attempts overnight — so make sure the invoice notification recipients are set for each environment, otherwise nobody is emailed until someone next opens the Invoices screen
   - Existing environments: the old `app.job.schedule.invoice-disbursement` setting must be removed from configuration; the timer is now `app.job.schedule.invoice-disbursement-delay` and leaving the old one in place will stop the application starting
 - Customers approved for invoice discounting now have it in their menu
@@ -54,11 +54,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Estimated pricing no longer reads as a promise of what will be paid out
   - "You'll receive" on the submission form, and "Net Amount (Disbursed)" on the invoice page, both suggested the discount and fee are taken off the payment; they are not — the payout is the full approved amount and those charges are applied to the facility
   - Both now read "Estimated net proceeds", and the back-office copy is marked Indicative
+- The second approver's button on an invoice now says Approve, like every other back-office queue
+  - It said "Confirm", which read as a different, lesser action than the approval it actually is — telegraphic transfers have always called both review and approval steps Approve, and only one of them is ever on screen at a time
+- The invoice reference is now shown as soon as an invoice is submitted
+  - Every other request in the portal ends by showing you its reference; invoice discounting sent you to look it up, which is the number you would quote if you called in about it
 - Credit officers can turn an invoice down again
   - Reject was offered to anyone reviewing an invoice, but only a supervisor could actually use it — everyone else got a bare "Access denied" and no way to record the decision
   - Refusing an invoice is now open to both, matching how telegraphic transfers already work: two people are required to send money out of the bank, not to turn a request down
 - The invoice page no longer offers actions the person signed in cannot carry out
-  - Approve, Hold, Release, Confirm, Reject and Retry payout were shown to everyone who could open an invoice, read-only staff included, and each failed with "Access denied" when used
+  - Approve, Hold, Release, Reject and Retry payout were shown to everyone who could open an invoice, read-only staff included, and each failed with "Access denied" when used
   - Every action now appears only for staff holding the matching permission, and the Actions panel is left out altogether when none of them apply
 - The Invoice Discounting tab on a corporate's back-office record opens again
   - The tab was there and linked to, but selecting it returned "Page not found", so there was no way to set a supplier limit, an expiry date, a bank client ID or a debtor limit for any customer

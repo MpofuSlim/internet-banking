@@ -12,6 +12,7 @@ let actionIdHiddenInput, invoiceIdHiddenInput, tokenReferenceHiddenInput;
 let invoiceFinishFooter, viewInvoiceBtn, deferAuthBtn, invoiceAuthorizeDiv, invoiceAuthorizeBtn, authBackToEditBtn;
 let invoiceProcessingDisplayDiv, invoiceResponseDisplayDiv;
 let invoiceSuccessImageDiv, invoiceErrorImageDiv, invoiceResponseMessageHeader, viewInvoiceResultBtn;
+let invoiceReferenceHeader;
 
 let debtors = [];
 let readyToInitiate = false;
@@ -75,6 +76,7 @@ const setup = {
         invoiceErrorImageDiv = $('#invoiceErrorImageDiv');
         invoiceResponseMessageHeader = $('#invoiceResponseMessageHeader');
         viewInvoiceResultBtn = $('#viewInvoiceResultBtn');
+        invoiceReferenceHeader = $('#invoiceReferenceHeader');
     },
     bindEvents: () => {
         // Settlement account change → update currency (held in hidden input only)
@@ -321,6 +323,12 @@ const events = {
             success: function (response) {
                 if (isSuccessfulResponse(response)) {
                     invoiceResponseMessageHeader.text("Your invoice has been submitted successfully!");
+                    // approve returns the InvoiceDto, so this is the INVOICE reference (IBZ...), not the
+                    // 2FA token reference that shares the field name on the initiate response above.
+                    if (!isNullOrUndefined(response.reference)) {
+                        invoiceReferenceHeader.text(`Reference: ${response.reference}`);
+                        toggleElementVisibility('invoiceReferenceHeader', true);
+                    }
                     toggleElementsVisibility(['invoiceResponseDisplayDiv', 'invoiceSuccessImageDiv'], true);
                     toggleElementsVisibility(['invoiceProcessingDisplayDiv', 'invoiceErrorImageDiv']);
                 } else {

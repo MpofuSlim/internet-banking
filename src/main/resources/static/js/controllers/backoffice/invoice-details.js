@@ -54,8 +54,9 @@ const setup = {
 
         approveBtn.on('click', function () {
             const amountSuffix = approvedAmountDisplay ? ' of ' + approvedAmountDisplay : '';
-            confirmationPrompt(events.approveInvoice, 'Confirm Approval',
-                'This invoice was approved by a reviewer. Confirm to finalise the bank approval' + amountSuffix + '.');
+            confirmationPrompt(events.approveInvoice, 'Approve Invoice',
+                'This invoice has already been reviewed. Approving it now completes the bank approval'
+                + amountSuffix + '.');
         });
 
         rejectForm.on('submit', function (e) {

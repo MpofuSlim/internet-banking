@@ -477,11 +477,16 @@
                                                     <i class="bi-play-circle me-1"></i> Release Hold
                                                 </button>
 
-                                                <!-- PENDING_BANK_APPROVAL: Confirm (dual control) -->
+                                                <!-- PENDING_BANK_APPROVAL: the second leg (dual control).
+                                                     Labelled "Approve" like the reviewer's button above,
+                                                     which is the telegraphic-transfer mapping
+                                                     (processBtn/approveBtn both read "Approve"): the
+                                                     invoice status decides which single button renders,
+                                                     so the two never appear together. -->
                                                 <button type="button" class="btn btn-soft-success" id="approveBtn"
                                                         th:if="${invoice.status.name() eq 'PENDING_BANK_APPROVAL'}"
                                                         sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_APPROVE')">
-                                                    <i class="bi-check2-circle me-1"></i> Confirm
+                                                    <i class="bi-check2-circle me-1"></i> Approve
                                                 </button>
 
                                                 <!-- Reject — visible on all three statuses, to EITHER
@@ -566,7 +571,7 @@
                     </div>
                     <div class="modal-body">
                         <p class="text-muted mb-4">Confirm the approved amount. If you adjust it from the original,
-                            provide a reason. A second back-office user must confirm before the approval is final
+                            provide a reason. A second back-office user must approve before the bank approval is final
                             (dual control).</p>
 
                         <!-- Original Amount (read-only) -->
@@ -717,7 +722,7 @@
     </div>
     <!-- End Retry Disbursement Modal -->
 
-    <!-- Shared yes/no confirmation modal — drives Confirm (bank approval) and Release Hold via confirmationPrompt -->
+    <!-- Shared yes/no confirmation modal — drives Approve (the second, bank-approval leg) and Release Hold via confirmationPrompt -->
     <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
 </div>
 
