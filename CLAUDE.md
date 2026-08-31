@@ -373,6 +373,19 @@ public void processPendingBulkDebitBatches() { ... }
 //   "0 */5 9-11 ? * MON-FRI" (SWIFT messages) · "0 0 8 * * MON-FRI" (daily reports)
 ```
 
+⚠️ **A job's queued save of a row is a STALE SNAPSHOT, and core's `put()` is a field OVERLAY with no
+optimistic-lock protection inside a `@Transactional` service** (`get()` returns a managed entity, so the
+copied `@Version` is ignored). Unguarded, the snapshot's non-null fields silently win over whatever the
+row became while the save sat in the `ob-async` queue — that wrote `PROCESSING` back over a completed,
+bank-answered batch child and stuck a 6,000-entry prod batch (2026-08-28). Rules: (1) every
+`updateTransactionAsync(snapshot, expectedCurrentStatus)` names the status the caller loaded/claimed the
+row in — the save locks the row, compares, and DROPS the write with a loud log if it moved; (2) a
+sweeper that only needs to add a child row (the SAF job) writes THAT row and never re-saves the parent;
+(3) the batch summary buckets partition every child (pending is by EXCLUSION, failed is NULL-safe) and
+the reporter settles an answered-but-`PROCESSING` non-ZIPIT child via `settleAnsweredProcessingChildren`,
+so a lost status write can no longer hold a batch open. Diagnostic + recovery SQL for a stuck batch:
+`docs/db/stuck-batch-diagnose.sql`.
+
 ### Error Handling
 ```java
 // Global exception handling in GlobalControllerAdvice

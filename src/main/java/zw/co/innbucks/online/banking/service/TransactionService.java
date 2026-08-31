@@ -46,8 +46,25 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	@Async
 	void syncBatchApproval(Batch batch);
 
+	/**
+	 * Saves a job's in-memory copy of a transaction — but ONLY if the row is still in
+	 * {@code expectedCurrentStatus}, the state the caller loaded it in (or claimed it into). The copy is
+	 * a snapshot taken seconds or minutes earlier and this save is queued, so by the time it runs the
+	 * row may have moved on: a dispatch completed it, a user cancelled it, an approval sync advanced it.
+	 * Saving the snapshot anyway overlays its stale non-null fields onto the live row (core's
+	 * {@code put()} is a field overlay, and inside a transaction its version check is inert), which is
+	 * how a finished, bank-answered batch child was found sitting in PROCESSING with no way to complete
+	 * its batch. A refused save is logged loudly and dropped: the row already holds the newer truth.
+	 */
 	@Async
-	void updateTransactionAsync(Transaction transaction);
+	void updateTransactionAsync(Transaction snapshot, TranStatus expectedCurrentStatus);
+
+	/**
+	 * Completes any child of the batch whose dispatch finished (bank answer + processed stamp) but
+	 * whose terminal status write was lost, so the batch reporter can count it. Returns how many.
+	 * See {@code TransactionRepository#settleAnsweredProcessingChildren}.
+	 */
+	int settleAnsweredProcessingChildren(String batchId);
 
 	Transaction processApprovedTransaction(Transaction transaction);
 

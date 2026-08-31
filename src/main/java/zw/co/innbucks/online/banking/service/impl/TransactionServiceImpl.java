@@ -345,8 +345,39 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
-	public void updateTransactionAsync(Transaction transaction) {
-		put(transaction);
+	public void updateTransactionAsync(Transaction snapshot, TranStatus expectedCurrentStatus) {
+
+		// Lock, then compare, then overlay — all in this one transaction. The lock makes a concurrent
+		// bulk UPDATE (claim, cancel, approval sync) wait for the save rather than land between the
+		// check and the write. put() re-reads the row inside the same persistence context, so it
+		// overlays onto the locked instance.
+		var current = repository.lockById(snapshot.getId());
+
+		if (current.isEmpty()) {
+			log.error("Dropping queued save of transaction {}: row no longer exists", snapshot.getId());
+			return;
+		}
+
+		if (current.get().getStatus() != expectedCurrentStatus) {
+			// The row moved on while this save sat in the queue. Its newer state wins; writing the
+			// snapshot would regress it (the stuck-batch incident: PROCESSING written back over a
+			// completed, bank-answered child). WARN, not ERROR: under a queue backlog the verification
+			// poller legitimately re-verifies a row before its first save lands, and every duplicate
+			// is correctly dropped here — noise, not a fault. The line still names both states so a
+			// genuine regression attempt is recognisable.
+			log.warn("Dropping queued save of transaction {} (batch {}): row is {} but the caller last saw {}; "
+							+ "snapshot wanted {} / {}",
+					snapshot.getId(), snapshot.getBatchId(), current.get().getStatus(), expectedCurrentStatus,
+					snapshot.getStatus(), snapshot.getResponseCode());
+			return;
+		}
+
+		put(snapshot);
+	}
+
+	@Override
+	public int settleAnsweredProcessingChildren(String batchId) {
+		return repository.settleAnsweredProcessingChildren(batchId);
 	}
 
 	@Override

@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The entry appears only for customers enabled as a discounting supplier, and only where the feature is switched on for their customer type — everyone else sees no change
 
 ### Fixed
+- A batch payment can no longer sit at Auth Approved forever because of one entry the counters could not see
+  - A 6,000-entry payroll batch stuck on 28 August with 4,952 successful and 1,047 failed entries — one short of the total. That entry had been answered by the bank ("invalid account") but was left showing as still processing, so it counted as neither successful nor failed, and the batch could never close
+  - Cause: a background job that looks for failed wallet payments every 30 seconds had taken a copy of the entry mid-payment and saved that copy back 14 seconds later, over the top of the real outcome. The job now records only what it needs to (the reversal entry) and never rewrites the payment itself
+  - Every queued background save of a payment now first checks the payment is still in the state the job last saw it in, and drops the save with a loud log entry if it has since moved on — the same check also stops a verification result being written back over an entry the initiator has just cancelled
+  - The batch page's Successful / Failed / Pending counts now account for every entry: an entry still in flight shows under Pending instead of disappearing from all three, and a failed entry with no response code is counted as failed
+  - If an entry's bank answer has been recorded but its final status was lost, the batch reporter now settles it on its next pass so the batch can complete on its own
 - The pricing a customer is quoted is now kept on their invoice
   - Tenor, discount rate, discount, fee and net figures were worked out while the form was being filled in and then thrown away, so the pricing section of the invoice page has never shown anything for any invoice ever submitted
   - The figures are now saved with the invoice as it is submitted, so a later change to the supplier's rates cannot restate what an invoice already in progress appeared to cost

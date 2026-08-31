@@ -51,7 +51,6 @@ import zw.co.innbucks.online.banking.util.ResponseCodes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -317,8 +316,10 @@ public class TransactionProcessor {
 			// processApprovedTransaction already saves — only persist here for validation failures
 			// and unexpected errors on a row WE claimed. Never save when the claim was lost
 			// (claimed == false): the winning node owns the row and our stale copy would clobber it.
+			// The claim left the row PROCESSING, and nothing else may have moved it since — that is
+			// the state the save requires to find, or it drops the write instead of overlaying it.
 			if (claimed && !processed) {
-				transactionService.updateTransactionAsync(transaction);
+				transactionService.updateTransactionAsync(transaction, TranStatus.PROCESSING);
 			}
 		}
 	}
@@ -395,7 +396,10 @@ public class TransactionProcessor {
 				log.error("Error processing account verification for batch transaction {}", transaction.getBatchId(),
 						e);
 			} finally {
-				transactionService.updateTransactionAsync(transaction);
+				// The row was loaded PENDING_VERIFICATION. If the initiator cancelled the batch while
+				// this save waited in the queue, the row is CANCELLED and the save is dropped — it
+				// used to write INITIATED straight back over the cancellation.
+				transactionService.updateTransactionAsync(transaction, TranStatus.PENDING_VERIFICATION);
 			}
 		}, batchExecutor)).toList();
 
@@ -427,6 +431,16 @@ public class TransactionProcessor {
 				// when children are already in sync.
 				if (AUTH_APPROVED == batch.getStatus() || BULK_DEBIT_APPROVED == batch.getStatus()) {
 					transactionService.syncBatchApproval(batch);
+
+					// A child whose dispatch finished (bank answer + processed stamp) but whose terminal
+					// status write was lost sits PROCESSING, outside every summary bucket, and the batch
+					// below can never reach successful + failed == total. Settle it so the count closes.
+					// Logged as a warning per batch: each one is a write that should not have been lost.
+					int settled = transactionService.settleAnsweredProcessingChildren(batch.getId());
+					if (settled > 0) {
+						log.warn("Settled {} answered-but-unfinished child(ren) of batch {} that were stuck in PROCESSING",
+								settled, batch.getReference());
+					}
 				}
 
 				//check if there is still pending transactions
@@ -588,12 +602,12 @@ public class TransactionProcessor {
 			log.debug("No failed transactions found for processing");
 		}
 
+		// This job's only output is a SAF (reversal) row. It never re-saves the transaction itself: the
+		// query selects on the DEBIT/CREDIT codes, which processBankToWallet persists a beat BEFORE the
+		// terminal status lands, so a row can be picked up here mid-dispatch — and saving that
+		// snapshot back (as this job used to, every 30 s for 2 h) is what wrote PROCESSING over a
+		// completed child and stuck its batch. The SAF is written on its own, keyed to the transaction.
 		var futures = failedTransactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
-
-			// Failed transactions query guarantees no SAF records exist (LEFT JOIN ... WHERE st.id IS NULL)
-			// Initialize directly to avoid lazy-loading an empty collection
-			transaction.setSafTransactions(new ArrayList<>());
-
 			try {
 				//filter responses that need only credit reversal
 				if (serviceConfig.getReverseDebitOnlyResponseCodes().contains(transaction.getCreditResponseCode())) {
@@ -610,14 +624,12 @@ public class TransactionProcessor {
 						debitSaf.setType(SafType.DEBIT_REVERSAL);
 					}
 
-					transaction.getSafTransactions().add(debitSaf);
+					safTransactionService.post(debitSaf);
 				} else if (serviceConfig.getReverseCreditResponseCodes().contains(transaction.getCreditResponseCode())) {
 					//todo impl debit and credit reversal
 				}
 			} catch (Exception e) {
 				log.error("Error processing failed transaction {}", transaction.getReference(), e);
-			} finally {
-				transactionService.updateTransactionAsync(transaction);
 			}
 		}, batchExecutor)).toList();
 
@@ -689,8 +701,9 @@ public class TransactionProcessor {
 				// Durable write (not the lossy updateAsync): a lost async write would leave a claimed
 				// row stuck in PROCESSING and never re-polled. put() persists the resolved status —
 				// terminal (COMPLETED/ABORTED) or back to PENDING to retry next cycle.
+				// The ORIGINAL transaction is deliberately not re-saved: nothing above changes it, and
+				// the copy hanging off the SAF is a snapshot from whenever the SAF page was loaded.
 				safTransactionService.put(safTransaction);
-				transactionService.updateTransactionAsync(originalTran);
 			}
 		});
 
@@ -848,6 +861,9 @@ public class TransactionProcessor {
 		}
 
 		var futures = transactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
+			// Only notification fields change below; the save at the end must find the row's status
+			// exactly as it was loaded, or it drops the write rather than overlay a stale copy.
+			var statusAtLoad = transaction.getStatus();
 			try {
 				var participantOptional = participantService.get(transaction.getClientId());
 
@@ -899,7 +915,7 @@ public class TransactionProcessor {
 				transaction.setNotificationResponseDescription("Unexpected error occurred processing notification");
 				log.error("Error processing swift transaction {}", transaction.getReference(), e);
 			} finally {
-				transactionService.updateTransactionAsync(transaction);
+				transactionService.updateTransactionAsync(transaction, statusAtLoad);
 			}
 		}, batchExecutor)).toList();
 

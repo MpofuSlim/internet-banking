@@ -1992,4 +1992,81 @@ class TransactionServiceImplTest {
 			verifyNoInteractions(auditEventPublisher);
 		}
 	}
+
+	// A job's queued save is a SNAPSHOT of the row from seconds or minutes earlier. Core's put() overlays
+	// every non-null field of that snapshot onto the live row, and inside a transaction its version check
+	// is inert — so, unguarded, a stale snapshot silently wins. That is how a completed, bank-answered
+	// batch child was found sitting in PROCESSING (prod, 2026-08-28): the failed-transaction sweeper had
+	// snapshotted it mid-dispatch and its save ran 14 s later. The save now confirms the row is still in
+	// the state the caller last saw, under a write lock, or drops the write.
+	@Nested
+	@DisplayName("updateTransactionAsync() — a queued snapshot must not regress a row that moved on")
+	class UpdateTransactionAsync {
+
+		@Test
+		@DisplayName("row still in the expected state → the snapshot is saved")
+		void savesWhenTheRowIsStillWhereTheCallerLeftIt() {
+			Transaction row = TestFixtures.transferTransaction();
+			row.setStatus(TranStatus.PROCESSING);            // claimed by the dispatcher
+			Transaction snapshot = TestFixtures.transferTransaction();
+			snapshot.setId(row.getId());
+			snapshot.setStatus(TranStatus.COMPLETED);        // the validation-failure outcome
+			snapshot.setResponseCode("004");
+			when(repository.lockById(row.getId())).thenReturn(Optional.of(row));
+			when(repository.findById(row.getId())).thenReturn(Optional.of(row));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.updateTransactionAsync(snapshot, TranStatus.PROCESSING);
+
+			var saved = ArgumentCaptor.forClass(Transaction.class);
+			verify(repository).saveAndFlush(saved.capture());
+			assertThat(saved.getValue().getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(saved.getValue().getResponseCode()).isEqualTo("004");
+		}
+
+		@Test
+		@DisplayName("the incident: PROCESSING snapshot arrives after the row completed → dropped, row keeps 004")
+		void dropsAStaleSnapshotThatWouldRegressACompletedRow() {
+			Transaction row = TestFixtures.transferTransaction();
+			row.setStatus(TranStatus.COMPLETED);
+			row.setResponseCode("004");
+			Transaction snapshot = TestFixtures.transferTransaction();
+			snapshot.setId(row.getId());
+			snapshot.setStatus(TranStatus.PROCESSING);       // taken mid-dispatch, before the bank answered
+			snapshot.setResponseCode(null);
+			when(repository.lockById(row.getId())).thenReturn(Optional.of(row));
+
+			service.updateTransactionAsync(snapshot, TranStatus.PROCESSING);
+
+			verify(repository, never()).saveAndFlush(any());
+			assertThat(row.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(row.getResponseCode()).isEqualTo("004");
+		}
+
+		@Test
+		@DisplayName("verification snapshot (INITIATED) arriving after the initiator cancelled → dropped")
+		void dropsAVerificationSnapshotThatWouldUndoACancellation() {
+			Transaction row = TestFixtures.transferTransaction();
+			row.setStatus(TranStatus.CANCELLED);
+			Transaction snapshot = TestFixtures.transferTransaction();
+			snapshot.setId(row.getId());
+			snapshot.setStatus(TranStatus.INITIATED);
+			when(repository.lockById(row.getId())).thenReturn(Optional.of(row));
+
+			service.updateTransactionAsync(snapshot, TranStatus.PENDING_VERIFICATION);
+
+			verify(repository, never()).saveAndFlush(any());
+			assertThat(row.getStatus()).isEqualTo(TranStatus.CANCELLED);
+		}
+
+		@Test
+		void dropsTheSaveWhenTheRowNoLongerExists() {
+			Transaction snapshot = TestFixtures.transferTransaction();
+			when(repository.lockById(snapshot.getId())).thenReturn(Optional.empty());
+
+			service.updateTransactionAsync(snapshot, TranStatus.PROCESSING);
+
+			verify(repository, never()).saveAndFlush(any());
+		}
+	}
 }
