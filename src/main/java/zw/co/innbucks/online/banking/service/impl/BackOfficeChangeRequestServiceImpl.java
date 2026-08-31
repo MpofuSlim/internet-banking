@@ -1,0 +1,650 @@
+package zw.co.innbucks.online.banking.service.impl;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.CollectionUtils;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.BackOfficeChangeRequestDto;
+import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeChangeRequestStatus;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.mapper.BackOfficeChangeRequestMapper;
+import zw.co.innbucks.online.banking.domain.model.BackOfficeChangeRequest;
+import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.User;
+import zw.co.innbucks.online.banking.repository.BackOfficeChangeRequestRepository;
+import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BackOfficeChangeHandler;
+import zw.co.innbucks.online.banking.service.BackOfficeChangeRequestService;
+import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
+import zw.co.innbucks.online.banking.util.ServiceUtils;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import java.time.LocalDateTime;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Dual control over back office changes to a client.
+ *
+ * <p>The shape is the one the STP message actions already prove in production: the maker's call
+ * lands here as a request row carrying the SERIALIZED payload, the standard queued-action machinery
+ * decides it (maker ≠ checker, 2FA, department segregation, optimistic locking — all inherited, none
+ * re-implemented), and the operation's handler runs only inside the approval callback.
+ *
+ * <p>The one behaviour worth stating plainly: creating a client user emails that person their login
+ * link. Because the real user is created in the handler and nowhere else, that email cannot go out
+ * on a capture — which is the whole reason this gate exists.
+ */
+@Slf4j
+@Service
+@Transactional
+public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<BackOfficeChangeRequest>
+		implements BackOfficeChangeRequestService {
+
+	static final String AUDIT_RESOURCE_TYPE = "BackOfficeChangeRequest";
+
+	/**
+	 * The only action states a maker may still withdraw from. Named by EXCLUSION of the decided states
+	 * on purpose: a new intermediate approval state should default to cancellable, while anything
+	 * already decided stays closed.
+	 */
+	private static final Set<ActionStatus> CANCELLABLE_ACTION_STATUSES =
+			Set.of(ActionStatus.PENDING, ActionStatus.PARTIALLY_APPROVED);
+
+	private static final String ALREADY_PENDING =
+			"There is already a change awaiting approval for this record — wait for it to be decided or cancelled";
+
+	private static final String TARGET_MOVED =
+			"This record was changed by someone else while the request was waiting — capture it again";
+
+	private static final String EXECUTION_FAILED =
+			"The approved change could not be applied. Capture it again once the problem is understood.";
+
+	private final BackOfficeChangeRequestRepository repository;
+	private final Map<BackOfficeOperation, BackOfficeChangeHandler> handlers =
+			new EnumMap<>(BackOfficeOperation.class);
+	private final ActionService                 actionService;
+	private final AuthorizationService          authorizationService;
+	private final ApprovalDelegator             approvalDelegator;
+	private final AuditEventPublisher           auditEventPublisher;
+	private final NotificationService           notificationService;
+	private final UserService                   userService;
+	private final ParticipantService            participantService;
+	private final BackOfficeChangeRequestMapper mapper;
+	private final ServiceConfig                 serviceConfig;
+	private final ObjectMapper                  objectMapper;
+
+	public BackOfficeChangeRequestServiceImpl(BackOfficeChangeRequestRepository repository,
+	                                          List<BackOfficeChangeHandler> handlerBeans,
+	                                          ActionService actionService,
+	                                          AuthorizationService authorizationService,
+	                                          ApprovalDelegator approvalDelegator,
+	                                          AuditEventPublisher auditEventPublisher,
+	                                          NotificationService notificationService,
+	                                          UserService userService,
+	                                          ParticipantService participantService,
+	                                          BackOfficeChangeRequestMapper mapper,
+	                                          ServiceConfig serviceConfig,
+	                                          ObjectMapper objectMapper) {
+
+		this.repository = repository;
+		this.actionService = actionService;
+		this.authorizationService = authorizationService;
+		this.approvalDelegator = approvalDelegator;
+		this.auditEventPublisher = auditEventPublisher;
+		this.notificationService = notificationService;
+		this.userService = userService;
+		this.participantService = participantService;
+		this.mapper = mapper;
+		this.serviceConfig = serviceConfig;
+		this.objectMapper = objectMapper;
+		handlerBeans.forEach(handler -> handlers.put(handler.operation(), handler));
+	}
+
+	/**
+	 * The per-family constants: two approval domains, so an admin can hand out the right to capture
+	 * onboarding without also handing out the right to change a live client's users. Everything
+	 * family-specific the shared flow needs lives here, so a third domain would be one more case
+	 * rather than another copy of the flow.
+	 */
+	private record OperationProfile(Action action, SystemPermission approvePermission, AuditAction requested,
+	                                AuditAction cancelled, AuditAction completed, AuditAction failed,
+	                                String family) {}
+
+	private static final OperationProfile ONBOARDING = new OperationProfile(Action.CLIENT_ONBOARDING,
+			SystemPermission.ONBOARDING_APPROVE, AuditAction.ONBOARDING_REQUEST_INITIATED,
+			AuditAction.ONBOARDING_REQUEST_CANCELLED, AuditAction.ONBOARDING_REQUEST_COMPLETED,
+			AuditAction.ONBOARDING_REQUEST_FAILED, "onboarding");
+
+	private static final OperationProfile MAINTENANCE = new OperationProfile(Action.CLIENT_MAINTENANCE,
+			SystemPermission.CLIENT_MAINTAIN_APPROVE, AuditAction.CLIENT_MAINTENANCE_REQUEST_INITIATED,
+			AuditAction.CLIENT_MAINTENANCE_REQUEST_CANCELLED, AuditAction.CLIENT_MAINTENANCE_REQUEST_COMPLETED,
+			AuditAction.CLIENT_MAINTENANCE_REQUEST_FAILED, "client change");
+
+	/**
+	 * Which approval domain an operation belongs to. Every value is listed rather than falling to a
+	 * default, so adding an operation is a compile error until somebody decides which permission pair
+	 * should govern it — the alternative is a new operation quietly inheriting whichever one the
+	 * default happened to name.
+	 */
+	static OperationProfile profile(BackOfficeOperation operation) {
+
+		return switch (operation) {
+			case CREATE_CORPORATE_USER, LINK_CLIENT_ACCOUNT, CONFIGURE_APPROVAL_TIERS,
+					CREATE_INDIVIDUAL_CLIENT -> ONBOARDING;
+			case UPDATE_CLIENT_DETAILS, CHANGE_CLIENT_STATUS, UPDATE_USER_DETAILS, UPDATE_USER_PERMISSIONS,
+					CHANGE_USER_STATUS, UNLINK_CLIENT_ACCOUNT, DELETE_CORPORATE_USER, CONVERT_TO_INDIVIDUAL,
+					GRANT_PROFILE_ACCESS, UPDATE_PROFILE_ACCESS_PERMISSIONS, CHANGE_PROFILE_ACCESS_STATUS,
+					REVOKE_PROFILE_ACCESS, DELETE_INDIVIDUAL_PROFILE -> MAINTENANCE;
+		};
+	}
+
+	@Override
+	public boolean isEnabled() {
+
+		return serviceConfig.isOnboardingMakerCheckerEnabled();
+	}
+
+	@Override
+	public ActionResponseDto submit(BackOfficeOperation operation, String clientId, String targetId,
+	                                String displayName, Object payload) throws ValidationException {
+
+		var profile = profile(operation);
+		var handler = handler(operation);
+
+		var request = BackOfficeChangeRequest.builder()
+				.operation(operation)
+				.status(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION)
+				.clientId(clientId)
+				.targetId(targetId)
+				.displayName(displayName)
+				.clientName(clientNameOf(clientId))
+				.createdBy(WebUtil.getUserId())
+				// Same value the QueuedAction below is built with, read once in the same instant.
+				.groupId(WebUtil.getGroupId())
+				.payload(serialise(payload))
+				.build();
+
+		// Handler validation first: an impossible request must be refused on the maker's screen, not
+		// discovered by a checker who has already approved it.
+		handler.validate(request);
+		request.setBeforeSnapshot(handler.snapshot(request));
+
+		// One in-flight change per record: two makers editing the same user leaves the checker holding
+		// two conflicting proposals, and whichever is approved second silently undoes the first.
+		if (targetId != null && repository.findFirstByTargetIdAndStatus(targetId,
+				BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION).isPresent()) {
+			throw new ValidationException(ALREADY_PENDING);
+		}
+
+		BackOfficeChangeRequest saved;
+		try {
+			saved = post(request);
+		} catch (DataIntegrityViolationException e) {
+			// The check above is check-then-insert, so two makers can both pass it. The partial unique
+			// index is what actually makes the duplicate impossible; the loser lands here and is given
+			// the same refusal as the maker who simply arrived second.
+			log.info("Concurrent {} request refused for target {}", operation, targetId);
+			throw new ValidationException(ALREADY_PENDING);
+		}
+
+		var queuedAction = QueuedAction.builder()
+				.action(profile.action())
+				.status(ActionStatus.PENDING)
+				.resourceId(saved.getId())
+				// The BACK OFFICE participant, never the client being changed: the engine derives the
+				// auth type from whatever sits here, and pointing it at the target would route a bank
+				// approval through the CLIENT's approvers and their tiers.
+				.clientId(WebUtil.getParticipantId())
+				.createdBy(WebUtil.getUserId())
+				.groupId(WebUtil.getGroupId())
+				.build();
+
+		// No amount: onboarding a client is not a payment. Both actions are listed as amount-less in
+		// the engine, so a tiered back office still resolves a tier for them.
+		var actionResponse = authorizationService.initiateAction(queuedAction);
+
+		if (!ResponseCodes.SUCCESS.equalsIgnoreCase(actionResponse.getResponseCode())) {
+			// The request row must not linger as pending when the action was never queued (forbidden,
+			// pending-request limit, invalid participant, ...).
+			saved.setStatus(BackOfficeChangeRequestStatus.REJECTED);
+			saved.setFailureMessage(actionResponse.getResponseDescription());
+			put(saved);
+			return actionResponse;
+		}
+
+		notifyApprovers(profile, saved, queuedAction);
+
+		var event = AuditEvent.builder()
+				.action(profile.requested())
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(saved.getId())
+				.build();
+		event.with("operation", operation);
+		event.with("clientId", saved.getClientId());
+		event.with("clientName", saved.getClientName());
+		event.with("targetId", saved.getTargetId());
+		event.with("displayName", saved.getDisplayName());
+		auditEventPublisher.publish(event);
+
+		return ActionResponseDto.builder()
+				.resourceId(saved.getId())
+				.responseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION)
+				.twoFactorAuthEnabled(actionResponse.isTwoFactorAuthEnabled())
+				.responseDescription("Submitted for approval — it takes effect once another officer approves it.")
+				.build();
+	}
+
+	@Override
+	public ActionResponseDto initiateApproval(String requestId) throws ValidationException {
+
+		var request = getRequest(requestId);
+
+		if (BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION != request.getStatus()) {
+			throw new ValidationException("The request is no longer eligible for approval");
+		}
+
+		var queuedAction = actionService.getActionByResource(request.getId(), WebUtil.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Failed to locate the linked approval action"));
+
+		return authorizationService.initiateActionApproval(queuedAction);
+	}
+
+	// Default propagation, unlike the STP equivalent: every handler here is a local database mutation
+	// plus an asynchronous email, so there is no external call whose failure could mark an enclosing
+	// transaction rollback-only and vaporise the committed-looking status writes. Give a handler an
+	// upstream call one day and this needs the same NOT_SUPPORTED treatment.
+	@Override
+	public BackOfficeChangeRequest processApproval(ActionApprovalRequest request) {
+
+		return approvalDelegator.process(request, new ApprovalFlowHooks());
+	}
+
+	@Override
+	@SneakyThrows
+	public BackOfficeChangeRequest cancel(String requestId) {
+
+		var request = getRequest(requestId);
+
+		if (BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION != request.getStatus()) {
+			throw new ValidationException("The request is no longer eligible for cancellation");
+		}
+
+		// Only the maker withdraws their own request (admin break-glass aside) — cancel shares the
+		// capture authority, and without this check any maker could clear a colleague's queue.
+		if (!request.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())
+				&& !WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN))) {
+			throw new ValidationException("Only the user who captured the request can cancel it");
+		}
+
+		// The request row alone is not proof that nothing is in flight: an approver's vote commits
+		// before the handler runs, so during that window the row still reads pending while the change
+		// is already being applied. Cancelling then would flip a committed approval to CANCELLED and
+		// race the handler's own write. An absent action is left permissive — with nothing queued, no
+		// approval can land, so the orphaned row is safe to close.
+		var queuedAction = actionService.getActionByResource(request.getId(), WebUtil.getParticipantId());
+		if (queuedAction.isPresent() && !CANCELLABLE_ACTION_STATUSES.contains(queuedAction.get().getStatus())) {
+			throw new ValidationException("This request has already been decided and is being applied — "
+					+ "it can no longer be cancelled");
+		}
+
+		// Invalidate the queued action FIRST so a stale approval cannot land mid-cancel.
+		queuedAction.ifPresent(action -> {
+			action.setStatus(ActionStatus.CANCELLED);
+			actionService.put(action);
+		});
+
+		request.setStatus(BackOfficeChangeRequestStatus.CANCELLED);
+		var cancelled = put(request);
+
+		var event = AuditEvent.builder()
+				.action(profile(request.getOperation()).cancelled())
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(request.getId())
+				.build();
+		event.with("operation", request.getOperation());
+		event.with("clientId", request.getClientId());
+		event.with("displayName", request.getDisplayName());
+		auditEventPublisher.publish(event);
+
+		return cancelled;
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Page<BackOfficeChangeRequest> getQueue(BackOfficeChangeRequestStatus status, Pageable pageable) {
+
+		var scope = departmentScope();
+
+		if (status == null) {
+			return scope == null
+					? repository.findAllByOrderByCreatedDesc(pageable)
+					: repository.findAllForGroup(scope, pageable);
+		}
+		return scope == null
+				? repository.findAllByStatusOrderByCreatedAsc(status, pageable)
+				: repository.findQueueForGroup(status, scope, pageable);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public long countPending() {
+
+		var scope = departmentScope();
+		return scope == null
+				? repository.countByStatus(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION)
+				: repository.countQueueForGroup(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, scope);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	@SneakyThrows
+	public BackOfficeChangeRequest getRequest(String requestId) {
+
+		return get(requestId).orElseThrow(() -> new ValidationException("Failed to locate the linked request"));
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public BackOfficeChangeRequestDto toDto(BackOfficeChangeRequest request) {
+
+		return mapper.toDto(request, fullNameOf(request.getCreatedBy()));
+	}
+
+	/**
+	 * The department to narrow the queue to, or null for "show everything".
+	 *
+	 * <p>MIRRORS the engine's own department segregation rule condition for condition, because the
+	 * queue must promise exactly what approval will honour — a checker shown work they are then
+	 * refused is the failure this queue exists to prevent:
+	 * <ul>
+	 *   <li>segregation off → no scoping;</li>
+	 *   <li>viewer holds no approve authority → no scoping, the rule never applies to them and a
+	 *       read-only officer is entitled to see the whole outstanding picture. An administrator
+	 *       counts as approve authority here for the same reason they do there;</li>
+	 *   <li>viewer has no department → no scoping (they are never refused).</li>
+	 * </ul>
+	 * Requests with a null groupId stay visible in every case — the query keeps them deliberately.
+	 */
+	private String departmentScope() {
+
+		boolean mayApprove = WebUtil.hasPermission(String.valueOf(SystemPermission.ONBOARDING_APPROVE))
+				|| WebUtil.hasPermission(String.valueOf(SystemPermission.CLIENT_MAINTAIN_APPROVE))
+				|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN));
+
+		if (!serviceConfig.isDepartmentSegregationEnabled() || !mayApprove) {
+			return null;
+		}
+		return WebUtil.getGroupId();
+	}
+
+	/** Variance points for {@link ApprovalDelegator} — the flow order lives there. */
+	private final class ApprovalFlowHooks
+			implements ApprovalDelegator.Hooks<BackOfficeChangeRequest, BackOfficeChangeRequest> {
+
+		@Override
+		@SneakyThrows
+		public Optional<QueuedAction> resolveAction(ActionApprovalRequest request) {
+
+			if (request.getStatus() == ApprovalStatus.REJECTED) {
+				return actionService.getActionByResource(request.getResourceId(), WebUtil.getParticipantId());
+			}
+			// Throws on a miss — preserves the strict approve-path contract.
+			return Optional.of(actionService.getAndValidateAction(request.getActionId(), WebUtil.getParticipantId()));
+		}
+
+		@Override
+		public Optional<BackOfficeChangeRequest> loadResource(QueuedAction action, ActionApprovalRequest request) {
+
+			return get(action.getResourceId());
+		}
+
+		@Override
+		public boolean isEligible(BackOfficeChangeRequest request) {
+
+			return request.getStatus() == BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION;
+		}
+
+		@Override
+		@SneakyThrows
+		public BackOfficeChangeRequest actionNotFound(ActionApprovalRequest request) {
+
+			throw new ValidationException("Approval action not found");
+		}
+
+		@Override
+		@SneakyThrows
+		public BackOfficeChangeRequest resourceNotFound(QueuedAction action) {
+
+			throw new ValidationException("Change request not found");
+		}
+
+		@Override
+		@SneakyThrows
+		public BackOfficeChangeRequest notEligible(BackOfficeChangeRequest request) {
+
+			throw new ValidationException("The request is no longer eligible for approval");
+		}
+
+		@Override
+		public BackOfficeChangeRequest approved(BackOfficeChangeRequest request, ActionApprovalRequest approval,
+		                                        ActionResponseDto authResponse) {
+
+			var profile = profile(request.getOperation());
+			request.setProcessed(LocalDateTime.now());
+
+			// The approval itself is already committed and audited by the delegator — whatever the
+			// handler does next, the DECISION stands and the queued action is consumed. Catch the
+			// failure HERE: the maker captures a fresh request; nothing may rethrow and disturb the
+			// recorded approval.
+			try {
+				var handler = handler(request.getOperation());
+
+				// The target may have moved while the request waited. Applying a stale capture would
+				// silently undo whoever changed it — refuse and let the maker look again.
+				var current = handler.snapshot(request);
+				if (request.getBeforeSnapshot() != null && !Objects.equals(request.getBeforeSnapshot(), current)) {
+					throw new ValidationException(TARGET_MOVED);
+				}
+
+				var affectedId = handler.execute(request);
+
+				request.setStatus(BackOfficeChangeRequestStatus.COMPLETED);
+				request.setCreatedResourceId(affectedId);
+				put(request);
+
+				var event = AuditEvent.builder()
+						.action(profile.completed())
+						.result(AuditResult.SUCCESS)
+						.resourceType(AUDIT_RESOURCE_TYPE)
+						.resourceId(request.getId())
+						.build();
+				event.with("operation", request.getOperation());
+				event.with("clientId", request.getClientId());
+				event.with("displayName", request.getDisplayName());
+				event.with("affectedId", affectedId);
+				auditEventPublisher.publish(event);
+
+			} catch (Exception e) {
+				log.error("Approved {} request {} could not be applied: {}", profile.family(), request.getId(),
+						e.getMessage(), e);
+
+				request.setStatus(BackOfficeChangeRequestStatus.FAILED);
+				request.setFailureMessage(e instanceof ValidationException ? e.getMessage() : EXECUTION_FAILED);
+				put(request);
+
+				var event = AuditEvent.builder()
+						.action(profile.failed())
+						.result(AuditResult.FAILURE)
+						.resourceType(AUDIT_RESOURCE_TYPE)
+						.resourceId(request.getId())
+						.failureReason(request.getFailureMessage())
+						.build();
+				event.with("operation", request.getOperation());
+				event.with("clientId", request.getClientId());
+				event.with("displayName", request.getDisplayName());
+				auditEventPublisher.publish(event);
+			}
+
+			notifyMaker(request, request.getStatus() == BackOfficeChangeRequestStatus.COMPLETED
+					? "Approved" : "Approved but not applied");
+			return request;
+		}
+
+		@Override
+		public BackOfficeChangeRequest partiallyApproved(BackOfficeChangeRequest request,
+		                                                 ActionResponseDto authResponse) {
+
+			// First vote under a multi-approver mandate: still pending, nothing to change locally — the
+			// delegator has already recorded the decision.
+			return request;
+		}
+
+		@Override
+		public BackOfficeChangeRequest rejected(BackOfficeChangeRequest request, ActionApprovalRequest approval,
+		                                        ActionResponseDto authResponse) {
+
+			request.setStatus(BackOfficeChangeRequestStatus.REJECTED);
+			request.setRejectedReason(approval.getMessage());
+			put(request);
+
+			// Tell the maker straight away, with the reason — their capture is dead and the client's
+			// record still needs whatever it needed.
+			userService.get(request.getCreatedBy()).ifPresent(maker ->
+					notificationService.sendEmail(new String[]{maker.getEmail()},
+							String.format("Your %s Request Was Rejected | %s",
+									WebUtil.getDisplayText(String.valueOf(request.getOperation())),
+									WebUtil.getParticipantName()),
+							ServiceUtils.getBackOfficeChangeRejectedEmailNotification(request,
+									WebUtil.getUserFullName(), serviceConfig.getAppBaseUrl()), true));
+
+			return request;
+		}
+
+		@Override
+		@SneakyThrows
+		public BackOfficeChangeRequest unhandled(ActionResponseDto authResponse) {
+
+			throw new ValidationException(authResponse.getResponseDescription());
+		}
+	}
+
+	// Approvers scoped to the maker's department when segregation is on — mirrors the engine's own
+	// rule so notify and approve agree.
+	private void notifyApprovers(OperationProfile profile, BackOfficeChangeRequest request,
+	                             QueuedAction queuedAction) {
+
+		List<User> approvers;
+		if (serviceConfig.isDepartmentSegregationEnabled() && queuedAction.getGroupId() != null) {
+			approvers = userService.getClientUsersByPermissionAndGroup(
+					WebUtil.getParticipantId(), profile.approvePermission(), queuedAction.getGroupId());
+		} else {
+			approvers = userService.getClientUsersByPermission(
+					WebUtil.getParticipantId(), profile.approvePermission());
+		}
+
+		if (CollectionUtils.isEmpty(approvers)) {
+			// Loud, not fatal: the request still sits in the queue, but nobody was told it is there.
+			log.warn("{} request {} captured but NO holders of {} to notify", profile.family(), request.getId(),
+					profile.approvePermission());
+			return;
+		}
+
+		var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
+		var subject = String.format("%s Approval Needed | %s [%s]",
+				WebUtil.getDisplayText(String.valueOf(request.getOperation())),
+				WebUtil.getParticipantName(),
+				org.apache.commons.lang3.StringUtils.substring(queuedAction.getId(), 0, 4));
+		notificationService.sendEmail(approverEmails, subject,
+				ServiceUtils.getBackOfficeChangeApprovalRequiredEmailNotification(request,
+						WebUtil.getUserFullName(), serviceConfig.getAppBaseUrl()), true);
+	}
+
+	/** The maker learns the outcome of their own capture without having to watch the queue. */
+	private void notifyMaker(BackOfficeChangeRequest request, String outcome) {
+
+		userService.get(request.getCreatedBy()).ifPresent(maker ->
+				notificationService.sendEmail(new String[]{maker.getEmail()},
+						String.format("Your %s Request Was %s | %s",
+								WebUtil.getDisplayText(String.valueOf(request.getOperation())), outcome,
+								WebUtil.getParticipantName()),
+						ServiceUtils.getBackOfficeChangeOutcomeEmailNotification(request,
+								WebUtil.getUserFullName(), serviceConfig.getAppBaseUrl()), true));
+	}
+
+	@SneakyThrows
+	private BackOfficeChangeHandler handler(BackOfficeOperation operation) {
+
+		var handler = handlers.get(operation);
+		if (handler == null) {
+			// Unreachable while the registry test holds; loud rather than a null dereference if it ever is.
+			log.error("No handler bean registered for back office operation [{}]", operation);
+			throw new ValidationException("That change cannot be processed — no handler is configured for it");
+		}
+		return handler;
+	}
+
+	/** The payload IS the request, so a serialisation surprise must refuse the capture, not lose it. */
+	@SneakyThrows
+	private String serialise(Object payload) {
+
+		if (payload == null) {
+			return null;
+		}
+		try {
+			return objectMapper.writeValueAsString(payload);
+		} catch (Exception e) {
+			log.error("Failed to serialise a captured change of type {}", payload.getClass(), e);
+			throw new ValidationException("The captured details could not be processed");
+		}
+	}
+
+	/** The queue names a company, not a UUID; a client that has since gone leaves the column blank. */
+	private String clientNameOf(String clientId) {
+
+		return clientId == null ? null
+				: participantService.get(clientId).map(participant -> participant.getName()).orElse(null);
+	}
+
+	/** The name the queue shows for the maker — a person, not a UUID. */
+	private String fullNameOf(String userId) {
+
+		return userService.get(userId)
+				.map(user -> String.format("%s %s", user.getFirstName(), user.getLastName()).trim())
+				.orElse(userId);
+	}
+
+	@Override
+	public JpaCrudRepository<BackOfficeChangeRequest> getRepository() {
+
+		return repository;
+	}
+}

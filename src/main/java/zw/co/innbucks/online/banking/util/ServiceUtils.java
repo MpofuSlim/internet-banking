@@ -20,6 +20,8 @@ import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeChangeRequestStatus;
+import zw.co.innbucks.online.banking.domain.model.BackOfficeChangeRequest;
 import zw.co.innbucks.online.banking.domain.model.StpMessageActionRequest;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.Permission;
@@ -702,6 +704,110 @@ public class ServiceUtils {
 				"</div>");
 
 		return emailBuilder.toString();
+	}
+
+	/** The checker is told a captured client change is waiting for their decision. */
+	public static String getBackOfficeChangeApprovalRequiredEmailNotification(
+			BackOfficeChangeRequest request, String initiatorName, String appBaseUrl) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				"Good day,<br/><br/>" +
+				"A change to a client's profile has been captured and requires your approval. " +
+				"Please review the details below:");
+
+		emailBuilder.append(backOfficeChangeSummary(request));
+		// Maker-supplied free text — escape, or a maker can plant markup in the very email checkers trust.
+		emailBuilder.append(String.format("<h4>Captured By: %s</h4>", escapeEmailHtml(initiatorName)));
+
+		var queueLink = appLink(appBaseUrl, "back-office/onboarding/approvals");
+		emailBuilder.append(String.format("<p>To review and decide this request, open the approvals queue in your " +
+				"Online Banking back office:<br/>" +
+				"<a href='%s'>%s</a><br/><br/>", queueLink, queueLink));
+		emailBuilder.append(backOfficeChangeFooter());
+
+		return emailBuilder.toString();
+	}
+
+	/** The maker is told their capture was refused, and why. */
+	public static String getBackOfficeChangeRejectedEmailNotification(
+			BackOfficeChangeRequest request, String rejectedBy, String appBaseUrl) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				"Good day,<br/><br/>" +
+				"The change you captured has been rejected:");
+
+		emailBuilder.append(backOfficeChangeSummary(request));
+		emailBuilder.append(String.format("<h4>Rejected By: %s</h4>", escapeEmailHtml(rejectedBy)));
+		// Checker free text — same injection hole as the maker's details above.
+		emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>",
+				StringUtils.isNotBlank(request.getRejectedReason())
+						? escapeEmailHtml(request.getRejectedReason()) : "No reason provided"));
+
+		var queueLink = appLink(appBaseUrl, "back-office/onboarding/approvals");
+		emailBuilder.append(String.format("<p>Nothing has been changed on the client's profile. Capture the request " +
+				"again if it is still needed:<br/><a href='%s'>%s</a></p>", queueLink, queueLink));
+		emailBuilder.append(backOfficeChangeFooter());
+
+		return emailBuilder.toString();
+	}
+
+	/** The maker is told what happened after their capture was approved — applied, or not. */
+	public static String getBackOfficeChangeOutcomeEmailNotification(
+			BackOfficeChangeRequest request, String decidedBy, String appBaseUrl) {
+
+		boolean applied = BackOfficeChangeRequestStatus.COMPLETED == request.getStatus();
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				"Good day,<br/><br/>" +
+				(applied
+						? "The change you captured has been approved and applied:"
+						: "The change you captured was approved, but it could not be applied:"));
+
+		emailBuilder.append(backOfficeChangeSummary(request));
+		emailBuilder.append(String.format("<h4>Approved By: %s</h4>", escapeEmailHtml(decidedBy)));
+
+		if (!applied) {
+			emailBuilder.append(String.format("<h4>What went wrong: %s</h4>",
+					StringUtils.isNotBlank(request.getFailureMessage())
+							? escapeEmailHtml(request.getFailureMessage()) : "No detail was recorded"));
+		}
+
+		var queueLink = appLink(appBaseUrl, "back-office/onboarding/approvals");
+		emailBuilder.append(String.format("<p>%s<br/><a href='%s'>%s</a></p>",
+				applied ? "You can see the decided request here:"
+						: "Nothing was changed on the client's profile — capture the request again once the "
+						+ "problem is understood:",
+				queueLink, queueLink));
+		emailBuilder.append(backOfficeChangeFooter());
+
+		return emailBuilder.toString();
+	}
+
+	/** The three client-change emails describe the same request the same way — one builder, no drift. */
+	private static String backOfficeChangeSummary(BackOfficeChangeRequest request) {
+
+		var summary = new StringBuilder();
+		summary.append(String.format("<h4>Change: %s</h4>", getDisplayText(String.valueOf(request.getOperation()))));
+
+		if (StringUtils.isNotBlank(request.getClientName())) {
+			summary.append(String.format("<h4>Client: %s</h4>", escapeEmailHtml(request.getClientName())));
+		}
+		if (StringUtils.isNotBlank(request.getDisplayName())) {
+			summary.append(String.format("<h4>Record: %s</h4>", escapeEmailHtml(request.getDisplayName())));
+		}
+		return summary.toString();
+	}
+
+	private static String backOfficeChangeFooter() {
+
+		return "<p>For your security, do not share your login credentials or any verification codes with "
+				+ "anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>"
+				+ "<img style='margin-top: 15px;' width='50%' height='50%' "
+				+ "src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>"
+				+ "</div>";
 	}
 
 	public static String getBeneficiaryApprovalRequiredEmailNotification(Beneficiary beneficiary, String clientName) {
