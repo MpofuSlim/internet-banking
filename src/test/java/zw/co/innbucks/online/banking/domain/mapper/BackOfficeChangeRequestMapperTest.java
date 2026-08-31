@@ -126,6 +126,25 @@ class BackOfficeChangeRequestMapperTest {
 					.containsEntry("active", true);
 		}
 
+		/**
+		 * No payload captured today nests a credential — but the payload is whatever DTO the capture
+		 * endpoint received, so the day one grows a nested object a top-level-only sweep would put its
+		 * contents on screen with nothing to signal that anything had changed.
+		 */
+		@Test
+		void credentialsAreMaskedInsideNestedObjectsAndLists() throws Exception {
+
+			var payload = "{\"credential\":{\"username\":\"jsmith\",\"password\":\"Secret-1\"},"
+					+ "\"logins\":[{\"token\":\"abc123\",\"channel\":\"EMAIL\"}]}";
+
+			var dto = mapper.toDto(request(payload, null, "user-1"), "John Smith");
+
+			// The whole document, checked as text: whatever the shape, the secret must not be in it.
+			assertThat(dto.getPayload()).doesNotContain("Secret-1", "abc123");
+			// ...and the surrounding fields still survive, or the checker cannot read the change.
+			assertThat(dto.getPayload()).contains("jsmith", "EMAIL");
+		}
+
 		@Test
 		void nullAndBlankDocumentsPassStraightThrough() {
 

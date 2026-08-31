@@ -310,6 +310,26 @@ class AuthorizationServiceImplTest {
 		}
 
 		/**
+		 * The ENGINE, not the URL rules, must refuse a maker who does not hold the capture authority.
+		 * The action has to appear in the list that gates the initiator check, or that check is skipped
+		 * entirely and the SecurityConfig matchers become the only thing standing between any signed-in
+		 * back office user and capturing a change to a client.
+		 */
+		@ParameterizedTest(name = "{0} is refused by the engine without the capture authority")
+		@EnumSource(value = Action.class, names = {"CLIENT_ONBOARDING", "CLIENT_MAINTENANCE"})
+		void clientChangeCaptureIsRefusedWithoutTheCaptureAuthority(Action action) {
+			// A back office viewer: signed in, holds a back office authority, holds no capture right.
+			MockSecurityContext.setUserWithIdAndPermissions("viewer-1", SystemPermission.CORPORATES_VIEW);
+
+			QueuedAction input = TestFixtures.queuedAction(action, null, "viewer-1");
+			ActionResponseDto result = service.initiateAction(input);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("unauthorized");
+			verify(actionService, never()).post(any());
+		}
+
+		/**
 		 * The two halves must stay separately grantable: a capture authority that also approved would
 		 * let one officer both raise and decide a change, which is the whole thing this gate prevents.
 		 */

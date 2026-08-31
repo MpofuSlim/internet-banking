@@ -181,8 +181,14 @@ class SecurityConfigCoverageTest {
 	void clientChangeCapturesAreSplitFromTheirApprovals() {
 
 		// makers: onboarding captures behind the capture authority
-		assertRule("HttpMethod.POST, \"/api/back-office/onboarding/client/*/user\"", "ONBOARDING_INITIATE");
-		assertRule("\"/api/back-office/onboarding/individual\"", "ONBOARDING_INITIATE");
+		// Pinned as whole rule text: both capture paths and their authority together, so neither the
+		// account path being dropped nor the authority being swapped can pass. Approval tiers and
+		// individual onboarding are captured on their own screens' existing endpoints, so there is
+		// deliberately no capture route for either here.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.POST, \"/api/back-office/onboarding/client/*/user\", "
+						+ "\"/api/back-office/onboarding/client/*/account\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ONBOARDING_INITIATE\")");
 
 		// checkers: the decision endpoints take EITHER approve authority — the queue mixes both
 		// families and the service routes each request to its own action's permission

@@ -178,6 +178,15 @@ class BackOfficeChangeRequestServiceImplTest {
 				.anyMatch(event -> expected == event.getAction());
 	}
 
+	/** A refusal recorded as a success is a refusal nobody will ever search for. */
+	private void assertAuditedWithResult(AuditAction expected, AuditResult result) {
+
+		verify(auditEventPublisher, atLeastOnce()).publish(auditEventCaptor.capture());
+		assertThat(auditEventCaptor.getAllValues())
+				.as("expected a %s audit event with result %s", expected, result)
+				.anyMatch(event -> expected == event.getAction() && result == event.getResult());
+	}
+
 	private BackOfficeChangeRequest pendingRequest() {
 
 		var request = BackOfficeChangeRequest.builder()
@@ -214,7 +223,8 @@ class BackOfficeChangeRequestServiceImplTest {
 		@DisplayName("holds the change, queues the action and applies NOTHING")
 		void capturesWithoutApplyingAnything() throws Exception {
 
-			when(repository.findFirstByTargetIdAndStatus(TARGET_ID,
+			when(repository.findFirstByTargetIdAndOperationAndStatus(TARGET_ID,
+					BackOfficeOperation.UPDATE_USER_DETAILS,
 					BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION)).thenReturn(Optional.empty());
 			queueAccepts();
 
@@ -243,7 +253,8 @@ class BackOfficeChangeRequestServiceImplTest {
 		@DisplayName("queues the action against the back office participant, never the target client")
 		void queuesAgainstTheBackOfficeParticipant() throws Exception {
 
-			when(repository.findFirstByTargetIdAndStatus(anyString(), any())).thenReturn(Optional.empty());
+			when(repository.findFirstByTargetIdAndOperationAndStatus(anyString(), any(), any()))
+					.thenReturn(Optional.empty());
 			queueAccepts();
 
 			service.submit(BackOfficeOperation.UPDATE_USER_DETAILS, CLIENT_ID, TARGET_ID, "Jane Doe",
@@ -284,7 +295,8 @@ class BackOfficeChangeRequestServiceImplTest {
 		@DisplayName("a refused queue leaves no lingering pending row")
 		void refusedQueueClosesTheRow() throws Exception {
 
-			when(repository.findFirstByTargetIdAndStatus(anyString(), any())).thenReturn(Optional.empty());
+			when(repository.findFirstByTargetIdAndOperationAndStatus(anyString(), any(), any()))
+					.thenReturn(Optional.empty());
 			when(authorizationService.initiateAction(any(QueuedAction.class)))
 					.thenReturn(ActionResponseDto.builder()
 							.responseCode(ResponseCodes.FORBIDDEN)
@@ -312,15 +324,15 @@ class BackOfficeChangeRequestServiceImplTest {
 		@DisplayName("refuses a second pending change on the same record")
 		void refusesASecondPendingChangeOnTheSameRecord() {
 
-			when(repository.findFirstByTargetIdAndStatus(TARGET_ID,
-					BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION))
+			when(repository.findFirstByTargetIdAndOperationAndStatus(TARGET_ID,
+					BackOfficeOperation.UPDATE_USER_DETAILS, BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION))
 					.thenReturn(Optional.of(pendingRequest()));
 
 			var thrown = assertThrows(ValidationException.class, () ->
 					service.submit(BackOfficeOperation.UPDATE_USER_DETAILS, CLIENT_ID, TARGET_ID, "Jane Doe",
 							Map.of("firstName", "Jane")));
 
-			assertThat(thrown.getMessage()).contains("already a change awaiting approval");
+			assertThat(thrown.getMessage()).contains("awaiting approval for this record");
 			verify(authorizationService, never()).initiateAction(any(QueuedAction.class));
 		}
 
@@ -333,7 +345,8 @@ class BackOfficeChangeRequestServiceImplTest {
 		@DisplayName("a lost race is refused with the same message as an ordinary second attempt")
 		void concurrentCaptureIsRefusedIdentically() {
 
-			when(repository.findFirstByTargetIdAndStatus(anyString(), any())).thenReturn(Optional.empty());
+			when(repository.findFirstByTargetIdAndOperationAndStatus(anyString(), any(), any()))
+					.thenReturn(Optional.empty());
 			when(repository.saveAndFlush(any(BackOfficeChangeRequest.class)))
 					.thenThrow(new DataIntegrityViolationException("duplicate key"));
 
@@ -341,7 +354,7 @@ class BackOfficeChangeRequestServiceImplTest {
 					service.submit(BackOfficeOperation.UPDATE_USER_DETAILS, CLIENT_ID, TARGET_ID, "Jane Doe",
 							Map.of("firstName", "Jane")));
 
-			assertThat(thrown.getMessage()).contains("already a change awaiting approval");
+			assertThat(thrown.getMessage()).contains("awaiting approval for this record");
 		}
 
 		/**
@@ -360,7 +373,7 @@ class BackOfficeChangeRequestServiceImplTest {
 			service.submit(BackOfficeOperation.CREATE_CORPORATE_USER, CLIENT_ID, null, "jdoe",
 					Map.of("username", "jdoe"));
 
-			verify(repository, never()).findFirstByTargetIdAndStatus(any(), any());
+			verify(repository, never()).findFirstByTargetIdAndOperationAndStatus(any(), any(), any());
 		}
 
 		/**
@@ -398,6 +411,75 @@ class BackOfficeChangeRequestServiceImplTest {
 
 			assertThat(thrown.getMessage()).contains("already taken");
 			verify(authorizationService, never()).initiateAction(any(QueuedAction.class));
+			// A refusal leaves no row for anyone to find later, so without its own record an operator
+			// being turned away again and again is invisible — the very pattern worth being able to see.
+			assertAuditedWithResult(AuditAction.CLIENT_MAINTENANCE_REQUEST_INITIATED, AuditResult.DENIED);
+		}
+
+		/**
+		 * The engine refuses a maker over their pending-request limit by THROWING, and a checked
+		 * exception does not roll this transaction back — so the row persisted moments earlier would
+		 * commit as pending with no action to decide it. That row is undecidable, unwithdrawable, and
+		 * holds the one-in-flight guard against the record for good.
+		 */
+		@Test
+		@DisplayName("a throw from the approval engine leaves no orphaned pending row")
+		void aThrowWhileQueueingClosesTheRow() {
+
+			when(repository.findFirstByTargetIdAndOperationAndStatus(anyString(), any(), any()))
+					.thenReturn(Optional.empty());
+			when(authorizationService.initiateAction(any(QueuedAction.class)))
+					.thenThrow(new IllegalStateException("You have reached the limit for pending requests"));
+
+			assertThrows(IllegalStateException.class, () ->
+					service.submit(BackOfficeOperation.UPDATE_USER_DETAILS, CLIENT_ID, TARGET_ID, "Jane Doe",
+							Map.of("firstName", "Jane")));
+
+			var saved = ArgumentCaptor.forClass(BackOfficeChangeRequest.class);
+			verify(repository, atLeastOnce()).saveAndFlush(saved.capture());
+			assertThat(saved.getValue().getStatus())
+					.as("the row must not be left waiting for a checker who has nothing to decide")
+					.isEqualTo(BackOfficeChangeRequestStatus.REJECTED);
+			assertThat(saved.getValue().getFailureMessage()).contains("limit for pending requests");
+		}
+
+		/**
+		 * Several operations target the client id itself, so a guard keyed on the record alone would
+		 * let a routine details edit waiting in the queue block an urgent deactivation of the same
+		 * client — the one change nobody can afford to have queued behind another.
+		 */
+		@Test
+		@DisplayName("a pending change of one kind does not block a different kind on the same record")
+		void theGuardIsScopedToTheOperation() throws Exception {
+
+			handler = new RecordingHandler(BackOfficeOperation.CHANGE_CLIENT_STATUS);
+			setUpServiceWith(handler);
+			queueAccepts();
+
+			service.submit(BackOfficeOperation.CHANGE_CLIENT_STATUS, CLIENT_ID, CLIENT_ID, "INACTIVE",
+					Map.of("status", "INACTIVE"));
+
+			// Asked about ITS OWN operation, never about the record alone.
+			verify(repository).findFirstByTargetIdAndOperationAndStatus(CLIENT_ID,
+					BackOfficeOperation.CHANGE_CLIENT_STATUS,
+					BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION);
+		}
+
+		@Test
+		@DisplayName("the refusal names the operation already holding the record")
+		void theRefusalNamesTheBlockingOperation() {
+
+			when(repository.findFirstByTargetIdAndOperationAndStatus(TARGET_ID,
+					BackOfficeOperation.UPDATE_USER_DETAILS, BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION))
+					.thenReturn(Optional.of(pendingRequest()));
+
+			var thrown = assertThrows(ValidationException.class, () ->
+					service.submit(BackOfficeOperation.UPDATE_USER_DETAILS, CLIENT_ID, TARGET_ID, "Jane Doe",
+							Map.of("firstName", "Jane")));
+
+			// Naming it is the difference between a maker knowing where to look and guessing.
+			assertThat(thrown.getMessage()).contains("update user details");
+			assertAuditedWithResult(AuditAction.CLIENT_MAINTENANCE_REQUEST_INITIATED, AuditResult.DENIED);
 		}
 	}
 

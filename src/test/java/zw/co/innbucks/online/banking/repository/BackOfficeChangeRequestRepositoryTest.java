@@ -38,8 +38,14 @@ class BackOfficeChangeRequestRepositoryTest {
 
 	private BackOfficeChangeRequest persist(BackOfficeChangeRequestStatus status, String targetId, String groupId) {
 
+		return persist(status, targetId, groupId, BackOfficeOperation.UPDATE_USER_DETAILS);
+	}
+
+	private BackOfficeChangeRequest persist(BackOfficeChangeRequestStatus status, String targetId, String groupId,
+	                                        BackOfficeOperation operation) {
+
 		var request = BackOfficeChangeRequest.builder()
-				.operation(BackOfficeOperation.UPDATE_USER_DETAILS)
+				.operation(operation)
 				.status(status)
 				.clientId("client-1")
 				.clientName("Acme Corp")
@@ -76,7 +82,8 @@ class BackOfficeChangeRequestRepositoryTest {
 
 			persist(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, "user-42", OPS_DEPARTMENT);
 
-			assertThat(repository.findFirstByTargetIdAndStatus("user-42",
+			assertThat(repository.findFirstByTargetIdAndOperationAndStatus("user-42",
+					BackOfficeOperation.UPDATE_USER_DETAILS,
 					BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION)).isPresent();
 		}
 
@@ -89,7 +96,8 @@ class BackOfficeChangeRequestRepositoryTest {
 			persist(BackOfficeChangeRequestStatus.COMPLETED, "user-43", OPS_DEPARTMENT);
 			persist(BackOfficeChangeRequestStatus.CANCELLED, "user-43", OPS_DEPARTMENT);
 
-			assertThat(repository.findFirstByTargetIdAndStatus("user-43",
+			assertThat(repository.findFirstByTargetIdAndOperationAndStatus("user-43",
+					BackOfficeOperation.UPDATE_USER_DETAILS,
 					BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION)).isEmpty();
 		}
 
@@ -98,8 +106,32 @@ class BackOfficeChangeRequestRepositoryTest {
 
 			persist(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, "user-44", OPS_DEPARTMENT);
 
-			assertThat(repository.findFirstByTargetIdAndStatus("user-45",
+			assertThat(repository.findFirstByTargetIdAndOperationAndStatus("user-45",
+					BackOfficeOperation.UPDATE_USER_DETAILS,
 					BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION)).isEmpty();
+		}
+
+		/**
+		 * Several operations target the client id itself, so a guard keyed on the record alone would
+		 * let a routine details edit sitting in the queue block an urgent deactivation of the same
+		 * client — the one change nobody can afford to have queued behind another.
+		 */
+		@Test
+		void doesNotLetOneKindOfChangeBlockAnotherOnTheSameRecord() {
+
+			persist(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, "client-77", OPS_DEPARTMENT,
+					BackOfficeOperation.UPDATE_CLIENT_DETAILS);
+
+			assertThat(repository.findFirstByTargetIdAndOperationAndStatus("client-77",
+					BackOfficeOperation.CHANGE_CLIENT_STATUS,
+					BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION))
+					.as("a pending details edit must not hold up deactivating the same client")
+					.isEmpty();
+
+			// ...while the SAME change is still held against a second maker.
+			assertThat(repository.findFirstByTargetIdAndOperationAndStatus("client-77",
+					BackOfficeOperation.UPDATE_CLIENT_DETAILS,
+					BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION)).isPresent();
 		}
 	}
 

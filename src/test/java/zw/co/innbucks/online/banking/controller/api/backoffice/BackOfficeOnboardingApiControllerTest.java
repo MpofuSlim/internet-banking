@@ -31,6 +31,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -114,39 +115,24 @@ class BackOfficeOnboardingApiControllerTest {
 					isNull(), eq("0100140914401"), any());
 		}
 
+		/**
+		 * Approval tiers and individual onboarding are captured on their OWN screens' existing
+		 * endpoints (covered by those controllers' tests), which reroute through the same service.
+		 * A second, unused route to the same operation is a second thing to secure and a second thing
+		 * to keep in step, so this controller deliberately offers neither.
+		 */
 		@Test
-		void anApprovalTierSaveIsKeyedOnTheClientItReplaces() throws Exception {
-
-			stubCapture();
+		void offersNoSecondRouteToOperationsCapturedElsewhere() throws Exception {
 
 			mockMvc.perform(post(BASE + "/client/client-1/approval-tiers")
-							.contentType(MediaType.APPLICATION_JSON)
-							.content("{\"tiers\":[{\"name\":\"Tier 1\",\"tierLevel\":1,"
-									+ "\"requiredApprovals\":1,\"memberIds\":[\"user-1\"],"
-									+ "\"limits\":[{\"currency\":\"ZWG\",\"maxAmount\":1000}]}]}"))
-					.andExpect(status().isOk());
-
-			// The client is BOTH the client and the target here: a tier save replaces the whole
-			// ruleset, so two pending saves for one client are two people writing over each other.
-			verify(service).submit(eq(BackOfficeOperation.CONFIGURE_APPROVAL_TIERS), eq("client-1"),
-					eq("client-1"), eq("1 approval tier"), any());
-		}
-
-		@Test
-		void anIndividualIsCapturedWithNoClientBecauseTheHandlerCreatesOne() throws Exception {
-
-			stubCapture();
+							.contentType(MediaType.APPLICATION_JSON).content("{\"tiers\":[]}"))
+					.andExpect(status().isNotFound());
 
 			mockMvc.perform(post(BASE + "/individual")
-							.contentType(MediaType.APPLICATION_JSON)
-							.content("{\"firstName\":\"John\",\"lastName\":\"Smith\","
-									+ "\"email\":\"john.smith@example.com\",\"msisdn\":\"263771234567\","
-									+ "\"username\":\"jsmith01\","
-									+ "\"transactionConfirmationEnabled\":true}"))
-					.andExpect(status().isOk());
+							.contentType(MediaType.APPLICATION_JSON).content("{}"))
+					.andExpect(status().isNotFound());
 
-			verify(service).submit(eq(BackOfficeOperation.CREATE_INDIVIDUAL_CLIENT), isNull(), isNull(),
-					eq("John Smith"), any());
+			verifyNoInteractions(service);
 		}
 	}
 
@@ -266,11 +252,13 @@ class BackOfficeOnboardingApiControllerTest {
 			var row = new BackOfficeChangeRequest();
 			when(service.getQueue(eq(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION), any()))
 					.thenReturn(new PageImpl<>(List.of(row)));
-			when(service.toDto(row)).thenReturn(BackOfficeChangeRequestDto.builder()
+			// Rendered through the BATCHED mapping: resolving the maker's name row by row is a query
+			// per row on the busiest read in this subsystem, and nothing caches it.
+			when(service.toDtos(List.of(row))).thenReturn(List.of(BackOfficeChangeRequestDto.builder()
 					.id(REQUEST_ID)
 					.operation(BackOfficeOperation.CREATE_CORPORATE_USER.name())
 					.status(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION.name())
-					.build());
+					.build()));
 
 			mockMvc.perform(get(BASE + "/requests/paginated")
 							.param("draw", "3").param("start", "0").param("length", "10")
