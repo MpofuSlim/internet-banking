@@ -804,6 +804,24 @@ function isSuccessfulResponse(response) {
     return response.responseCode === "00" || response.responseCode === "000";
 }
 
+/**
+ * Tells the operator what actually happened to a back office client change: it either waits for a
+ * second officer, or — when dual control is switched off — it has already been applied. The server
+ * decides which, so every screen that captures a change reports it the same way here rather than
+ * each guessing, and none of them has to know which mode the bank is running in.
+ *
+ * @param response    the ActionResponseDto the capture endpoint returned
+ * @param appliedNote what to say when the change took effect immediately
+ */
+function displayChangeOutcome(response, appliedNote) {
+    if (isResponseCode(response, "003")) {
+        displayToaster('Submitted for approval',
+            'The change takes effect once another officer approves it', 'success');
+        return;
+    }
+    displayToaster('Request processed', appliedNote, 'success');
+}
+
 function isResponseCode(response, responseCode) {
     if (isNullOrUndefined(response) || isNullOrUndefined(response.responseCode)) {
         return false;

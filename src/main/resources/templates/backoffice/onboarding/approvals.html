@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:sec="http://www.thymeleaf.org/thymeleaf-extras-springsecurity6"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Client Approvals</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" href="#">Back Office</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">Client Approvals</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">
+                        Client Approvals
+                        <!-- Shown only when there is something waiting: a badge permanently reading
+                             zero is a badge people stop seeing. -->
+                        <span class="badge bg-soft-warning text-warning ms-2 d-none" id="pendingChip">
+                            <span id="pendingChipCount">0</span> waiting
+                        </span>
+                    </h1>
+                    <p class="page-header-text">Changes to a client's profile, users, accounts and approval
+                        tiers captured by one officer and waiting for a second to approve. Nothing on this
+                        page has been applied yet — and new users are only sent their login details once
+                        their request is approved here.</p>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Card -->
+        <div class="card">
+            <!-- Header -->
+            <div class="card-header card-header-content-md-between">
+                <div class="mb-2 mb-md-0">
+                    <div class="row g-2">
+                        <div class="col-auto">
+                            <!-- Defaults to the outstanding work rather than everything: a checker
+                                 opens this page to answer "what needs me", and the decided history is
+                                 one selection away. -->
+                            <div class="tom-select-custom">
+                                <select id="statusFilter" class="js-select form-select form-select-sm"
+                                        autocomplete="off" aria-label="Filter by status"
+                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                                    <option value="PENDING_AUTHORIZATION" selected>Awaiting approval</option>
+                                    <option value="">All requests</option>
+                                    <option value="COMPLETED">Approved and applied</option>
+                                    <option value="FAILED">Approved but not applied</option>
+                                    <option value="REJECTED">Rejected</option>
+                                    <option value="CANCELLED">Withdrawn</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-primary" id="filterBtn">
+                                <i class="bi-funnel me-1"></i> Filter
+                            </button>
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-white" id="clearFilterBtn">
+                                <i class="bi-x-circle me-1"></i> Clear
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- End Header -->
+
+            <!-- Table -->
+            <div class="table-responsive datatable-custom">
+                <table id="changeRequestsDataTable"
+                       class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <th>Captured</th>
+                        <th>Change</th>
+                        <th>Client</th>
+                        <th>Record</th>
+                        <th>Captured By</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+            <!-- End Table -->
+
+            <!-- Footer -->
+            <div class="card-footer">
+                <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                            <span class="me-2">Showing:</span>
+
+                            <!-- Select -->
+                            <div class="tom-select-custom">
+                                <select id="datatableEntries"
+                                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                                        data-hs-tom-select-options='{
+                                            "searchInDropdown": false,
+                                            "hideSearch": true
+                                          }'>
+                                    <option value="10" selected>10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                            <!-- End Select -->
+
+                            <span class="text-secondary me-2">of</span>
+
+                            <!-- Pagination Quantity -->
+                            <span id="datatableWithPaginationInfoTotalQty"></span>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+
+                    <div class="col-sm-auto">
+                        <div class="d-flex justify-content-center justify-content-sm-end">
+                            <!-- Pagination -->
+                            <nav id="datatablePagination" aria-label="Client approvals pagination"></nav>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+                </div>
+                <!-- End Row -->
+            </div>
+            <!-- End Footer -->
+        </div>
+        <!-- End Card -->
+    </div>
+
+    <!-- Request detail. A modal rather than its own page: a checker works through a queue, and
+         sending them to a URL and back for each one costs a page load per decision. -->
+    <div class="modal fade" id="requestDetailModal" tabindex="-1" role="dialog" aria-hidden="true"
+         aria-labelledby="requestDetailTitle">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4 class="modal-title" id="requestDetailTitle">Change request</h4>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="requestDetailLoading" class="text-center py-5">
+                        <div class="spinner-border spinner-border-sm text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+
+                    <div id="requestDetailBody" class="d-none">
+                        <dl class="row mb-3" id="requestSummary"></dl>
+
+                        <!-- The captured values. For a change to something that already exists this is a
+                             field-level old/new comparison — a checker approving "update user details"
+                             cannot decide anything from the new values alone. -->
+                        <h5 class="mb-2" id="requestChangesTitle">Captured details</h5>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-borderless table-thead-bordered mb-0">
+                                <thead class="thead-light">
+                                <tr>
+                                    <th>Field</th>
+                                    <th id="requestBeforeHeading" class="d-none">Currently</th>
+                                    <th>Captured</th>
+                                </tr>
+                                </thead>
+                                <tbody id="requestChangesBody"></tbody>
+                            </table>
+                        </div>
+                        <p id="requestNoChanges" class="text-muted mb-0 mt-2 d-none">
+                            This request carries no captured values — it acts on the record named above.</p>
+
+                        <!-- Only ever shown on a decided request, so the reason a maker is looking for
+                             survives the reload that decided it. -->
+                        <div id="requestOutcome" class="alert alert-soft-secondary mt-3 mb-0 d-none" role="alert">
+                            <span id="requestOutcomeText"></span>
+                        </div>
+
+                        <!-- The one thing a checker must never miss: they cannot approve their own
+                             capture, and the engine will refuse it whatever the buttons say. -->
+                        <div id="ownRequestNotice" class="alert alert-soft-info mt-3 mb-0 d-none" role="alert">
+                            <i class="bi-info-circle me-2"></i>You captured this request, so somebody else has
+                            to approve it. You can withdraw it if it was captured in error.
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-white" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-soft-warning d-none" id="cancelRequestBtn">
+                        <i class="bi-x-circle me-1"></i> Withdraw
+                    </button>
+                    <button type="button" class="btn btn-soft-danger d-none" id="rejectRequestBtn"
+                            data-bs-toggle="modal" data-bs-target="#rejectRequestModal">
+                        <i class="bi-x-lg me-1"></i> Reject
+                    </button>
+                    <button type="button" class="btn btn-soft-success d-none" id="approveRequestBtn">
+                        <i class="bi-check2-circle me-1"></i> Approve
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reject. The reason is required both here and on the server: a maker told only "rejected"
+         captures the same request again unchanged. -->
+    <div class="modal fade" id="rejectRequestModal" tabindex="-1" role="dialog" aria-hidden="true"
+         aria-labelledby="rejectRequestTitle">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <form id="rejectRequestForm" novalidate>
+                    <div class="modal-header">
+                        <h4 class="modal-title" id="rejectRequestTitle">Reject this change</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="text-muted small">Nothing will be changed on the client's profile. The
+                            officer who captured it is emailed your reason.</p>
+                        <div class="mb-1">
+                            <label class="form-label" for="rejectReasonInput">Reason</label>
+                            <textarea class="form-control" id="rejectReasonInput" rows="3" required
+                                      maxlength="300"
+                                      placeholder="Why is this being rejected?"></textarea>
+                            <div class="invalid-feedback">A reason is required.</div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" id="rejectCloseBtn" data-bs-dismiss="modal">
+                            Close
+                        </button>
+                        <button type="submit" class="btn btn-soft-danger" id="rejectSubmitBtn">
+                            <i class="bi-x-lg me-1"></i> Reject
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- The two-factor step for the approval itself. Same anatomy as the other approval modals so a
+         checker sees one screen across every flow they decide. -->
+    <div class="modal fade" id="approvalModal" tabindex="-1" role="dialog" aria-hidden="true"
+         aria-labelledby="approvalTitle" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <!-- novalidate: the code boxes carry required, and with two-factor off they are hidden —
+                     native validation would block the submit on fields the user can never fill. -->
+                <form id="approveForm" novalidate>
+                    <div class="modal-header">
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body text-center">
+                        <div class="mb-2">
+                            <img class="avatar avatar-xxl avatar-4x3"
+                                 th:src="@{/svg/illustrations/oc-unlock.svg}"
+                                 alt="" data-hs-theme-appearance="default">
+                            <img class="avatar avatar-xxl avatar-4x3"
+                                 th:src="@{/svg/illustrations-light/oc-unlock.svg}"
+                                 alt="" data-hs-theme-appearance="dark">
+                        </div>
+                        <div class="mb-2">
+                            <h3 class="display-5" id="approvalTitle">Approve Change</h3>
+                            <div id="authReferenceDisplayDiv" class="d-none">
+                                <p class="mb-0">We sent a verification code to your email
+                                    with reference <span class="h4" id="verificationCodeSpan"></span>
+                                </p>
+                                <p>Enter the code below</p>
+                            </div>
+                            <!-- Approver has two-factor switched off — there is no code to wait for. -->
+                            <div class="d-none" id="noAuthDisplayDiv">
+                                <p class="mb-0">
+                                    Almost there! Tap Authorize to apply this change
+                                </p>
+                            </div>
+                        </div>
+                        <div id="authInputDisplayDiv" class="d-none">
+                            <div th:replace="~{fragments/otp-input :: otpRow}"></div>
+                            <input type="hidden" name="authCodeInput" id="authCodeInput">
+                            <div class="text-center">
+                                <h5>Haven't received it?</h5>
+                                <div class="row gx-3">
+                                    <div class="col-sm mb-2 mb-sm-0">
+                                        <div class="d-grid">
+                                            <button type="button" id="resendTokenBtn"
+                                                    class="btn btn-sm btn-ghost-primary">
+                                                Resend a new code
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="col-sm">
+                                        <div class="d-grid">
+                                            <button type="button" id="resendTokenAltBtn"
+                                                    class="btn btn-sm btn-ghost-primary">
+                                                Receive the code another way
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <input type="hidden" id="approvalActionIdInput">
+                        <input type="hidden" id="approvalReferenceInput">
+                        <div class="d-flex justify-content-center gap-3 mt-4 confirm-actions">
+                            <button type="button" class="btn btn-white" id="approveCloseBtn" data-bs-dismiss="modal">
+                                <i class="bi-chevron-left"></i> Close
+                            </button>
+                            <button type="submit" class="btn btn-soft-success" id="approveSubmitBtn">
+                                <i class="bi-check2-circle me-1"></i> Authorize
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
+    <script th:src="@{/js/controllers/backoffice/onboarding/approvals.js}"></script>
+</section>
+</body>
+</html>

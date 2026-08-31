@@ -163,10 +163,13 @@ const events = {
             beforeSend: function () {
                 disableFormSubmit(true, formSubmitBtn, formResetBtn);
             },
-            success: function () {
+            success: function (response) {
                 newIndividualClientModal.modal('hide');
-                displayToaster('Request processed',
-                    'Individual onboarded. A link to set a password has been emailed to them.', 'success');
+                // Onboarding creates the profile, its login AND emails the credentials in one go, so
+                // the whole call waits for a second officer — promising an email that has not been
+                // sent would have the operator telling the customer to check an empty inbox.
+                displayChangeOutcome(response,
+                    'Individual onboarded. A link to set a password has been emailed to them.');
                 // Reload the page, not just the table: the client count in the page header is rendered
                 // server-side, so refreshing the rows alone leaves the badge contradicting them.
                 reloadPage();

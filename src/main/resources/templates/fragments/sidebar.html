@@ -195,7 +195,7 @@
             </div>
           </section>
 
-          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'INDIVIDUALS_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'RTGS_HOLIDAYS_VIEW', 'STP_MESSAGES_VIEW', 'ZIMRA_VIEW', 'INVOICE_DISCOUNTING_VIEW', 'TELEGRAPHIC_TRANSFER_VIEW')">
+          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'INDIVIDUALS_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'RTGS_HOLIDAYS_VIEW', 'STP_MESSAGES_VIEW', 'ZIMRA_VIEW', 'INVOICE_DISCOUNTING_VIEW', 'TELEGRAPHIC_TRANSFER_VIEW', 'ONBOARDING_APPROVE', 'CLIENT_MAINTAIN_APPROVE', 'ONBOARDING_INITIATE', 'CLIENT_MAINTAIN_INITIATE')">
             <span class="dropdown-header mt-4">Back Office</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
@@ -211,6 +211,17 @@
                  th:classappend="${#strings.startsWith(servletPath, '/back-office/clients/individuals') ? 'active':''}">
                 <i class="bi-person-badge nav-icon"></i>
                 <span class="nav-link-title">Individuals</span>
+              </a>
+            </div>
+            <!-- Sits directly under the two client lists it serves. Visible to capturers as well as
+                 approvers: a maker needs somewhere to see what became of their own captures, and this
+                 queue is the only place that says so. -->
+            <div class="nav-item"
+                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ONBOARDING_APPROVE', 'CLIENT_MAINTAIN_APPROVE', 'ONBOARDING_INITIATE', 'CLIENT_MAINTAIN_INITIATE')">
+              <a class="nav-link" th:href="@{/back-office/onboarding/approvals}" data-placement="left"
+                 th:classappend="${#strings.startsWith(servletPath, '/back-office/onboarding') ? 'active':''}">
+                <i class="bi-shield-check nav-icon"></i>
+                <span class="nav-link-title">Client Approvals</span>
               </a>
             </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TRANSFER_INITIATE')">

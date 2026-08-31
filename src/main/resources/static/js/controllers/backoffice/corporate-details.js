@@ -97,7 +97,7 @@ const events = {
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify(formData),
             success: function (response) {
-                displayToaster('Success', 'Client details updated successfully', 'success');
+                displayChangeOutcome(response, 'Client details updated successfully');
                 setTimeout(function () {
                     window.location.reload();
                 }, 1000);
@@ -136,7 +136,7 @@ const events = {
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({ id: clientId, status: status }),
             success: function (response) {
-                displayToaster('Request processed', successNote, 'success');
+                displayChangeOutcome(response, successNote);
                 setTimeout(function () {
                     window.location.reload();
                 }, 1000);
@@ -160,8 +160,8 @@ const events = {
             type: 'POST',
             url: `/api/back-office/client/${clientId}/convert-to-individual`,
             contentType: 'application/json; charset=utf-8',
-            success: function () {
-                displayToaster('Request processed', 'Profile converted to an individual', 'success');
+            success: function (response) {
+                displayChangeOutcome(response, 'Profile converted to an individual');
                 // The client is now an individual — send the operator to the individual profile page.
                 setTimeout(function () {
                     window.location.href = `/back-office/clients/individuals/${clientId}`;

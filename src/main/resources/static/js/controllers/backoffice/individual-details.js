@@ -105,8 +105,8 @@ const events = {
             beforeSend: function () {
                 disableFormSubmit(true, detailsSaveBtn, detailsResetBtn);
             },
-            success: function () {
-                displayToaster('Request processed', 'Profile updated', 'success');
+            success: function (response) {
+                displayChangeOutcome(response, 'Profile updated');
                 reloadPage();
             },
             error: function (xhr) {
@@ -125,9 +125,8 @@ const events = {
             url: `/api/back-office/individual/${clientId}/status`,
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({ id: clientId, status: status }),
-            success: function () {
-                displayToaster('Request processed',
-                    status === 'ACTIVE' ? 'Profile unblocked' : 'Profile blocked', 'success');
+            success: function (response) {
+                displayChangeOutcome(response, status === 'ACTIVE' ? 'Profile unblocked' : 'Profile blocked');
                 reloadPage();
             },
             error: function (xhr) {
@@ -143,9 +142,8 @@ const events = {
             url: `/api/back-office/individual/${clientId}/user/status`,
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({ id: userId, status: status }),
-            success: function () {
-                displayToaster('Request processed',
-                    status === 'ACTIVE' ? 'User activated' : 'User deactivated', 'success');
+            success: function (response) {
+                displayChangeOutcome(response, status === 'ACTIVE' ? 'User activated' : 'User deactivated');
                 reloadPage();
             },
             error: function (xhr) {
@@ -159,8 +157,8 @@ const events = {
         $.ajax({
             type: 'DELETE',
             url: `/api/back-office/individual/${clientId}`,
-            success: function () {
-                displayToaster('Request processed', 'Profile permanently deleted', 'success');
+            success: function (response) {
+                displayChangeOutcome(response, 'Profile permanently deleted');
                 // The profile is gone — send the operator back to the Individuals list.
                 setTimeout(function () {
                     window.location.href = '/back-office/clients/individuals';

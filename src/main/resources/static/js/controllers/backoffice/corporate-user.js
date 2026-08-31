@@ -157,17 +157,13 @@ const events = {
             url: `/api/back-office/client/${clientId}/user/${userId}/details`,
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify(formData),
-            success: function (response, textStatus, xhr) {
-                // Update form with response (especially standardized msisdn and username)
-                firstNameInput.val(response.firstName);
-                lastNameInput.val(response.lastName);
-                emailInput.val(response.email);
-                mobileNumberInput.val(response.msisdn);
-                if (response.credential && response.credential.username) {
-                    usernameInput.val(response.credential.username);
-                }
-
-                displayToaster('Success', 'User details updated successfully', 'success');
+            success: function (response) {
+                // Deliberately NOT painting the captured values back into the form: while the change
+                // waits for a second officer the user's details are still the OLD ones, and a form
+                // showing the new ones would be telling the operator something untrue. Reload instead,
+                // so the fields always show what the record actually holds.
+                displayChangeOutcome(response, 'User details updated successfully');
+                reloadPage();
             },
             error: function (xhr) {
                 if (xhr.status === 400) {
@@ -215,9 +211,10 @@ const events = {
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({ permissions: permissions }),
             success: function (response) {
-                // Update UI with response (UserRoleMatrix list)
-                helpers.updatePermissionsUI(response);
-                displayToaster('Success', 'Permissions updated successfully', 'success');
+                // Not repainted from the response for the same reason as the details form above: until
+                // a second officer approves, the mandate in force is still the one that was there.
+                displayChangeOutcome(response, 'Permissions updated successfully');
+                reloadPage();
             },
             error: function (xhr) {
                 // Extract message from various response formats
@@ -259,8 +256,8 @@ const events = {
             url: `/api/back-office/client/${clientId}/user/status`,
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify(request),
-            success: function () {
-                displayToaster('Success', successNote, 'success');
+            success: function (response) {
+                displayChangeOutcome(response, successNote);
                 // Reload page to reflect status change in header badges
                 setTimeout(() => location.reload(), 1500);
             },
@@ -309,8 +306,8 @@ const events = {
         $.ajax({
             type: 'DELETE',
             url: `/api/back-office/client/${clientId}/user/${userId}/delete`,
-            success: function () {
-                displayToaster('Success', 'User has been permanently deleted', 'success');
+            success: function (response) {
+                displayChangeOutcome(response, 'User has been permanently deleted');
                 // Redirect to corporate users list after 1.5 seconds
                 setTimeout(() => {
                     window.location.href = `/back-office/clients/corporates/${clientId}/users`;
