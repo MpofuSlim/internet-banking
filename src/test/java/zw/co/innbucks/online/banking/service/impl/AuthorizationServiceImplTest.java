@@ -256,6 +256,87 @@ class AuthorizationServiceImplTest {
 			assertThat(result.getResponseCode()).isEqualTo("00");
 		}
 
+		/**
+		 * The client change requests carry no amount — onboarding a client is not a payment — and a
+		 * back office participant set to TIERED resolves an amount-less action's tier ONLY from the
+		 * engine's amount-less list. Left off it, every capture is refused on submit with "Approval
+		 * tier could not be determined", and the whole gate is unusable at that bank the moment
+		 * somebody switches the back office profile to tiered approval.
+		 */
+		@ParameterizedTest(name = "{0} can be captured at a tiered back office participant")
+		@EnumSource(value = Action.class, names = {"CLIENT_ONBOARDING", "CLIENT_MAINTENANCE"})
+		void clientChangeCaptureSucceedsAtTieredBackOfficeParticipant(Action action) {
+			MockSecurityContext.setUserWithIdAndPermissions(TestFixtures.USER_ID,
+					SystemPermission.ONBOARDING_INITIATE, SystemPermission.CLIENT_MAINTAIN_INITIATE);
+			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.TIERED)));
+			when(actionService.post(any(QueuedAction.class))).thenAnswer(i -> {
+				QueuedAction qa = i.getArgument(0);
+				qa.setId("persisted-action");
+				return qa;
+			});
+
+			QueuedAction input = TestFixtures.queuedAction(action, null, TestFixtures.USER_ID);
+			ActionResponseDto result = service.initiateAction(input);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		/**
+		 * Back office staff hold no seat in a client's approval tiers, so without both actions being
+		 * marked back-office-approved a tiered participant would leave every captured change
+		 * permanently undecidable — approved by nobody who is eligible.
+		 */
+		@ParameterizedTest(name = "{0} may be approved by a back office holder at a tiered participant")
+		@EnumSource(value = Action.class, names = {"CLIENT_ONBOARDING", "CLIENT_MAINTENANCE"})
+		void clientChangeApprovalIsExemptFromClientTierMembership(Action action) {
+			QueuedAction qa = TestFixtures.queuedAction(action, AuthType.TIERED, "maker-user");
+			qa.setRequiredTier(1);
+			qa.setTwoFactorAuthEnabled(false);
+			qa.getTierQuorumSnapshot().put(1, 1);
+			MockSecurityContext.setUserWithIdAndPermissions("checker-1",
+					SystemPermission.ONBOARDING_APPROVE, SystemPermission.CLIENT_MAINTAIN_APPROVE);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			// The client's own tier membership is never consulted — back office staff hold no seat in it.
+			verify(approvalTierService, never()).isEligibleApprover(anyString(), anyString(), anyInt());
+		}
+
+		/**
+		 * The two halves must stay separately grantable: a capture authority that also approved would
+		 * let one officer both raise and decide a change, which is the whole thing this gate prevents.
+		 */
+		@Test
+		void captureAuthorityDoesNotGrantApproval() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.CLIENT_MAINTENANCE, AuthType.BASIC, "maker-user");
+			MockSecurityContext.setUserWithIdAndPermissions("officer-1", SystemPermission.CLIENT_MAINTAIN_INITIATE);
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("unauthorized");
+		}
+
+		/** Onboarding and maintenance are separate domains; neither approve permission covers the other. */
+		@Test
+		void onboardingApproveDoesNotDecideMaintenance() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.CLIENT_MAINTENANCE, AuthType.BASIC, "maker-user");
+			MockSecurityContext.setUserWithIdAndPermissions("checker-1", SystemPermission.ONBOARDING_APPROVE);
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+		}
+
 		@Test
 		void selfApprovalStillBlockedForBackOfficeApprover() {
 			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "supervisor-1");

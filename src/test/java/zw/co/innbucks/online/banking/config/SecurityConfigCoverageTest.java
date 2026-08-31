@@ -171,6 +171,77 @@ class SecurityConfigCoverageTest {
 
 	}
 
+	/**
+	 * Capturing a client change and deciding one must never be satisfiable by the same permission, or
+	 * the four-eyes rule collapses back into two for anybody holding it. The onboarding controller
+	 * carries NO method annotations — these matchers ARE the maker/checker gate, so removing or
+	 * reordering one takes the gate with it and nothing else in the app complains.
+	 */
+	@Test
+	void clientChangeCapturesAreSplitFromTheirApprovals() {
+
+		// makers: onboarding captures behind the capture authority
+		assertRule("HttpMethod.POST, \"/api/back-office/onboarding/client/*/user\"", "ONBOARDING_INITIATE");
+		assertRule("\"/api/back-office/onboarding/individual\"", "ONBOARDING_INITIATE");
+
+		// checkers: the decision endpoints take EITHER approve authority — the queue mixes both
+		// families and the service routes each request to its own action's permission
+		assertRule("\"/api/back-office/onboarding/requests/initiate/approval\"", "ONBOARDING_APPROVE");
+		assertRule("\"/api/back-office/onboarding/requests/approve\"", "CLIENT_MAINTAIN_APPROVE");
+
+		// The decision rule must NOT admit a capture authority. Pinned as whole rule text because
+		// assertRule only searches forward and would happily pass on a later rule's authority.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.POST, \"/api/back-office/onboarding/requests/initiate/approval\", "
+						+ "\"/api/back-office/onboarding/requests/approve\", "
+						+ "\"/api/back-office/onboarding/requests/reject\", "
+						+ "\"/api/back-office/onboarding/requests/resend-token\", "
+						+ "\"/api/back-office/onboarding/requests/resendToken/alternateChannel\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ONBOARDING_APPROVE\", \"CLIENT_MAINTAIN_APPROVE\")");
+
+		// cancel is the MAKER withdrawing their own capture, so it takes the capture authorities
+		assertRule("HttpMethod.POST, \"/api/back-office/onboarding/requests/*/cancel\"", "ONBOARDING_INITIATE");
+		assertRule("HttpMethod.POST, \"/api/back-office/onboarding/requests/*/cancel\"", "CLIENT_MAINTAIN_INITIATE");
+
+		// the GET rule must stay BELOW every decision rule, and must never become verb-less — a
+		// verb-less variant of it would hand approve and reject to anyone who can read the queue
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/onboarding/requests/approve\""))
+				.isLessThan(positionOf("\"/api/back-office/onboarding/requests/**\""));
+		assertThat(source).doesNotContain(".requestMatchers(\"/api/back-office/onboarding/**\")",
+				".requestMatchers(\"/api/back-office/onboarding/requests/**\")");
+	}
+
+	/**
+	 * The rerouted mutations now demand the capture authority instead of the screen's old manage
+	 * permission, and each rule must sit ABOVE the per-screen catch-all that would otherwise claim it.
+	 * Lose the ordering and a plain manage holder applies a client change with no second officer.
+	 */
+	@Test
+	void rerouteMutationsDemandTheCaptureAuthority() {
+
+		assertRule("HttpMethod.PUT, \"/api/back-office/client/*/approval-tiers\")", "ONBOARDING_INITIATE");
+		assertRule("HttpMethod.POST, \"/api/back-office/client/*/user/*/profile-access\")", "CLIENT_MAINTAIN_INITIATE");
+		assertRule("HttpMethod.PUT, \"/api/back-office/client/*/user/status\"", "CLIENT_MAINTAIN_INITIATE");
+		assertRule("HttpMethod.DELETE, \"/api/back-office/client/*/user/*/delete\"", "CLIENT_MAINTAIN_INITIATE");
+		assertRule("HttpMethod.PUT, \"/api/back-office/client/*/details\"", "CLIENT_MAINTAIN_INITIATE");
+		assertRule("HttpMethod.POST, \"/api/back-office/client/*/convert-to-individual\"", "CLIENT_MAINTAIN_INITIATE");
+		assertRule("HttpMethod.DELETE, \"/api/back-office/accounts/client/*/account/*\"", "CLIENT_MAINTAIN_INITIATE");
+		assertRule("HttpMethod.POST, \"/api/back-office/individual\")", "ONBOARDING_INITIATE");
+		assertRule("HttpMethod.DELETE, \"/api/back-office/individual/*\")", "CLIENT_MAINTAIN_INITIATE");
+
+		// each capture rule precedes the per-screen rule that would otherwise swallow it
+		assertThat(positionOf("HttpMethod.PUT, \"/api/back-office/client/*/user/status\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/*/user/**\")"));
+		assertThat(positionOf("HttpMethod.PUT, \"/api/back-office/client/*/approval-tiers\")"))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/*/approval-tiers/**\")"));
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/client/*/user/*/profile-access\")"))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/*/user/*/profile-access\","));
+		assertThat(positionOf("HttpMethod.DELETE, \"/api/back-office/accounts/client/*/account/*\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/accounts/**\")"));
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/individual\")"))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/individual/**\")"));
+	}
+
 	@Test
 	void telegraphicTransferReviewSplitsViewProcessApprove() {
 		assertRule("HttpMethod.GET, \"/back-office/transactions/telegraphic-transfer/**\"", "TELEGRAPHIC_TRANSFER_VIEW");
