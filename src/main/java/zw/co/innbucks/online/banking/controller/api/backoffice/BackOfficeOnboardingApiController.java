@@ -24,8 +24,6 @@ import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.BackOfficeChangeRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ChangeRequestRejectionDto;
 import zw.co.innbucks.online.banking.domain.dto.ClientAccountDto;
-import zw.co.innbucks.online.banking.domain.dto.IndividualOnboardingDto;
-import zw.co.innbucks.online.banking.domain.dto.SaveApprovalTiersRequest;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeChangeRequestStatus;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
@@ -79,26 +77,10 @@ public class BackOfficeOnboardingApiController {
 				request.getAccountNumber(), request));
 	}
 
-	@PostMapping("client/{clientId}/approval-tiers")
-	ResponseEntity<ActionResponseDto> captureApprovalTiers(@PathVariable String clientId,
-	                                                       @Valid @RequestBody SaveApprovalTiersRequest request)
-			throws ValidationException {
-
-		// Keyed on the client: a tier save replaces the whole ruleset, so two pending saves for one
-		// client are two people writing over each other.
-		return ResponseEntity.ok(service.submit(BackOfficeOperation.CONFIGURE_APPROVAL_TIERS, clientId, clientId,
-				request.describe(), request));
-	}
-
-	@PostMapping("individual")
-	ResponseEntity<ActionResponseDto> captureIndividual(@Valid @RequestBody IndividualOnboardingDto request)
-			throws ValidationException {
-
-		// No client id yet — the profile is created by the handler, once a checker approves.
-		return ResponseEntity.ok(service.submit(BackOfficeOperation.CREATE_INDIVIDUAL_CLIENT, null, null,
-				String.format("%s %s", request.getFirstName(), request.getLastName()).trim(), request));
-	}
-
+	// Approval tiers and individual onboarding are captured on their OWN screens' existing endpoints
+	// (the tier PUT and the individual POST), which reroute through the same service — so there is
+	// deliberately no capture endpoint for either here. A second, unused route to the same operation
+	// is a second thing to secure and a second thing to keep in step.
 	@PostMapping("requests/initiate/approval")
 	ResponseEntity<ActionResponseDto> initiateApproval(@RequestBody @Valid ActionRequestDto request)
 			throws ValidationException {
@@ -164,7 +146,7 @@ public class BackOfficeOnboardingApiController {
 				.start(start)
 				.recordsTotal(page.getTotalElements())
 				.recordsFiltered(page.getTotalElements())
-				.data(page.getContent().stream().map(service::toDto).toList())
+				.data(service.toDtos(page.getContent()))
 				.build());
 	}
 

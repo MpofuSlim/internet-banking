@@ -160,9 +160,7 @@ public class SecurityConfig {
 						// ROLE_ADMIN rides every rule as the house break-glass; the authorization service
 						// honours it too, so the URL gate and the service gate agree. ----
 						.requestMatchers(HttpMethod.POST, "/api/back-office/onboarding/client/*/user",
-								"/api/back-office/onboarding/client/*/account",
-								"/api/back-office/onboarding/client/*/approval-tiers",
-								"/api/back-office/onboarding/individual")
+								"/api/back-office/onboarding/client/*/account")
 							.hasAnyAuthority("ROLE_ADMIN", "ONBOARDING_INITIATE")
 						.requestMatchers(HttpMethod.POST, "/api/back-office/onboarding/requests/initiate/approval",
 								"/api/back-office/onboarding/requests/approve",
