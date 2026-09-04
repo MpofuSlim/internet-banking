@@ -7,6 +7,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * What the checker queue and the request detail panel see. The payload and the before-snapshot ride
@@ -26,6 +27,16 @@ public class BackOfficeChangeRequestDto {
 	private String status;
 	private String clientId;
 	private String clientName;
+
+	/**
+	 * CORPORATE or INDIVIDUAL — the only thing the browser is missing to build a link back to the
+	 * client, because the two live under different back-office paths.
+	 *
+	 * <p>Populated only when ONE request is read (the request page, which is where the link is). The
+	 * queue leaves it null on purpose: it would cost a participant lookup per row on the busiest read
+	 * in this subsystem, and the queue already names the client in a column.
+	 */
+	private String clientType;
 	private String targetId;
 	private String displayName;
 
@@ -40,6 +51,9 @@ public class BackOfficeChangeRequestDto {
 	private String failureMessage;
 
 	private LocalDateTime processed;
+	/** Full names of who approved / rejected, newest first. */
+	private List<String> approvedBy;
+	private List<String> rejectedBy;
 	private LocalDateTime created;
 	private LocalDateTime updated;
 

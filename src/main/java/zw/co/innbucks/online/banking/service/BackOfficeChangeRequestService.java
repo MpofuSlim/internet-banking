@@ -10,6 +10,7 @@ import zw.co.innbucks.online.banking.domain.enums.BackOfficeChangeRequestStatus;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeChangeRequest;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -48,11 +49,42 @@ public interface BackOfficeChangeRequestService {
 	/** The maker withdrawing their own request before anyone has decided it. */
 	BackOfficeChangeRequest cancel(String requestId) throws ValidationException;
 
-	/** The checker queue, department-scoped to what approval will actually honour. */
-	Page<BackOfficeChangeRequest> getQueue(BackOfficeChangeRequestStatus status, Pageable pageable);
+	/**
+	 * The checker queue, department-scoped to what approval will actually honour.
+	 *
+	 * <p>Every filter is optional and they compose: ops uses this screen to FIND a change ("what did
+	 * Fari capture for Acme last Tuesday, and why was it refused?"), not only to work the open queue.
+	 *
+	 * @param clientId narrows to one client; null or blank means every client. Set when the officer
+	 *                 arrives from a client's own page, so the list they land on is the list the badge
+	 *                 they clicked was counting.
+	 * @param search   case-insensitive contains across the client, the queue label, the maker, the
+	 *                 approvers/rejecters and the words written about a decision. Never the ids, and
+	 *                 never the payload — that is masked before anybody reads it.
+	 * @param from     inclusive lower bound on the CAPTURE date; null for no lower bound.
+	 * @param to       inclusive upper bound on the capture DAY — the whole of that day counts.
+	 */
+	Page<BackOfficeChangeRequest> getQueue(BackOfficeChangeRequestStatus status, String clientId,
+	                                       String search, LocalDate from, LocalDate to, Pageable pageable);
 
 	/** Counts exactly what {@link #getQueue} lists at PENDING_AUTHORIZATION. */
 	long countPending();
+
+	/**
+	 * Changes a checker approved that then could not be applied — the client's record still reads the
+	 * old way and nobody is being asked for anything.
+	 *
+	 * <p>Deliberately NOT department-scoped, unlike {@link #countPending()}. See the implementation
+	 * for why.
+	 */
+	long countFailed();
+
+	/**
+	 * Everything outstanding against one client — waiting for a checker, or approved and not applied.
+	 * Newest first. Masked exactly as the queue is, because it is read by everyone who may open the
+	 * client's page rather than only by the officers who may decide it.
+	 */
+	List<BackOfficeChangeRequestDto> getOpenAndFailedForClient(String clientId);
 
 	BackOfficeChangeRequest getRequest(String requestId) throws ValidationException;
 

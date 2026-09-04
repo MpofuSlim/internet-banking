@@ -1497,3 +1497,62 @@ html.theme-dark .text-secondary {
 .card.stp-tile-active {
     border-color: var(--bs-primary);
 }
+
+/* --- Client dual control: the old/new comparison on a phone.
+   Three columns (Field / Currently / Submitted) do not fit 375px, and a table-responsive wrapper
+   answers that with sideways scroll — which puts the SUBMITTED value, the one thing the checker
+   opened the page to read, off the edge of the screen behind a scrollbar they may not notice.
+   Below md the row becomes a block and each cell announces itself, the same shape
+   applyMobileCardLabels gives every server-side list. Breakpoint-scoped: desktop is untouched. */
+@media (max-width: 767.98px) {
+    .change-diff thead {
+        display: none;
+    }
+    .change-diff, .change-diff tbody, .change-diff tr, .change-diff td {
+        display: block;
+        width: 100%;
+    }
+    .change-diff tr {
+        padding: .75rem 0;
+        border-bottom: 1px solid var(--bs-border-color, #e7eaf3);
+    }
+    .change-diff tr:last-child {
+        border-bottom: 0;
+    }
+    .change-diff td {
+        padding: .125rem 0;
+        white-space: normal;
+        word-break: break-word;
+    }
+    /* The field name is the row's heading, so it leads and the values sit under it. */
+    .change-diff td.change-diff-field {
+        font-weight: 600;
+        padding-bottom: .25rem;
+    }
+    .change-diff td.change-diff-field::before {
+        content: none;
+    }
+    .change-diff td[data-label]:not(.change-diff-field)::before {
+        content: attr(data-label) ": ";
+        display: inline;
+        margin-right: .25rem;
+        color: var(--bs-secondary-color, #8c98a4);
+        font-size: .8125rem;
+    }
+}
+
+/* Outstanding-change badges in the client header (fragments/client-change-banner.html).
+   They sit in a list of otherwise INERT metadata — "16 linked accounts", the ACTIVE badge — but
+   these two are links, and at the badge's natural ~20px they are the one tappable thing in that
+   line and the hardest to hit on the page. Lifted to the house 44px touch target on phones only,
+   so the desktop header line keeps the badge proportions it shares with ACTIVE/INACTIVE. */
+@media (max-width: 575.98px) {
+    #clientChangePendingItem,
+    #clientChangeFailedItem {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding-top: .5rem;
+        padding-bottom: .5rem;
+    }
+}

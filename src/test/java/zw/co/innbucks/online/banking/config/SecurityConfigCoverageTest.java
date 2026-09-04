@@ -215,6 +215,25 @@ class SecurityConfigCoverageTest {
 				.isLessThan(positionOf("\"/api/back-office/onboarding/requests/**\""));
 		assertThat(source).doesNotContain(".requestMatchers(\"/api/back-office/onboarding/**\")",
 				".requestMatchers(\"/api/back-office/onboarding/requests/**\")");
+
+		// The request DETAILS page is where a decision is actually taken, and it is the address the
+		// approvers' notification links to. Drop this path and every one of those links lands on a
+		// login redirect for a user who is already signed in and entitled to be there.
+		assertRule("\"/back-office/onboarding/approvals/*\"", "ONBOARDING_APPROVE");
+		assertRule("\"/back-office/onboarding/approvals/*\"", "CLIENT_MAINTAIN_APPROVE");
+		assertRule("\"/back-office/onboarding/approvals/*\"", "ONBOARDING_VIEW");
+
+		// The whole READ rule, pinned as one string. It is the only gate on every onboarding GET —
+		// the queue, one request, the header counts, and the per-client banner feed
+		// (/requests/for-client/*), which is covered by the requests/** pattern rather than by a rule
+		// of its own. Narrow that pattern, or drop an authority from it, and a read silently either
+		// falls through to the back office backstop or shuts out the makers it is meant to serve.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.GET, \"/back-office/onboarding/approvals\", "
+						+ "\"/back-office/onboarding/approvals/*\", "
+						+ "\"/api/back-office/onboarding/requests/**\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ONBOARDING_VIEW\", \"ONBOARDING_APPROVE\", "
+						+ "\"CLIENT_MAINTAIN_APPROVE\", \"ONBOARDING_INITIATE\", \"CLIENT_MAINTAIN_INITIATE\")");
 	}
 
 	/**

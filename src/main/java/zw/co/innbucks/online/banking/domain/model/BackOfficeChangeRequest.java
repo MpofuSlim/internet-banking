@@ -1,6 +1,7 @@
 package zw.co.innbucks.online.banking.domain.model;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -15,8 +16,11 @@ import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeChangeRequestStatus;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
+import zw.co.innbucks.online.banking.util.StringListConverter;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * A back office change a maker has captured and a checker has yet to decide — the dual-control
@@ -66,6 +70,14 @@ public class BackOfficeChangeRequest extends AbstractEntity {
 	private String createdBy;
 
 	/**
+	 * The maker's full name at capture time — the second half of the house initiator pair
+	 * (Transaction/Batch/ServiceRequest carry {@code initiatedBy} + {@code initiatorName}). A
+	 * snapshot so the queue can be SEARCHED by who captured a change without joining users, and so a
+	 * renamed or deleted user still reads as whoever they were on the day.
+	 */
+	private String initiatorName;
+
+	/**
 	 * The maker's department at capture time — the SAME value the linked {@code QueuedAction} carries,
 	 * read in the same instant so the two can never disagree. Snapshotted rather than joined so the
 	 * checker queue can be listed AND counted with one indexed predicate.
@@ -107,4 +119,17 @@ public class BackOfficeChangeRequest extends AbstractEntity {
 
 	/** When the approval callback ran — decision time and execution time are not the same instant. */
 	private LocalDateTime processed;
+
+	/**
+	 * WHO decided, newest first — the second half of the four-eyes record, on the resource itself
+	 * like every other approvable (Transaction, Batch, ServiceRequest). The engine keeps its own
+	 * per-vote event, but a screen answering "who approved this?" must not have to walk the queue.
+	 * text, not varchar(255): a multi-approver mandate joins several names (see ServiceRequest).
+	 */
+	@Column(columnDefinition = "text")
+	@Convert(converter = StringListConverter.class)
+	private List<String> approvedBy = new ArrayList<>();
+	@Column(columnDefinition = "text")
+	@Convert(converter = StringListConverter.class)
+	private List<String> rejectedBy = new ArrayList<>();
 }

@@ -105,11 +105,21 @@ const events = {
             error: function (xhr) {
                 if (xhr.status === 400 && xhr.responseJSON) {
                     const message = xhr.responseJSON.message || '';
+                    const hasFieldErrors = Array.isArray(xhr.responseJSON.errors)
+                            && xhr.responseJSON.errors.length > 0;
                     if (message.includes('No changes detected')) {
                         displayToaster('No Changes', 'No changes were made to the client details', 'warning');
-                    } else {
+                    } else if (hasFieldErrors) {
                         displayServerValidationErrors(xhr.responseJSON, fieldMap);
                         displayToaster('Validation Error', 'Please correct the highlighted fields', 'error');
+                    } else {
+                        // A 400 with a message and no field errors is the server REFUSING the change,
+                        // not a typo — dual control's "a change to this record is already waiting for
+                        // approval" arrives this way. Telling that operator to correct highlighted
+                        // fields (there are none) or to try again (it will fail identically every
+                        // time) hides the one sentence that explains what to do.
+                        displayToaster('Request failed', getSafeErrorMessage(xhr,
+                                'Failed to update client details. Please try again.'), 'error');
                     }
                 } else if (xhr.status === 404) {
                     displayToaster('Error', 'Client not found', 'error');

@@ -720,8 +720,11 @@ public class ServiceUtils {
 		// Maker-supplied free text — escape, or a maker can plant markup in the very email checkers trust.
 		emailBuilder.append(String.format("<h4>Captured By: %s</h4>", escapeEmailHtml(initiatorName)));
 
-		var queueLink = appLink(appBaseUrl, "back-office/onboarding/approvals");
-		emailBuilder.append(String.format("<p>To review and decide this request, open the approvals queue in your " +
+		// The REQUEST, not the queue: a checker who has to find their own row again in a list has
+		// been given a notification that only tells them work exists, and on a busy morning the
+		// row they open is not necessarily the one the email was about.
+		var queueLink = appLink(appBaseUrl, "back-office/onboarding/approvals/" + request.getId());
+		emailBuilder.append(String.format("<p>To review and decide this request, open it in your " +
 				"Online Banking back office:<br/>" +
 				"<a href='%s'>%s</a><br/><br/>", queueLink, queueLink));
 		emailBuilder.append(backOfficeChangeFooter());
@@ -745,7 +748,10 @@ public class ServiceUtils {
 				StringUtils.isNotBlank(request.getRejectedReason())
 						? escapeEmailHtml(request.getRejectedReason()) : "No reason provided"));
 
-		var queueLink = appLink(appBaseUrl, "back-office/onboarding/approvals");
+		// The REQUEST, not the queue: a checker who has to find their own row again in a list has
+		// been given a notification that only tells them work exists, and on a busy morning the
+		// row they open is not necessarily the one the email was about.
+		var queueLink = appLink(appBaseUrl, "back-office/onboarding/approvals/" + request.getId());
 		emailBuilder.append(String.format("<p>Nothing has been changed on the client's profile. Capture the request " +
 				"again if it is still needed:<br/><a href='%s'>%s</a></p>", queueLink, queueLink));
 		emailBuilder.append(backOfficeChangeFooter());
@@ -775,7 +781,10 @@ public class ServiceUtils {
 							? escapeEmailHtml(request.getFailureMessage()) : "No detail was recorded"));
 		}
 
-		var queueLink = appLink(appBaseUrl, "back-office/onboarding/approvals");
+		// The REQUEST, not the queue: a checker who has to find their own row again in a list has
+		// been given a notification that only tells them work exists, and on a busy morning the
+		// row they open is not necessarily the one the email was about.
+		var queueLink = appLink(appBaseUrl, "back-office/onboarding/approvals/" + request.getId());
 		emailBuilder.append(String.format("<p>%s<br/><a href='%s'>%s</a></p>",
 				applied ? "You can see the decided request here:"
 						: "Nothing was changed on the client's profile — capture the request again once the "

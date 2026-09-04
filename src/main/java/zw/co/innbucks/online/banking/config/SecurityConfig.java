@@ -173,6 +173,7 @@ public class SecurityConfig {
 						// Reading the queue is open to capturers as well as approvers: a maker needs to see
 						// what became of their own captures, and the queue is the only place that says so.
 						.requestMatchers(HttpMethod.GET, "/back-office/onboarding/approvals",
+								"/back-office/onboarding/approvals/*",
 								"/api/back-office/onboarding/requests/**")
 							.hasAnyAuthority("ROLE_ADMIN", "ONBOARDING_VIEW", "ONBOARDING_APPROVE",
 									"CLIENT_MAINTAIN_APPROVE", "ONBOARDING_INITIATE", "CLIENT_MAINTAIN_INITIATE")

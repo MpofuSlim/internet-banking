@@ -11,12 +11,18 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.BackOfficeChangeRequestDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
@@ -24,6 +30,7 @@ import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeChangeRequestStatus;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
+import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.mapper.BackOfficeChangeRequestMapper;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeChangeRequest;
@@ -39,6 +46,8 @@ import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,6 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -81,8 +91,11 @@ class BackOfficeChangeRequestServiceImplTest {
 	@Mock private UserService                       userService;
 	@Mock private ParticipantService                participantService;
 	@Mock private ServiceConfig                     serviceConfig;
+	/** {@code toDtos} resolves maker names through this — the client banner and the queue share it. */
+	@Mock private JpaCrudRepository<User>           userRepository;
 
 	@Captor private ArgumentCaptor<QueuedAction> queuedActionCaptor;
+	@Captor private ArgumentCaptor<BackOfficeChangeRequest> requestCaptor;
 	@Captor private ArgumentCaptor<AuditEvent>   auditEventCaptor;
 
 	private RecordingHandler                     handler;
@@ -160,7 +173,8 @@ class BackOfficeChangeRequestServiceImplTest {
 		});
 		lenient().when(repository.findById(REQUEST_ID)).thenAnswer(inv -> Optional.ofNullable(lastSaved[0]));
 
-		var participant = Participant.builder().name("Acme Corp").build();
+		var participant = Participant.builder().name("Acme Corp")
+				.participantType(ParticipantType.CORPORATE).build();
 		participant.setId(CLIENT_ID);
 		lenient().when(participantService.get(CLIENT_ID)).thenReturn(Optional.of(participant));
 	}
@@ -215,7 +229,9 @@ class BackOfficeChangeRequestServiceImplTest {
 
 		@BeforeEach
 		void authenticateMaker() {
-			MockSecurityContext.setUserWithIdAndPermissions(MAKER_ID, SystemPermission.CLIENT_MAINTAIN_INITIATE);
+			var maker = MockSecurityContext.setUserWithIdAndPermissions(MAKER_ID, SystemPermission.CLIENT_MAINTAIN_INITIATE);
+			maker.setFirstName("Fari");
+			maker.setLastName("Maker");
 			lenient().when(serviceConfig.isOnboardingMakerCheckerEnabled()).thenReturn(true);
 		}
 
@@ -265,6 +281,10 @@ class BackOfficeChangeRequestServiceImplTest {
 			assertThat(queued.getClientId()).isNotEqualTo(CLIENT_ID);
 			assertThat(queued.getAction()).isEqualTo(Action.CLIENT_MAINTENANCE);
 			assertThat(queued.getCreatedBy()).isEqualTo(MAKER_ID);
+			verify(repository, atLeastOnce()).saveAndFlush(requestCaptor.capture());
+			assertThat(requestCaptor.getValue().getInitiatorName())
+					.as("the maker's name is snapshotted at capture, like every other initiator")
+					.isEqualTo("Fari Maker");
 			// The engine overwrites the authorisation type from the participant, so setting one here
 			// would be a lie the reader has to disprove.
 			assertThat(queued.getAuthType()).isNull();
@@ -489,7 +509,10 @@ class BackOfficeChangeRequestServiceImplTest {
 
 		@BeforeEach
 		void authenticateChecker() {
-			MockSecurityContext.setUserWithIdAndPermissions(CHECKER_ID, SystemPermission.CLIENT_MAINTAIN_APPROVE);
+			var checker = MockSecurityContext.setUserWithIdAndPermissions(CHECKER_ID,
+					SystemPermission.CLIENT_MAINTAIN_APPROVE);
+			checker.setFirstName("Prudence");
+			checker.setLastName("Checker");
 		}
 
 		private QueuedAction approvedAction() {
@@ -532,6 +555,9 @@ class BackOfficeChangeRequestServiceImplTest {
 			assertThat(result.getProcessed())
 					.as("when the change was applied is not the same instant as when it was decided")
 					.isNotNull();
+			assertThat(result.getApprovedBy())
+					.as("the second pair of eyes is recorded on the request, not only in the audit trail")
+					.containsExactly("Prudence Checker");
 			assertAudited(AuditAction.CLIENT_MAINTENANCE_REQUEST_COMPLETED);
 		}
 
@@ -564,6 +590,54 @@ class BackOfficeChangeRequestServiceImplTest {
 		}
 
 		/**
+		 * The officer has to be told WHY, and the reason arrives WRAPPED.
+		 *
+		 * <p>Handlers reach the client services through Spring proxies, and a checked exception
+		 * crossing a CGLIB proxy comes back as an {@link java.lang.reflect.UndeclaredThrowableException}
+		 * whose own message is null. An {@code instanceof ValidationException} at the catch sees the
+		 * wrapper, not the exception — so in the live app EVERY validation failure was recorded as the
+		 * generic sentence, telling the officer to capture it again "once the problem is understood"
+		 * while withholding the one sentence that explained it. Found in QA: a duplicate username
+		 * failed with "could not be applied: null" and a message that named nothing.
+		 */
+		@Test
+		@DisplayName("the real reason survives a proxy wrapper onto the row")
+		void wrappedValidationFailureKeepsItsReason() {
+
+			approvalSucceeds(approvedAction());
+			handler.executeFailure = new java.lang.reflect.UndeclaredThrowableException(
+					new ValidationException("The username qa.mc.race is already taken"));
+
+			var result = service.processApproval(ActionApprovalRequest.builder()
+					.actionId("action-1").reference("REF001").token("123456")
+					.status(ApprovalStatus.APPROVED).build());
+
+			assertThat(result.getStatus()).isEqualTo(BackOfficeChangeRequestStatus.FAILED);
+			assertThat(result.getFailureMessage())
+					.as("the officer must be told what actually went wrong")
+					.isEqualTo("The username qa.mc.race is already taken");
+		}
+
+		/**
+		 * The counterpart: an UNPLANNED failure's message is written for a developer and may name
+		 * internals, so it must NOT be echoed onto a screen an officer reads.
+		 */
+		@Test
+		@DisplayName("an unexpected failure keeps the neutral wording")
+		void unexpectedFailureIsNotEchoedToTheOfficer() {
+
+			approvalSucceeds(approvedAction());
+			handler.executeFailure = new IllegalStateException("could not open JDBC connection at 10.0.0.4");
+
+			var result = service.processApproval(ActionApprovalRequest.builder()
+					.actionId("action-1").reference("REF001").token("123456")
+					.status(ApprovalStatus.APPROVED).build());
+
+			assertThat(result.getFailureMessage()).doesNotContain("10.0.0.4");
+			assertThat(result.getFailureMessage()).contains("could not be applied");
+		}
+
+		/**
 		 * The approval is already committed and centrally audited by the time the handler runs, so a
 		 * failure here must be RECORDED and shown, never rethrown: rethrowing would leave a decision
 		 * that happened looking as if it had not, and hide the failure from the queue.
@@ -581,6 +655,8 @@ class BackOfficeChangeRequestServiceImplTest {
 
 			assertThat(result.getStatus()).isEqualTo(BackOfficeChangeRequestStatus.FAILED);
 			assertThat(result.getFailureMessage()).isNotBlank();
+			// A failure the maker alone hears about waits for their return from leave.
+			verify(userService).getClientUsersByPermission(any(), eq(SystemPermission.CLIENT_MAINTAIN_APPROVE));
 
 			verify(auditEventPublisher, atLeastOnce()).publish(auditEventCaptor.capture());
 			var failure = auditEventCaptor.getAllValues().stream()
@@ -614,6 +690,8 @@ class BackOfficeChangeRequestServiceImplTest {
 
 			assertThat(result.getStatus()).isEqualTo(BackOfficeChangeRequestStatus.REJECTED);
 			assertThat(result.getRejectedReason()).contains("mandate form");
+			assertThat(result.getRejectedBy()).containsExactly("Prudence Checker");
+			assertThat(result.getProcessed()).as("the decision time is recorded on a rejection too").isNotNull();
 			assertThat(handler.executions)
 					.as("a rejected change must leave the client's record untouched")
 					.isZero();
@@ -723,6 +801,237 @@ class BackOfficeChangeRequestServiceImplTest {
 
 			var thrown = assertThrows(ValidationException.class, () -> service.cancel(REQUEST_ID));
 			assertThat(thrown.getMessage()).contains("already been decided");
+		}
+	}
+
+	/**
+	 * The two reads behind the failure surfaces — the attention chip, the dashboard card and the
+	 * banner on a client's own page.
+	 *
+	 * <p>What is worth pinning here is the SCOPING, because it is the one thing that differs between
+	 * the two counts and it differs deliberately. A pending request is somebody's queue; a request
+	 * that was approved and then failed to apply is nobody's, and scoping that to the maker's
+	 * department would hide a client record the bank believes it changed and did not.
+	 */
+	@Nested
+	@DisplayName("the failure surfaces")
+	class FailureSurfaces {
+
+		private static final String OPS_DEPARTMENT = "group-ops";
+
+		@Test
+		@DisplayName("the not-applied count ignores the viewer's department, even when segregation is on")
+		void failedCountIsNeverDepartmentScoped() {
+
+			// Everything that would scope the PENDING count: segregation on, an approver, a department.
+			MockSecurityContext.setUserWithIdPermissionsAndGroup(CHECKER_ID, OPS_DEPARTMENT,
+					SystemPermission.CLIENT_MAINTAIN_APPROVE);
+			when(repository.countByStatusAndProcessedAfter(eq(BackOfficeChangeRequestStatus.FAILED), any()))
+					.thenReturn(4L);
+
+			assertThat(service.countFailed()).isEqualTo(4L);
+
+			// The scoped query must not be the one that answered — a department-scoped failure count
+			// is a failure only one team can see, and nobody is being asked to look.
+			verify(repository, never()).countQueueForGroup(any(), anyString());
+		}
+
+		/**
+		 * FAILED is terminal and nothing ever clears it — the remedy writes a NEW row — so an all-time
+		 * count climbs for ever and the chip it feeds stops being read. The window is what keeps it an
+		 * alarm, and it is keyed on when the change was DECIDED, never on when it was captured: a
+		 * request captured last week and approved this morning failed this morning.
+		 */
+		@Test
+		@DisplayName("the not-applied count looks back a bounded window, keyed on the decision")
+		void failedCountIsWindowedOnTheDecisionTime() {
+
+			MockSecurityContext.setUserWithIdAndPermissions(CHECKER_ID, SystemPermission.ONBOARDING_VIEW);
+			var cutoff = ArgumentCaptor.forClass(LocalDateTime.class);
+			when(repository.countByStatusAndProcessedAfter(eq(BackOfficeChangeRequestStatus.FAILED),
+					cutoff.capture())).thenReturn(1L);
+
+			assertThat(service.countFailed()).isEqualTo(1L);
+
+			// An unbounded count would answer a different question from the one the screen asks.
+			verify(repository, never()).countByStatus(BackOfficeChangeRequestStatus.FAILED);
+			assertThat(cutoff.getValue())
+					.as("the window must be in the recent past, not the epoch")
+					.isAfter(LocalDateTime.now().minusDays(3))
+					.isBefore(LocalDateTime.now());
+		}
+
+		@Test
+		@DisplayName("the pending count stays department-scoped — the difference is deliberate")
+		void pendingCountRemainsDepartmentScoped() {
+
+			MockSecurityContext.setUserWithIdPermissionsAndGroup(CHECKER_ID, OPS_DEPARTMENT,
+					SystemPermission.CLIENT_MAINTAIN_APPROVE);
+			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(repository.countQueueForGroup(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION,
+					OPS_DEPARTMENT)).thenReturn(2L);
+
+			assertThat(service.countPending()).isEqualTo(2L);
+			verify(repository, never()).countByStatus(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION);
+		}
+
+		@Test
+		@DisplayName("a client's outstanding changes are exactly the waiting and the not-applied ones")
+		void clientReadReturnsOnlyTheOutstandingStates() {
+
+			MockSecurityContext.setUserWithIdAndPermissions(CHECKER_ID, SystemPermission.ONBOARDING_VIEW);
+			var waiting = pendingRequest();
+			var failed = pendingRequest();
+			failed.setStatus(BackOfficeChangeRequestStatus.FAILED);
+			failed.setFailureMessage("Username already exists");
+
+			var statuses = ArgumentCaptor.forClass(List.class);
+			when(repository.findAllByClientIdAndStatusInOrderByCreatedDesc(eq(CLIENT_ID), statuses.capture()))
+					.thenReturn(List.of(waiting, failed));
+			when(userService.getRepository()).thenReturn(userRepository);
+			when(userRepository.findAllById(any())).thenReturn(List.of());
+
+			var outstanding = service.getOpenAndFailedForClient(CLIENT_ID);
+
+			assertThat(outstanding).hasSize(2);
+			assertThat(outstanding).extracting(dto -> dto.getStatus())
+					.containsExactly(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION.name(),
+							BackOfficeChangeRequestStatus.FAILED.name());
+			// A settled request is history and belongs to the queue, not to the client's page.
+			assertThat(statuses.getValue())
+					.containsExactlyInAnyOrder(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION,
+							BackOfficeChangeRequestStatus.FAILED);
+		}
+
+		/**
+		 * The request page links back to the client, and corporates and individuals live under
+		 * different paths — so the type has to travel with the single request or the link cannot be
+		 * built. The queue deliberately does NOT carry it: a participant lookup per row on the busiest
+		 * read here, to build a link the queue does not show.
+		 */
+		@Test
+		@DisplayName("one request carries the client type; a queue page does not")
+		void clientTypeTravelsWithASingleRequestOnly() {
+
+			MockSecurityContext.setUserWithIdAndPermissions(CHECKER_ID, SystemPermission.ONBOARDING_VIEW);
+			var request = pendingRequest();
+
+			assertThat(service.toDto(request).getClientType()).isEqualTo("CORPORATE");
+
+			when(userService.getRepository()).thenReturn(userRepository);
+			when(userRepository.findAllById(any())).thenReturn(List.of());
+			assertThat(service.toDtos(List.of(request)))
+					.singleElement()
+					.extracting(BackOfficeChangeRequestDto::getClientType)
+					.isNull();
+		}
+
+		@Test
+		@DisplayName("no client, no query")
+		void blankClientAsksTheDatabaseNothing() {
+
+			assertThat(service.getOpenAndFailedForClient(" ")).isEmpty();
+			verifyNoInteractions(repository);
+		}
+	}
+
+	/**
+	 * What the filter bar sends versus what the query is handed. Every one of these is a conversion
+	 * that looks like a formality and is not: get one wrong and the screen quietly answers a different
+	 * question from the one the officer asked.
+	 */
+	@Nested
+	@DisplayName("the queue filter bar")
+	class QueueFilters {
+
+		@BeforeEach
+		void unscopedViewer() {
+			MockSecurityContext.setUserWithIdAndPermissions(CHECKER_ID, SystemPermission.ONBOARDING_VIEW);
+			// lenient: the department-scoped case below deliberately never reaches this query.
+			lenient().when(repository.searchQueue(any(), any(), any(), any(), any(), any()))
+					.thenReturn(new PageImpl<>(List.of()));
+		}
+
+		private void search(String term, LocalDate from, LocalDate to) {
+			service.getQueue(null, null, term, from, to, PageRequest.of(0, 10));
+		}
+
+		@Test
+		@DisplayName("an empty box is NO filter, never a search for the empty string")
+		void blankSearchBecomesNull() {
+
+			// A blank term passed through as "" would LIKE '%%' and match everything — which looks like
+			// it worked, so nobody would notice the box does nothing.
+			search("   ", null, null);
+
+			verify(repository).searchQueue(isNull(), isNull(), isNull(), isNull(), isNull(), any());
+		}
+
+		@Test
+		@DisplayName("a term a user typed is data, not LIKE syntax")
+		void wildcardsInTheTermAreEscaped() {
+
+			// Unescaped, a stray % silently widens the officer's search to everything.
+			search("100%", null, null);
+
+			var term = ArgumentCaptor.forClass(String.class);
+			verify(repository).searchQueue(isNull(), isNull(), term.capture(), isNull(), isNull(), any());
+			assertThat(term.getValue()).isEqualTo("100\\%");
+		}
+
+		@Test
+		@DisplayName("the upper bound covers the WHOLE of the last day")
+		void theWindowIsHalfOpenOnTheUpperBound() {
+
+			search(null, LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 31));
+
+			var from = ArgumentCaptor.forClass(LocalDateTime.class);
+			var to = ArgumentCaptor.forClass(LocalDateTime.class);
+			verify(repository).searchQueue(isNull(), isNull(), isNull(), from.capture(), to.capture(), any());
+
+			assertThat(from.getValue()).isEqualTo(LocalDate.of(2026, 3, 1).atStartOfDay());
+			// The START of 1 April — anything captured during 31 March is still inside.
+			assertThat(to.getValue()).isEqualTo(LocalDate.of(2026, 4, 1).atStartOfDay());
+		}
+
+		@Test
+		@DisplayName("the open queue reads oldest first, history newest first")
+		void orderingFollowsTheStatusBeingViewed() {
+
+			service.getQueue(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, null, null, null, null,
+					PageRequest.of(0, 10));
+			var open = ArgumentCaptor.forClass(Pageable.class);
+			verify(repository).searchQueue(any(), any(), any(), any(), any(), open.capture());
+
+			// Oldest first is a fairness rule: newest-first buries whoever has waited longest.
+			assertThat(open.getValue().getSort().getOrderFor("created").getDirection())
+					.isEqualTo(Sort.Direction.ASC);
+
+			service.getQueue(BackOfficeChangeRequestStatus.COMPLETED, null, null, null, null,
+					PageRequest.of(0, 10));
+			var history = ArgumentCaptor.forClass(Pageable.class);
+			verify(repository, atLeastOnce())
+					.searchQueue(any(), any(), any(), any(), any(), history.capture());
+			assertThat(history.getValue().getSort().getOrderFor("created").getDirection())
+					.isEqualTo(Sort.Direction.DESC);
+		}
+
+		@Test
+		@DisplayName("a department-scoped checker searches only their own department")
+		void scopedViewerUsesTheScopedQuery() {
+
+			MockSecurityContext.setUserWithIdPermissionsAndGroup(CHECKER_ID, "group-ops",
+					SystemPermission.CLIENT_MAINTAIN_APPROVE);
+			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(repository.searchQueueForGroup(any(), any(), any(), any(), any(), any(), any()))
+					.thenReturn(new PageImpl<>(List.of()));
+
+			search("acme", null, null);
+
+			// The filter bar must not become a way around segregation.
+			verify(repository).searchQueueForGroup(eq("group-ops"), isNull(), isNull(), eq("acme"),
+					isNull(), isNull(), any());
+			verify(repository, never()).searchQueue(any(), any(), any(), any(), any(), any());
 		}
 	}
 

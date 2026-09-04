@@ -5,7 +5,9 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,10 +40,12 @@ import zw.co.innbucks.online.banking.service.BackOfficeChangeHandler;
 import zw.co.innbucks.online.banking.service.BackOfficeChangeRequestService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.util.QueryFilters;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.EnumMap;
 import java.util.Locale;
@@ -79,6 +83,22 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	 */
 	private static final Set<ActionStatus> CANCELLABLE_ACTION_STATUSES =
 			Set.of(ActionStatus.PENDING, ActionStatus.PARTIALLY_APPROVED);
+
+	/**
+	 * The two states a change can be in that a client's own page has to declare: still waiting for a
+	 * checker, or approved and never applied. Both mean the record on screen is not the whole story;
+	 * every other state is settled and belongs to the queue's history rather than to the client.
+	 */
+	private static final List<BackOfficeChangeRequestStatus> OUTSTANDING_STATUSES =
+			List.of(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, BackOfficeChangeRequestStatus.FAILED);
+
+	/**
+	 * How far back the "approved but not applied" alarm looks. FAILED is terminal and nothing clears
+	 * it — re-capturing writes a NEW row — so an all-time count only ever climbs and eventually stops
+	 * being read. Two days keeps it an alarm about what just happened. Every surface that shows the
+	 * number must also say the window, or it answers a question it does not appear to answer.
+	 */
+	private static final int FAILED_LOOKBACK_DAYS = 2;
 
 	private static final String TARGET_MOVED =
 			"This record was changed by someone else while the request was waiting — capture it again";
@@ -187,6 +207,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 				.displayName(displayName)
 				.clientName(clientNameOf(clientId))
 				.createdBy(WebUtil.getUserId())
+				.initiatorName(WebUtil.getUserFullName())
 				// Same value the QueuedAction below is built with, read once in the same instant.
 				.groupId(WebUtil.getGroupId())
 				.payload(serialise(payload))
@@ -300,7 +321,8 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	/** Names the operation already holding the record, so the maker knows what to go and look for. */
 	private static String alreadyPending(BackOfficeOperation blocking) {
 
-		return String.format("There is already a %s awaiting approval for this record — wait for it to be "
+		// No article before the label: "a update client details" reads wrong and "an" is only right sometimes.
+		return String.format("A %s request is already awaiting approval for this record — wait for it to be "
 				+ "decided or cancelled", WebUtil.getDisplayText(String.valueOf(blocking)).toLowerCase(Locale.ROOT));
 	}
 
@@ -430,6 +452,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 		});
 
 		request.setStatus(BackOfficeChangeRequestStatus.CANCELLED);
+		request.setProcessed(LocalDateTime.now());
 		var cancelled = put(request);
 
 		var event = AuditEvent.builder()
@@ -448,18 +471,43 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 
 	@Override
 	@Transactional(readOnly = true)
-	public Page<BackOfficeChangeRequest> getQueue(BackOfficeChangeRequestStatus status, Pageable pageable) {
+	public Page<BackOfficeChangeRequest> getQueue(BackOfficeChangeRequestStatus status, String clientId,
+	                                              String search, LocalDate from, LocalDate to,
+	                                              Pageable pageable) {
 
 		var scope = departmentScope();
+		// Blank is not a filter. An empty query parameter would otherwise match no client at all and
+		// hand the checker an empty queue with nothing on screen explaining why.
+		var client = clientId == null || clientId.isBlank() ? null : clientId;
+		var term = QueryFilters.likeTerm(search);
+		var sorted = sortedOldestFirstWhenOpen(status, pageable);
 
-		if (status == null) {
-			return scope == null
-					? repository.findAllByOrderByCreatedDesc(pageable)
-					: repository.findAllForGroup(scope, pageable);
-		}
 		return scope == null
-				? repository.findAllByStatusOrderByCreatedAsc(status, pageable)
-				: repository.findQueueForGroup(status, scope, pageable);
+				? repository.searchQueue(status, client, term,
+						QueryFilters.startOfDay(from), QueryFilters.dayAfter(to), sorted)
+				: repository.searchQueueForGroup(scope, status, client, term,
+						QueryFilters.startOfDay(from), QueryFilters.dayAfter(to), sorted);
+	}
+
+	/**
+	 * Oldest first while looking at the OPEN queue, newest first for anything else.
+	 *
+	 * <p>Oldest-first is a fairness rule rather than a display preference: newest-first buries the
+	 * request that has been waiting longest under everything captured since, and the whole point of a
+	 * queue is that waiting gets you closer to the front. History is the opposite question — "what
+	 * happened recently" — so it reads newest first.
+	 *
+	 * <p>Applied as a Pageable sort so ONE query serves both, rather than a second finder that could
+	 * drift from the first the next time a filter is added.
+	 */
+	private static Pageable sortedOldestFirstWhenOpen(BackOfficeChangeRequestStatus status, Pageable pageable) {
+
+		var direction = status == BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION
+				? Sort.Direction.ASC
+				: Sort.Direction.DESC;
+
+		return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+				Sort.by(direction, "created"));
 	}
 
 	@Override
@@ -474,6 +522,42 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 
 	@Override
 	@Transactional(readOnly = true)
+	public long countFailed() {
+
+		// UNSCOPED on purpose, where countPending() above is department-scoped, and the difference is
+		// not an oversight to tidy away.
+		//
+		// A pending request IS somebody's queue: scoping it answers "what may I decide", which is
+		// exactly what a checker needs and exactly what the engine will honour. A request that was
+		// approved and then failed to apply is nobody's queue any more — the maker captured it, a
+		// checker signed it, and neither is being asked for anything further. What is left is a client
+		// record the bank believes it changed and did not. Scoped, that fact would be visible only to
+		// the department the maker happened to belong to, and would go unseen for as long as nobody
+		// from that team looked; unscoped, whoever notices can act on it.
+		//
+		// WINDOWED, because FAILED is terminal and nothing ever clears it. The remedy is for the maker
+		// to capture the change again, which writes a NEW row and leaves this one failed for ever — so
+		// an all-time count only ever climbs, and a chip that has read "7 not applied" for six months
+		// is a chip nobody looks at. The window makes it an alarm about what just happened rather than
+		// a lifetime tally. ⚠️ The trade: a failure nobody dealt with within the window stops being
+		// announced. Whoever surfaces this number must SAY the window (see the chip and card copy), or
+		// the screen is quietly answering a different question from the one it appears to answer.
+		return repository.countByStatusAndProcessedAfter(BackOfficeChangeRequestStatus.FAILED,
+				LocalDateTime.now().minusDays(FAILED_LOOKBACK_DAYS));
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<BackOfficeChangeRequestDto> getOpenAndFailedForClient(String clientId) {
+
+		if (clientId == null || clientId.isBlank()) {
+			return List.of();
+		}
+		return toDtos(repository.findAllByClientIdAndStatusInOrderByCreatedDesc(clientId, OUTSTANDING_STATUSES));
+	}
+
+	@Override
+	@Transactional(readOnly = true)
 	@SneakyThrows
 	public BackOfficeChangeRequest getRequest(String requestId) {
 
@@ -484,7 +568,21 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	@Transactional(readOnly = true)
 	public BackOfficeChangeRequestDto toDto(BackOfficeChangeRequest request) {
 
-		return mapper.toDto(request, fullNameOf(request.getCreatedBy()));
+		var dto = mapper.toDto(request, fullNameOf(request.getCreatedBy()));
+
+		// So the request page can link BACK to the client. A checker deciding "change client details"
+		// often wants to look at the client first, and without this the only route is to remember the
+		// name, leave, and search for it. Corporates and individuals live under different paths, so
+		// the browser cannot build the link from the id alone.
+		//
+		// Resolved for a SINGLE request only — one extra lookup on a page that already loads one row.
+		// toDtos deliberately does not do this: it would be a participant lookup per queue row.
+		if (request.getClientId() != null) {
+			participantService.get(request.getClientId())
+					.filter(participant -> participant.getParticipantType() != null)
+					.ifPresent(participant -> dto.setClientType(participant.getParticipantType().name()));
+		}
+		return dto;
 	}
 
 	@Override
@@ -513,6 +611,36 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 				.map(request -> mapper.toDto(request,
 						namesById.getOrDefault(request.getCreatedBy(), request.getCreatedBy())))
 				.toList();
+	}
+
+	/**
+	 * What to tell the officer about a change that would not apply.
+	 *
+	 * <p>A {@link ValidationException} is a message somebody wrote FOR a person — "the username is
+	 * already taken" — so it is repeated verbatim. Anything else is an unplanned failure whose message
+	 * is written for a developer and may name internals, so it is replaced by the neutral sentence.
+	 *
+	 * <p>⚠️ The cause chain is walked, and that is the whole point of this method rather than an
+	 * {@code instanceof} at the catch. The handlers reach the client services through Spring proxies,
+	 * and a checked exception crossing a CGLIB proxy comes back wrapped in an
+	 * {@code UndeclaredThrowableException} whose own message is NULL. A bare {@code instanceof} sees
+	 * the wrapper, not the exception, so EVERY validation failure was recorded as the generic sentence
+	 * — telling the officer to capture it again "once the problem is understood" while withholding the
+	 * one sentence that explains it, and logging {@code could not be applied: null} beside it.
+	 */
+	private String explain(Throwable failure) {
+
+		for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+			if (cause instanceof ValidationException && cause.getMessage() != null
+					&& !cause.getMessage().isBlank()) {
+				return cause.getMessage();
+			}
+			// A cause that points at itself would spin here; the JDK allows it.
+			if (cause.getCause() == cause) {
+				break;
+			}
+		}
+		return EXECUTION_FAILED;
 	}
 
 	/**
@@ -596,6 +724,8 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 
 			var profile = profile(request.getOperation());
 			request.setProcessed(LocalDateTime.now());
+			// Recorded before the handler runs: the decision stands whether or not the change applies.
+			request.setApprovedBy(WebUtil.prependCurrentUser(request.getApprovedBy()));
 
 			// The approval itself is already committed and audited by the delegator — whatever the
 			// handler does next, the DECISION stands and the queued action is consumed. Catch the
@@ -636,11 +766,12 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 				auditEventPublisher.publish(event);
 
 			} catch (Exception e) {
+				var explained = explain(e);
 				log.error("Approved {} request {} could not be applied: {}", profile.family(), request.getId(),
-						e.getMessage(), e);
+						explained, e);
 
 				request.setStatus(BackOfficeChangeRequestStatus.FAILED);
-				request.setFailureMessage(e instanceof ValidationException ? e.getMessage() : EXECUTION_FAILED);
+				request.setFailureMessage(explained);
 				put(request);
 
 				var event = AuditEvent.builder()
@@ -656,8 +787,15 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 				auditEventPublisher.publish(event);
 			}
 
-			notifyMaker(request, request.getStatus() == BackOfficeChangeRequestStatus.COMPLETED
-					? "Approved" : "Approved but not applied");
+			if (request.getStatus() == BackOfficeChangeRequestStatus.COMPLETED) {
+				notifyMaker(request, "Approved");
+			} else {
+				// The maker alone hearing about a failure is a failure that waits for their return from
+				// leave. Every holder of the approve permission is told as well — no department scoping,
+				// because a change that was approved and then not applied is nobody's queue any more.
+				notifyMaker(request, "Approved but not applied");
+				notifyApproversOfFailure(profile, request);
+			}
 			return request;
 		}
 
@@ -676,6 +814,8 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 
 			request.setStatus(BackOfficeChangeRequestStatus.REJECTED);
 			request.setRejectedReason(approval.getMessage());
+			request.setRejectedBy(WebUtil.prependCurrentUser(request.getRejectedBy()));
+			request.setProcessed(LocalDateTime.now());
 			put(request);
 
 			// Tell the maker straight away, with the reason — their capture is dead and the client's
@@ -741,6 +881,19 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 						ServiceUtils.getBackOfficeChangeOutcomeEmailNotification(request,
 								WebUtil.getUserFullName(), fullNameOf(request.getCreatedBy()),
 								serviceConfig.getAppBaseUrl()), true));
+	}
+
+	private void notifyApproversOfFailure(OperationProfile profile, BackOfficeChangeRequest request) {
+
+		var approvers = userService.getClientUsersByPermission(WebUtil.getParticipantId(), profile.approvePermission());
+		if (CollectionUtils.isEmpty(approvers)) {
+			return;
+		}
+		notificationService.sendEmail(approvers.stream().map(User::getEmail).toArray(String[]::new),
+				String.format("%s Request Approved But Not Applied | %s",
+						WebUtil.getDisplayText(String.valueOf(request.getOperation())), WebUtil.getParticipantName()),
+				ServiceUtils.getBackOfficeChangeOutcomeEmailNotification(request, WebUtil.getUserFullName(),
+						fullNameOf(request.getCreatedBy()), serviceConfig.getAppBaseUrl()), true);
 	}
 
 	@SneakyThrows

@@ -23,6 +23,7 @@ import zw.co.innbucks.online.banking.domain.model.BackOfficeChangeRequest;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BackOfficeChangeRequestService;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -250,7 +251,8 @@ class BackOfficeOnboardingApiControllerTest {
 		void returnsThePagedRowsAgainstTheRequestedStatus() throws Exception {
 
 			var row = new BackOfficeChangeRequest();
-			when(service.getQueue(eq(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION), any()))
+			when(service.getQueue(eq(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION), isNull(), isNull(),
+					isNull(), isNull(), any()))
 					.thenReturn(new PageImpl<>(List.of(row)));
 			// Rendered through the BATCHED mapping: resolving the maker's name row by row is a query
 			// per row on the busiest read in this subsystem, and nothing caches it.
@@ -276,24 +278,112 @@ class BackOfficeOnboardingApiControllerTest {
 
 			// The history view opens with no status chosen. A required parameter here would make the
 			// default load of the screen a 400.
-			when(service.getQueue(isNull(), any())).thenReturn(new PageImpl<>(List.of()));
+			when(service.getQueue(isNull(), isNull(), isNull(), isNull(), isNull(), any()))
+					.thenReturn(new PageImpl<>(List.of()));
 
 			mockMvc.perform(get(BASE + "/requests/paginated")
 							.param("draw", "1").param("start", "0").param("length", "10"))
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.data.length()").value(0));
 
-			verify(service).getQueue(isNull(), any());
+			verify(service).getQueue(isNull(), isNull(), isNull(), isNull(), isNull(), any());
+		}
+
+		/**
+		 * Arriving from a client's own page must land on THAT client's changes. Without the filter the
+		 * badge saying "3 changes awaiting approval" opened a queue of every client's pending work and
+		 * left the officer to find the three — a link that does not deliver what it counted.
+		 */
+		@Test
+		void theQueueNarrowsToOneClientWhenAsked() throws Exception {
+
+			when(service.getQueue(eq(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION),
+					eq("client-1"), isNull(), isNull(), isNull(), any()))
+					.thenReturn(new PageImpl<>(List.of()));
+
+			mockMvc.perform(get(BASE + "/requests/paginated")
+							.param("draw", "1").param("start", "0").param("length", "10")
+							.param("status", "PENDING_AUTHORIZATION")
+							.param("clientId", "client-1"))
+					.andExpect(status().isOk());
+
+			verify(service).getQueue(eq(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION),
+					eq("client-1"), isNull(), isNull(), isNull(), any());
+		}
+
+		/**
+		 * Every control on the filter bar has to reach the service, and the DATES have to arrive as
+		 * dates. A silently dropped parameter here does not fail — it returns the unfiltered queue, so
+		 * the officer sees a plausible list that simply ignored what they asked for.
+		 */
+		@Test
+		void theWholeFilterBarReachesTheService() throws Exception {
+
+			when(service.getQueue(eq(BackOfficeChangeRequestStatus.FAILED), eq("client-1"), eq("acme"),
+					eq(LocalDate.of(2026, 3, 1)), eq(LocalDate.of(2026, 3, 31)), any()))
+					.thenReturn(new PageImpl<>(List.of()));
+
+			mockMvc.perform(get(BASE + "/requests/paginated")
+							.param("draw", "1").param("start", "0").param("length", "10")
+							.param("status", "FAILED")
+							.param("clientId", "client-1")
+							.param("search", "acme")
+							.param("from", "2026-03-01")
+							.param("to", "2026-03-31"))
+					.andExpect(status().isOk());
+
+			verify(service).getQueue(eq(BackOfficeChangeRequestStatus.FAILED), eq("client-1"), eq("acme"),
+					eq(LocalDate.of(2026, 3, 1)), eq(LocalDate.of(2026, 3, 31)), any());
 		}
 
 		@Test
 		void thePendingCountIsReportedUnderItsOwnKey() throws Exception {
 
 			when(service.countPending()).thenReturn(7L);
+			when(service.countFailed()).thenReturn(0L);
 
 			mockMvc.perform(get(BASE + "/requests/pending/count"))
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.pending").value(7));
+		}
+
+		/**
+		 * Both header numbers ride one response. They mean opposite things — one is work waiting for a
+		 * checker, the other is work nobody is waiting on any more — so a screen that read the wrong
+		 * key would either raise an alarm about a healthy queue or stay silent about a client record
+		 * that was never changed.
+		 */
+		@Test
+		void theNotAppliedCountRidesTheSameResponseUnderItsOwnKey() throws Exception {
+
+			when(service.countPending()).thenReturn(7L);
+			when(service.countFailed()).thenReturn(3L);
+
+			mockMvc.perform(get(BASE + "/requests/pending/count"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.pending").value(7))
+					.andExpect(jsonPath("$.failed").value(3));
+		}
+
+		@Test
+		void aClientsOutstandingChangesAreReadForThatClientAlone() throws Exception {
+
+			// The client id comes off the URL the caller was authorised on. Take it from anywhere else
+			// and one client's page reports another's outstanding work.
+			when(service.getOpenAndFailedForClient("client-1")).thenReturn(List.of(
+					BackOfficeChangeRequestDto.builder()
+							.id(REQUEST_ID)
+							.operation(BackOfficeOperation.CREATE_CORPORATE_USER.name())
+							.status(BackOfficeChangeRequestStatus.FAILED.name())
+							.failureMessage("Username already exists")
+							.build()));
+
+			mockMvc.perform(get(BASE + "/requests/for-client/client-1"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.length()").value(1))
+					.andExpect(jsonPath("$[0].failureMessage").value("Username already exists"));
+
+			verify(service).getOpenAndFailedForClient("client-1");
 		}
 	}
 }

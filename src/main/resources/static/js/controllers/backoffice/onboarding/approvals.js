@@ -1,20 +1,130 @@
 /**
- * Back Office Client Approvals Controller — the queue of client changes one officer captured and
- * another must decide. Modelled on the STP message-action approval flow (backoffice/stp), which
- * runs on the same approval machinery, so the two-factor step behaves identically across the two.
+ * Back Office Client Approvals queue — the list of client changes one officer captured and another
+ * must decide. The decision itself lives on the details page (approval-details.js); this screen only
+ * finds the work. Shared naming (operation labels, status tones) comes from change-request-common.js
+ * so the row and the page it opens cannot describe the same request differently.
  */
 let changeRequestsDataTable;
 let statusFilter;
-// The request the detail modal is currently showing — every decision acts on this one.
-let currentRequest = null;
-
-// Statuses a checker can still act on. Named rather than inlined so the buttons, the badge tone and
-// the empty state cannot disagree about what "still open" means.
-const OPEN_STATUS = 'PENDING_AUTHORIZATION';
+// Set only when the officer arrived from a client's page. Null means "every client".
+let clientFilter = null;
+// The date window, as the picker leaves it. Null means "no bound" — the window is OPTIONAL here.
+let fromDate = null;
+let toDate = null;
 
 const setup = {
     bindUI: () => {
         statusFilter = $('#statusFilter');
+        setup.applyStatusFromUrl();
+        setup.applyClientFromUrl();
+    },
+
+    /**
+     * Honour a ?status= on the address, so the dashboard card and the notification links can open
+     * this page already showing what they were counting. Applied BEFORE the table loads — the
+     * select's value is what the first request sends, so setting it afterwards would flash the
+     * default queue and then reload.
+     *
+     * Only a value this screen actually offers: an unknown one would send the server a filter nobody
+     * can see or clear, and leave the select reading something the list is not.
+     *
+     * Then the parameter is STRIPPED from the address bar. It is an opening instruction, not a
+     * description of the page: the dropdown is what says which filter is showing, and the moment the
+     * officer changes it — or presses Clear — a parameter left behind would contradict the screen,
+     * so a refresh, a bookmark or a link pasted into a ticket would all reopen a filter they had
+     * explicitly cleared. Stripping it also spares the empty-valued "All requests" option needing a
+     * spelling of its own. replaceState, so no history entry is spent on it.
+     */
+    applyStatusFromUrl: () => {
+        const url = new URL(window.location.href);
+        const requested = url.searchParams.get('status');
+        if (!requested) {
+            return;
+        }
+        url.searchParams.delete('status');
+        window.history.replaceState({}, '', url);
+
+        const offered = statusFilter.find('option').map(function () {
+            return this.value;
+        }).get();
+        if (offered.indexOf(requested) === -1) {
+            return;
+        }
+        setup.selectStatus(requested);
+    },
+
+    /**
+     * A ?clientId= narrows the queue to the client the officer came from, so the badge that said
+     * "3 changes awaiting approval" opens exactly those three rather than every client's pending work.
+     *
+     * Stripped from the address like the status, and — unlike the status, which the dropdown states —
+     * REPLACED by a visible chip. A silently narrowed queue is worse than an unfiltered one: it omits
+     * other clients' work with nothing on screen to say so, and "nothing waiting" would read as fact.
+     */
+    applyClientFromUrl: () => {
+        const url = new URL(window.location.href);
+        const requested = url.searchParams.get('clientId');
+        if (!requested) {
+            return;
+        }
+        url.searchParams.delete('clientId');
+        window.history.replaceState({}, '', url);
+
+        clientFilter = requested;
+        // Named once the rows arrive — the id alone means nothing to a person. Until then the chip
+        // still says the queue is narrowed, which is the part that must never be missing.
+        $('#clientFilterText').text('One client only');
+        toggleElementVisibility('clientFilterChip', true);
+    },
+
+    /**
+     * tom-select owns the rendered control — setting the underlying <select> alone leaves the
+     * dropdown reading the old choice while the table shows the new one. Same idiom as the clear
+     * button and the STP messages screen.
+     */
+    /**
+     * The capture-date window. Modelled on the invoices picker, minus its maxSpan: that ceiling
+     * exists because an invoice EXPORT takes data out of the bank, and this is a screen read.
+     *
+     * autoUpdateInput false, so the box stays empty until a range is actually applied — otherwise it
+     * opens pre-filled with today and the queue silently hides everything captured before this
+     * morning, which reads as an empty queue rather than as a filter.
+     */
+    initializeDateRangePicker: () => {
+        $('#dateRangeFilter').daterangepicker({
+            autoUpdateInput: false,
+            locale: {
+                cancelLabel: 'Clear',
+                format: 'YYYY-MM-DD'
+            },
+            ranges: {
+                'Today': [moment(), moment()],
+                'Yesterday': [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
+                'Last 7 Days': [moment().subtract(6, 'days'), moment()],
+                'Last 30 Days': [moment().subtract(29, 'days'), moment()]
+            }
+        });
+
+        $('#dateRangeFilter').on('apply.daterangepicker', function (ev, picker) {
+            $(this).val(picker.startDate.format('YYYY-MM-DD') + ' - ' + picker.endDate.format('YYYY-MM-DD'));
+            fromDate = picker.startDate.format('YYYY-MM-DD');
+            toDate = picker.endDate.format('YYYY-MM-DD');
+        });
+
+        $('#dateRangeFilter').on('cancel.daterangepicker', function () {
+            $(this).val('');
+            fromDate = null;
+            toDate = null;
+        });
+    },
+
+    selectStatus: (status) => {
+        const select = document.getElementById('statusFilter');
+        if (select && select.tomselect) {
+            select.tomselect.setValue(status, true);
+        } else {
+            statusFilter.val(status);
+        }
     },
     loadData: () => {
         initServerSideDataTable(
@@ -29,521 +139,183 @@ const setup = {
                 searching: false,
                 pagination: 'datatablePagination',
                 info: {totalQty: '#datatableWithPaginationInfoTotalQty'},
-                extraData: () => ({status: statusFilter.val()})
+                // Every control on the bar rides the same request, so the list is always the answer
+                // to the whole bar rather than to whichever filter was applied last.
+                extraData: () => ({
+                    status: statusFilter.val(),
+                    clientId: clientFilter,
+                    search: $('#datatableSearch').val(),
+                    from: fromDate,
+                    to: toDate
+                })
             }
         );
         // The init helper does not return the API; grab it by selector for ajax.reload().
         changeRequestsDataTable = $('#changeRequestsDataTable').DataTable();
 
-        events.loadPendingCount();
+        // Name the client on the chip as soon as any row can tell us what it is called. The id came
+        // in on the URL and means nothing to a person; the rows carry the name the officer knows.
+        changeRequestsDataTable.on('draw.dt', function () {
+            if (!clientFilter) {
+                return;
+            }
+            const row = changeRequestsDataTable.rows({page: 'current'}).data().toArray()
+                .find(item => changeRequest.hasText(item.clientName));
+            $('#clientFilterText').text(row ? row.clientName : 'One client only');
+        });
+
+        events.loadCounts();
     },
     onClickEvents: () => {
         $('#filterBtn').on('click', function () {
             // Back to page one: a filter applied on page 9 of the old result set shows an empty table.
-            changeRequestsDataTable.ajax.reload();
+            events.applyFilter();
         });
 
+        // Clear means CLEAR: every control on the bar, plus the client narrowing an officer may have
+        // arrived with. A Clear that leaves one filter standing is worse than none — the officer
+        // believes they are looking at the whole queue and they are not.
         $('#clearFilterBtn').on('click', function () {
-            statusFilter.val(OPEN_STATUS).trigger('change');
-            changeRequestsDataTable.ajax.reload();
+            // tom-select owns the rendered control — resetting the underlying <select> alone reloads
+            // the right rows while the dropdown still reads the old choice, so the screen tells the
+            // checker it is showing something it is not. Same idiom as the STP messages clear.
+            setup.selectStatus(OPEN_STATUS);
+            $('#datatableSearch').val('');
+            $('#dateRangeFilter').val('');
+            fromDate = null;
+            toDate = null;
+            clientFilter = null;
+            toggleElementVisibility('clientFilterChip');
+            events.applyFilter();
         });
 
-        // Delegated: the rows are redrawn on every page, filter and reload, so a handler bound to the
-        // buttons themselves would stop firing after the first draw.
-        $('#changeRequestsDataTable').on('click', '.js-open-request', function () {
-            events.openRequest($(this).data('request-id'));
-        });
-
-        $('#approveRequestBtn').on('click', function () {
-            events.initiateApproval();
-        });
-
-        $('#approveForm').on('submit', function (ev) {
-            ev.preventDefault();
-            events.approve();
-        });
-
-        $('#rejectRequestForm').on('submit', function (ev) {
-            ev.preventDefault();
-            if (!this.checkValidity()) {
-                $(this).addClass('was-validated');
-                return;
+        // Enter in the search box searches, rather than doing nothing and looking broken. There is no
+        // <form> here on purpose (see the template), so the key has to be handled explicitly.
+        $('#datatableSearch').on('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                events.applyFilter();
             }
-            events.reject($('#rejectReasonInput').val().trim());
         });
 
-        $('#cancelRequestBtn').on('click', function () {
-            events.cancel();
+        // Removing the client narrowing puts the whole queue back. The status dropdown is left
+        // exactly as it is: the officer chose that, this only widens who it covers.
+        $('#clearClientFilterBtn').on('click', function () {
+            clientFilter = null;
+            toggleElementVisibility('clientFilterChip');
+            events.applyFilter();
         });
 
-        // "Haven't received it?" — resend the verification code (same channel / alternate).
-        $('#resendTokenBtn').on('click', function () {
-            events.resendToken(false);
-        });
-        $('#resendTokenAltBtn').on('click', function () {
-            events.resendToken(true);
-        });
-    },
-    // A closed modal keeps its DOM: without this the six code boxes still hold a code a resend has
-    // already invalidated (so the retry fails for a reason nobody can see), and was-validated keeps
-    // the red state on a reason the user has since fixed.
-    modalEvents: () => {
-        $('#approvalModal, #rejectRequestModal').on('hidden.bs.modal', function () {
-            $('.code-input').val('');
-            $('#authCodeInput').val('');
-            $('#rejectReasonInput').val('');
-            $(this).find('form').removeClass('was-validated');
+        // The chip is the alarm AND the way to act on it: one click filters the queue to exactly the
+        // requests it is counting, so the number and the list can never tell different stories.
+        $('#notAppliedChip').on('click', function (event) {
+            event.preventDefault();
+            setup.selectStatus(FAILED_STATUS);
+            events.applyFilter();
         });
     }
 };
 
 const events = {
-    loadPendingCount: () => {
+    /** Back to page one — a filter applied on page 9 of the old result set shows an empty table. */
+    applyFilter: () => changeRequestsDataTable.ajax.reload(),
+
+    /** Both header numbers arrive in one response — they decorate one header, so they cost one call. */
+    loadCounts: () => {
         $.ajax({
             type: 'GET',
             url: '/api/back-office/onboarding/requests/pending/count',
             success: function (response) {
-                if (isNullOrUndefined(response) || !response.pending) {
-                    // A chip that permanently reads zero is a chip people stop seeing.
-                    toggleElementVisibility('pendingChip');
+                if (isNullOrUndefined(response)) {
+                    toggleElementsVisibility(['pendingChip', 'notAppliedChip']);
                     return;
                 }
+                // A chip that permanently reads zero is a chip people stop seeing.
                 $('#pendingChipCount').text(response.pending);
-                toggleElementVisibility('pendingChip', true);
+                toggleElementVisibility('pendingChip', response.pending > 0);
+
+                $('#notAppliedBadge').text(response.failed);
+                toggleElementVisibility('notAppliedChip', response.failed > 0);
             },
             error: function () {
-                // The count decorates the page; it is never the reason a checker cannot work, so a
-                // failed read hides the chip rather than shouting at them.
-                toggleElementVisibility('pendingChip');
-            }
-        });
-    },
-
-    openRequest: (requestId) => {
-        currentRequest = null;
-        toggleElementVisibility('requestDetailLoading', true);
-        toggleElementVisibility('requestDetailBody');
-        toggleElementsVisibility(['approveRequestBtn', 'rejectRequestBtn', 'cancelRequestBtn']);
-        $('#requestDetailModal').modal('show');
-
-        $.ajax({
-            type: 'GET',
-            url: `/api/back-office/onboarding/requests/${encodeURIComponent(requestId)}`,
-            success: function (request) {
-                currentRequest = request;
-                helpers.renderRequest(request);
-            },
-            error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Unable to open this request right now.');
-                displayToaster('Request failed', message, 'error');
-                $('#requestDetailModal').modal('hide');
-            }
-        });
-    },
-
-    initiateApproval: () => {
-        disableFormSubmit(true, $('#approveRequestBtn'));
-        $.ajax({
-            type: 'POST',
-            url: '/api/back-office/onboarding/requests/initiate/approval',
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({requestId: currentRequest.id}),
-            success: function (response) {
-                // Refusals (approving your own capture, department segregation, already voted) arrive
-                // as HTTP 200 with a non-success code and NO actionId — opening the modal would post
-                // an undefined action id and bury the real refusal message.
-                if (!isSuccessfulResponse(response)) {
-                    displayToaster('Request failed', response.responseDescription, 'error');
-                    return;
-                }
-                $('#approvalActionIdInput').val(response.actionId);
-                $('#approvalReferenceInput').val(response.reference);
-                $('#approvalTitle').text('Approve ' + helpers.humanize(currentRequest.operation));
-
-                // A checker with two-factor switched off gets no code — asking for one they will never
-                // receive strands the approval. The boxes are DISABLED when hidden: they are required
-                // fields, and a hidden required field blocks the form's native submit.
-                if (response.twoFactorAuthEnabled) {
-                    $('#verificationCodeSpan').text(response.reference);
-                    $('#authInputDisplayDiv input').prop('disabled', false);
-                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
-                    toggleElementVisibility('noAuthDisplayDiv');
-                } else {
-                    $('#authInputDisplayDiv input').prop('disabled', true);
-                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
-                    toggleElementVisibility('noAuthDisplayDiv', true);
-                }
-
-                $('#requestDetailModal').modal('hide');
-                $('#approvalModal').modal('show');
-            },
-            error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Something went wrong starting the approval');
-                displayToaster('Request failed', message, 'error');
-            },
-            complete: function () {
-                disableFormSubmit(false, $('#approveRequestBtn'));
-            }
-        });
-    },
-
-    // A fresh verification code, same or alternate channel — the modal stays open, only the
-    // reference refreshes.
-    resendToken: (alternateChannel) => {
-        disableFormSubmit(true, $('#resendTokenBtn'));
-        disableFormSubmit(true, $('#resendTokenAltBtn'));
-        $.ajax({
-            type: 'POST',
-            url: alternateChannel
-                ? '/api/back-office/onboarding/requests/resendToken/alternateChannel'
-                : '/api/back-office/onboarding/requests/resend-token',
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({
-                actionId: $('#approvalActionIdInput').val(),
-                reference: $('#approvalReferenceInput').val()
-            }),
-            success: function (response) {
-                $('#approvalActionIdInput').val(response.actionId);
-                $('#approvalReferenceInput').val(response.reference);
-                $('#verificationCodeSpan').text(response.reference);
-                // The old code is dead the moment a new one is issued — leaving it in the boxes means
-                // the next digit typed lands on top of it and the approval fails again.
-                $('.code-input').val('');
-                $('#authCodeInput').val('');
-                $('#twoStepCodeInput1').focus();
-                displayToaster('Code sent', 'A new verification code is on its way', 'success');
-            },
-            error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Something went wrong resending the code');
-                displayToaster('Request failed', message, 'error');
-            },
-            complete: function () {
-                disableFormSubmit(false, $('#resendTokenBtn'));
-                disableFormSubmit(false, $('#resendTokenAltBtn'));
-            }
-        });
-    },
-
-    approve: () => {
-        disableFormSubmit(true, $('#approveSubmitBtn'));
-        disableFormSubmit(true, $('#approveCloseBtn'));
-        $.ajax({
-            type: 'POST',
-            url: '/api/back-office/onboarding/requests/approve',
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({
-                actionId: $('#approvalActionIdInput').val(),
-                reference: $('#approvalReferenceInput').val(),
-                token: $('#authCodeInput').val()
-            }),
-            success: function (request) {
-                // The DECISION succeeded; whether the change could then be applied is a separate
-                // outcome the checker must be told about, not folded into one cheerful message.
-                if (request.status === 'COMPLETED') {
-                    displayToaster('Change approved', 'The change has been applied to the client', 'success');
-                } else if (request.status === 'FAILED') {
-                    displayToaster('Approved, but not applied',
-                        request.failureMessage || 'The change could not be applied — it must be captured again',
-                        'error');
-                } else {
-                    displayToaster('Approval recorded', 'Further approval is still required', 'success');
-                }
-                reloadPage();
-            },
-            error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Something went wrong approving this change');
-                displayToaster('Approval failed', message, 'error');
-                // A rejected code is spent — leaving it in the boxes means the retry types on top of
-                // it and fails again.
-                $('.code-input').val('');
-                $('#authCodeInput').val('');
-                $('#twoStepCodeInput1').focus();
-                disableFormSubmit(false, $('#approveSubmitBtn'));
-                disableFormSubmit(false, $('#approveCloseBtn'));
-            }
-        });
-    },
-
-    reject: (reason) => {
-        disableFormSubmit(true, $('#rejectSubmitBtn'));
-        disableFormSubmit(true, $('#rejectCloseBtn'));
-        $.ajax({
-            type: 'POST',
-            url: '/api/back-office/onboarding/requests/reject',
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({requestId: currentRequest.id, message: reason}),
-            success: function () {
-                displayToaster('Change rejected', 'The officer who captured it has been told why', 'success');
-                reloadPage();
-            },
-            error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Something went wrong rejecting this change');
-                displayToaster('Rejection failed', message, 'error');
-            },
-            complete: function () {
-                disableFormSubmit(false, $('#rejectSubmitBtn'));
-                disableFormSubmit(false, $('#rejectCloseBtn'));
-            }
-        });
-    },
-
-    cancel: () => {
-        disableFormSubmit(true, $('#cancelRequestBtn'));
-        $.ajax({
-            type: 'POST',
-            url: `/api/back-office/onboarding/requests/${encodeURIComponent(currentRequest.id)}/cancel`,
-            contentType: 'application/json; charset=utf-8',
-            success: function () {
-                displayToaster('Request withdrawn', 'You can capture it again at any time', 'success');
-                reloadPage();
-            },
-            error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Something went wrong withdrawing this request');
-                displayToaster('Withdrawal failed', message, 'error');
-            },
-            complete: function () {
-                disableFormSubmit(false, $('#cancelRequestBtn'));
+                // The counts decorate the page; they are never the reason a checker cannot work, so a
+                // failed read hides the chips rather than shouting at them. The queue itself still
+                // lists every state, so nothing here is the only route to the work.
+                toggleElementsVisibility(['pendingChip', 'notAppliedChip']);
             }
         });
     }
 };
 
 const helpers = {
-    humanize: (value) => isNullOrUndefined(value) ? '' : String(value).replaceAll('_', ' '),
-
-    hasText: (value) => !isNullOrUndefined(value) && String(value).trim() !== '',
-
-    // One tone per status, used by the table and the detail panel alike, so a request never looks
-    // more or less settled depending on where it is read.
-    statusBadge: (status) => {
-        const tone = {
-            PENDING_AUTHORIZATION: 'warning',
-            COMPLETED: 'success',
-            FAILED: 'danger',
-            REJECTED: 'danger',
-            CANCELLED: 'secondary',
-            APPROVED: 'info'
-        }[status] || 'secondary';
-
-        // "Awaiting approval" rather than the raw state: the queue is read by people, and the enum
-        // name says nothing about whose turn it is.
-        const label = status === OPEN_STATUS ? 'Awaiting approval' : helpers.humanize(status);
-        return `<span class="badge bg-soft-${tone} text-${tone}">${escapeHtml(label)}</span>`;
-    },
-
     tableColumns: () => [
         {
             data: 'created',
             render: function (data) {
-                return isNullOrUndefined(data) ? '-' : moment(data).format("DD MMM YYYY HH:mm");
+                // One line: the column is a fixed-width value, and wrapping it doubles every row.
+                return isNullOrUndefined(data)
+                    ? `<span class="text-muted">${EMPTY_VALUE}</span>`
+                    : `<span class="text-nowrap">${moment(data).format("DD MMM YYYY HH:mm")}</span>`;
             }
         },
         {
             data: 'operation',
             render: function (data) {
-                return escapeHtml(helpers.humanize(data));
+                return escapeHtml(changeRequest.operationLabel(data));
             }
         },
         {
             data: 'clientName',
             render: function (data) {
-                return helpers.hasText(data) ? escapeHtml(data) : '<span class="text-muted">-</span>';
+                return changeRequest.hasText(data)
+                    ? escapeHtml(data)
+                    : `<span class="text-muted">${EMPTY_VALUE}</span>`;
             }
         },
         {
             data: 'displayName',
             render: function (data) {
-                return helpers.hasText(data) ? escapeHtml(data) : '<span class="text-muted">-</span>';
+                return changeRequest.hasText(data)
+                    ? escapeHtml(data)
+                    : `<span class="text-muted">${EMPTY_VALUE}</span>`;
             }
         },
         {
             data: 'makerName',
             render: function (data) {
-                return helpers.hasText(data) ? escapeHtml(data) : '<span class="text-muted">-</span>';
+                return changeRequest.hasText(data)
+                    ? escapeHtml(data)
+                    : `<span class="text-muted">${EMPTY_VALUE}</span>`;
             }
         },
         {
             data: 'status',
             render: function (data) {
-                return helpers.statusBadge(data);
+                return changeRequest.statusBadge(data);
             }
         },
         {
             data: 'id',
             orderable: false,
             render: function (data) {
-                // Every row opens, decided ones included: a maker comes here to find out WHY theirs
-                // was rejected, and the reason lives in the detail panel.
-                return `<button type="button" class="btn btn-sm btn-soft-primary js-open-request"
-                                data-request-id="${escapeHtml(data)}">
+                // A link, not a button: the request has its own address, so it opens in a new tab,
+                // can be pasted into a ticket, and is the same URL the approvers' email points at.
+                // Every row opens, decided ones included — a maker comes here to find out WHY theirs
+                // was rejected, and the reason lives on that page.
+                return `<a class="btn btn-sm btn-soft-primary"
+                           href="/back-office/onboarding/approvals/${encodeURIComponent(data)}">
                             <i class="bi-eye me-1"></i> Review
-                        </button>`;
+                        </a>`;
             }
         }
-    ],
-
-    renderRequest: (request) => {
-        $('#requestDetailTitle').text(helpers.humanize(request.operation));
-
-        const summary = [
-            ['Client', request.clientName],
-            ['Record', request.displayName],
-            ['Captured by', request.makerName],
-            ['Captured', request.created ? moment(request.created).format("DD MMM YYYY HH:mm") : null]
-        ].filter(row => helpers.hasText(row[1]))
-            .map(row => `<dt class="col-sm-4">${escapeHtml(row[0])}</dt>
-                         <dd class="col-sm-8">${escapeHtml(row[1])}</dd>`)
-            .join('');
-
-        $('#requestSummary').html(summary
-            + `<dt class="col-sm-4">Status</dt><dd class="col-sm-8">${helpers.statusBadge(request.status)}</dd>`);
-
-        helpers.renderChanges(request);
-        helpers.renderOutcome(request);
-
-        // A checker may never approve their own capture — the engine refuses it whatever the buttons
-        // say, so showing the button would only produce a bare refusal after two more clicks.
-        const open = request.status === OPEN_STATUS;
-        toggleElementVisibility('ownRequestNotice', open && request.ownRequest);
-        toggleElementsVisibility(['approveRequestBtn', 'rejectRequestBtn'], open && !request.ownRequest);
-        toggleElementVisibility('cancelRequestBtn', open && request.ownRequest);
-
-        toggleElementVisibility('requestDetailLoading');
-        toggleElementVisibility('requestDetailBody', true);
-    },
-
-    /**
-     * The captured values, as an old/new comparison wherever there is a "before" to compare against.
-     * A checker deciding "update user details" cannot judge anything from the new values alone —
-     * whether an email change is a correction or a redirection is only visible beside the old one.
-     */
-    renderChanges: (request) => {
-        const captured = helpers.parse(request.payload);
-        const before = helpers.parse(request.beforeSnapshot);
-        // Identity keys carry no decision. The record they name is already the "Record" line in the
-        // summary above, and a raw UUID row sitting among the real changes is pure noise — worse,
-        // it can never match a before-value and so always renders as if something had changed.
-        const identityKeys = ['id', 'userId', 'linkId'];
-        const fields = Object.keys(captured).filter(field => !identityKeys.includes(field));
-
-        // The snapshot covers only the fields the operation can change, so it is the field list
-        // whenever the request carries no payload of its own (a deletion, an unlink).
-        Object.keys(before).forEach(field => {
-            if (!fields.includes(field) && !identityKeys.includes(field)) {
-                fields.push(field);
-            }
-        });
-
-        const showBefore = Object.keys(before).length > 0;
-        toggleElementVisibility('requestBeforeHeading', showBefore);
-        $('#requestChangesTitle').text(showBefore ? 'What changes' : 'Captured details');
-
-        if (fields.length === 0) {
-            $('#requestChangesBody').empty();
-            toggleElementVisibility('requestNoChanges', true);
-            return;
-        }
-        toggleElementVisibility('requestNoChanges');
-
-        const rows = fields.map(field => {
-            const oldValue = helpers.display(before[field], field);
-            const newValue = helpers.display(captured[field], field);
-            // Only a field that actually moves is emphasised — highlighting everything highlights
-            // nothing, and a tier or mandate change must stand out from the values riding along
-            // beside it unchanged.
-            const changed = showBefore && oldValue !== newValue;
-            const beforeCell = showBefore
-                ? `<td class="text-muted">${escapeHtml(oldValue)}</td>`
-                : '';
-            const newCell = changed
-                ? `<td class="fw-semibold text-warning">${escapeHtml(newValue)}</td>`
-                : `<td>${escapeHtml(newValue)}</td>`;
-
-            return `<tr><td>${escapeHtml(helpers.fieldLabel(field))}</td>${beforeCell}${newCell}</tr>`;
-        }).join('');
-
-        $('#requestChangesBody').html(rows);
-    },
-
-    renderOutcome: (request) => {
-        const outcome = {
-            REJECTED: request.rejectedReason
-                ? `Rejected — ${request.rejectedReason}`
-                : 'Rejected. No reason was recorded.',
-            FAILED: request.failureMessage
-                ? `Approved, but the change could not be applied — ${request.failureMessage}`
-                : 'Approved, but the change could not be applied.',
-            CANCELLED: 'Withdrawn by the officer who captured it.',
-            COMPLETED: 'Approved and applied to the client.'
-        }[request.status];
-
-        if (!helpers.hasText(outcome)) {
-            toggleElementVisibility('requestOutcome');
-            return;
-        }
-        $('#requestOutcomeText').text(outcome);
-        toggleElementVisibility('requestOutcome', true);
-    },
-
-    // A stored document we cannot read must not take the whole panel down — the checker still has the
-    // operation, the client and the maker, which is enough to reject and ask for it again.
-    parse: (json) => {
-        if (!helpers.hasText(json)) {
-            return {};
-        }
-        try {
-            const parsed = JSON.parse(json);
-            return isNullOrUndefined(parsed) || typeof parsed !== 'object' ? {} : parsed;
-        } catch (e) {
-            return {};
-        }
-    },
-
-    // The payload keys are the wire names of the submitted form, which are camelCase — the underscore
-    // swap that humanises an enum cannot read them.
-    fieldLabel: (field) => field
-        .replace(/([A-Z])/g, ' $1')
-        .replace(/^./, first => first.toUpperCase())
-        .trim(),
-
-    /**
-     * Fields whose values are enum constants, and so are the only ones worth humanising. Everything
-     * else is rendered EXACTLY as captured: a username, an account name or a company name can legally
-     * contain an underscore, and swapping it for a space would show the checker a value that differs
-     * from the one about to be applied — on the screen whose entire job is confirming they match.
-     * Worse, the comparison runs on these rendered strings, so an edit that only changes an
-     * underscore would show as no change at all.
-     */
-    ENUM_FIELDS: ['status', 'authType', 'participantType', 'permissions', 'accountType', 'currency'],
-
-    display: (value, field) => {
-        if (isNullOrUndefined(value)) {
-            return '-';
-        }
-        const humanizeValues = helpers.ENUM_FIELDS.includes(field);
-        if (Array.isArray(value)) {
-            // Sorted so two identical mandates always read identically — an incidental ordering
-            // difference must not look like a change the checker has to weigh.
-            const items = value.map(item => humanizeValues ? helpers.humanize(String(item)) : String(item));
-            return items.length === 0 ? '-' : items.sort().join(', ');
-        }
-        if (typeof value === 'object') {
-            return JSON.stringify(value);
-        }
-        if (typeof value === 'boolean') {
-            return value ? 'Yes' : 'No';
-        }
-        return humanizeValues ? helpers.humanize(String(value)) : String(value);
-    }
+    ]
 };
 
 $(document).ready(function () {
     setup.bindUI();
+    // Before loadData: the picker's apply handler reloads the table, so it has to exist by the time
+    // anything can be applied.
+    setup.initializeDateRangePicker();
     setup.loadData();
     setup.onClickEvents();
-    setup.modalEvents();
-
-    if (typeof initializeOtpEvents === 'function') {
-        initializeOtpEvents();
-    }
 });

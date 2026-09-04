@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +31,8 @@ import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
 import zw.co.innbucks.online.banking.service.BackOfficeChangeRequestService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
@@ -136,10 +139,19 @@ public class BackOfficeOnboardingApiController {
 			@RequestParam("draw") int draw,
 			@RequestParam("start") int start,
 			@RequestParam("length") int length,
-			@RequestParam(value = "status", required = false) BackOfficeChangeRequestStatus status) {
+			@RequestParam(value = "status", required = false) BackOfficeChangeRequestStatus status,
+			@RequestParam(value = "clientId", required = false) String clientId,
+			@RequestParam(value = "search", required = false) String search,
+			@RequestParam(value = "from", required = false)
+			@DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+			@RequestParam(value = "to", required = false)
+			@DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
 
+		// No range ceiling here, unlike the invoice EXPORT: this is a screen read, not a file leaving
+		// the bank, and an officer hunting a change from three months ago should not be told to guess
+		// the month first.
 		Pageable pageable = PageUtil.toPageable(start, length);
-		var page = service.getQueue(status, pageable);
+		var page = service.getQueue(status, clientId, search, from, to, pageable);
 
 		return ResponseEntity.ok(DataTableDto.<BackOfficeChangeRequestDto>builder()
 				.draw(draw)
@@ -156,10 +168,28 @@ public class BackOfficeOnboardingApiController {
 		return ResponseEntity.ok(service.toDto(service.getRequest(requestId)));
 	}
 
-	/** The queue badge — counts exactly what the queue lists, so the two can never disagree. */
+	/**
+	 * The queue's two header numbers, in one call.
+	 *
+	 * <p>{@code pending} counts exactly what the queue lists, so the badge and the list can never
+	 * disagree. {@code failed} counts the changes a checker approved that were then not applied —
+	 * unscoped, because that is nobody's queue (see the service). They ride one response because they
+	 * decorate one page header; two endpoints would be two round trips for two numbers.
+	 */
 	@GetMapping("requests/pending/count")
 	ResponseEntity<Map<String, Long>> pendingCount() {
 
-		return ResponseEntity.ok(Map.of("pending", service.countPending()));
+		return ResponseEntity.ok(Map.of("pending", service.countPending(), "failed", service.countFailed()));
+	}
+
+	/**
+	 * What is outstanding against ONE client, for the banner on that client's own page. An officer
+	 * editing a client whose change is still waiting — or was approved and never applied — is working
+	 * from a record that does not say so anywhere else on the screen.
+	 */
+	@GetMapping("requests/for-client/{clientId}")
+	ResponseEntity<List<BackOfficeChangeRequestDto>> forClient(@PathVariable String clientId) {
+
+		return ResponseEntity.ok(service.getOpenAndFailedForClient(clientId));
 	}
 }
