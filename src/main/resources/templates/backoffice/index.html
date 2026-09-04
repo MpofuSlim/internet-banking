@@ -157,6 +157,32 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Client dual control — mirrors the SecurityConfig GET rule for
+                 /back-office/onboarding/approvals, so a user only sees the card if the page opens
+                 for them. Same shape as the invoice discounting card beside it: the headline is the
+                 QUEUE, because that is the work waiting for this officer, and changes that were
+                 approved and then failed to apply ride the footnote in danger tone — they are not
+                 "awaiting you" (nobody is waiting on them at all), they are a client record the bank
+                 believes it changed and did not. -->
+            <div class="col-sm-6 col-lg-3 dash-reveal" style="--dash-delay: 7"
+                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ONBOARDING_VIEW', 'ONBOARDING_APPROVE', 'CLIENT_MAINTAIN_APPROVE', 'ONBOARDING_INITIATE', 'CLIENT_MAINTAIN_INITIATE')">
+                <div class="card card-hover-shadow h-100 dash-section" id="clientChangesCard">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">Client approvals</h6>
+                            <span class="icon icon-sm icon-soft-primary icon-circle ms-auto flex-shrink-0"><i class="bi bi-person-fill-exclamation"></i></span>
+                        </div>
+                        <div class="d-flex align-items-baseline">
+                            <span class="display-4 text-dark js-value"><span class="dash-skeleton dash-skeleton-num">&nbsp;</span></span>
+                            <span class="text-muted small ms-2">awaiting you</span>
+                        </div>
+                        <span class="d-block text-muted small mt-1 js-footnote"><span class="dash-skeleton col-8">&nbsp;</span></span>
+                        <a class="stretched-link" th:href="@{/back-office/onboarding/approvals}"
+                           aria-label="Open client approvals"></a>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <div class="row gx-3 gy-3">
