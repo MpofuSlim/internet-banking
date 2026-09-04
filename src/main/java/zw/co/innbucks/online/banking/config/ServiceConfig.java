@@ -176,7 +176,13 @@ public class ServiceConfig {
 	// the agreed rollback: if dual control ever blocks onboarding, ops restores the previous
 	// behaviour with a config flip instead of waiting for a redeploy.
 	//
+	// Ships OFF (house rule for a new control): a release with no config-server entry must not
+	// switch dual control on in production before ops has named the checkers — a forgotten entry
+	// then does nothing, rather than silently changing how the onboarding team works. Ops turns it
+	// on per environment when the approver roles are staffed. Note the PERMISSION rules are not
+	// behind this flag: the role-grant deploy script must run regardless, or the screens go dark.
+	//
 	// Deliberately a ServiceConfig flag and NOT a ClientFeature: the matrix gates CLIENT-facing
 	// capabilities per participant type, whereas this changes how back office staff work.
-	private boolean onboardingMakerCheckerEnabled = true;
+	private boolean onboardingMakerCheckerEnabled = false;
 }
