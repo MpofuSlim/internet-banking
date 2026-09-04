@@ -501,6 +501,36 @@ class TransactionServiceImplTest {
 	}
 
 	@Nested
+	@DisplayName("wallet-to-wallet transfers")
+	class WalletToWalletTransfer {
+
+		// TRANSFER + INTERNAL is the standard spelling every service is converging on. The old
+		// PAYMENT + NONE remap must stay gone: veengu keys its rollout switch on the type token it
+		// receives, so a silently rewritten shape would take a different rail from the one configured.
+		@Test
+		@DisplayName("dispatch sends a wallet-sourced INTERNAL transfer to veengu as TRANSFER + INTERNAL, unrewritten")
+		void walletSourcedInternalTransferKeepsItsShape() {
+			var request = TransactionDto.builder()
+					.transactionType(TransactionTypeDto.TRANSFER)
+					.extendedType(ExtendedTypeDto.INTERNAL)
+					.sourceAccount("2000000001")
+					.destinationAccount("2000000002")
+					.build();
+			when(walletClient.postTransaction(any())).thenReturn(
+					TransactionDto.builder().responseCode("000").build());
+
+			var result = service.processRequest(request, Optional.empty());
+
+			assertThat(result.getResponseCode()).isEqualTo("000");
+			var sent = ArgumentCaptor.forClass(TransactionDto.class);
+			verify(walletClient).postTransaction(sent.capture());
+			assertThat(sent.getValue().getTransactionType()).isEqualTo(TransactionTypeDto.TRANSFER);
+			assertThat(sent.getValue().getExtendedType()).isEqualTo(ExtendedTypeDto.INTERNAL);
+			verify(bankClient, never()).postTransaction(any(TransactionDto.class));
+		}
+	}
+
+	@Nested
 	@DisplayName("ZIPIT transfers")
 	class ZipitTransfer {
 

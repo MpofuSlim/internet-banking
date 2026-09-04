@@ -1681,11 +1681,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					}
 
 				} else if (ExtendedTypeDto.INTERNAL == tranRequest.getExtendedType()) {
+					// Sent as-is: TRANSFER + INTERNAL is the standard spelling of a wallet-to-wallet
+					// transfer and veengu routes it to the same handler the old PAYMENT + NONE remap
+					// reached — on its integration rail only. With that rail off veengu answers 006
+					// instead of attempting its legacy path, which never worked for online banking
+					// anyway (it needs a per-user profile session this channel does not hold).
 					if (isWalletTransaction(tranRequest.getSourceAccount(), tranRequest.getCurrency())) {
-						var request = SerializationUtils.clone(tranRequest);
-						request.setTransactionType(TransactionTypeDto.PAYMENT);
-						request.setExtendedType(ExtendedTypeDto.NONE);
-						return walletClient.postTransaction(request);
+						return walletClient.postTransaction(tranRequest);
 					}
 
 					if (persistedTransOptional.isPresent()) {
