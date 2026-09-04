@@ -462,7 +462,15 @@ function disableFormSubmit(shouldDisable, buttonElement) {
             if (isNullOrUndefined(buttonElement.attr('data-original-text'))) {
                 buttonElement.attr('data-original-text', buttonElement.html());
             }
-            buttonElement.html('Processing...');
+            // Spinner + the button's OWN label, not the word "Processing...". Replacing the whole
+            // content dropped the icon and swapped the text, so a button read as going blank and
+            // changing width at the moment the operator was waiting to find out whether their click
+            // had registered — on a soft button, whose disabled state is already low-contrast, that
+            // reads as nothing happened. Keeping the label means the button still says what it is
+            // doing, and the spinner says it is busy doing it.
+            const busyLabel = buttonElement.text().trim();
+            buttonElement.html('<span class="spinner-border spinner-border-sm me-1" role="status"'
+                + ' aria-hidden="true"></span>' + escapeHtml(busyLabel));
         } else {
             let text = buttonElement.attr('data-original-text');
             text = isNullOrUndefined(text) ? 'Save' : text;
@@ -824,7 +832,7 @@ function isSuccessfulResponse(response) {
 function displayChangeOutcome(response, appliedNote) {
     if (isResponseCode(response, "003")) {
         displayToaster('Submitted for approval',
-            'The change takes effect once another officer approves it', 'success');
+            'The change takes effect once another user approves it', 'success');
         return false;
     }
     if (isSuccessfulResponse(response)) {
