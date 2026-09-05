@@ -82,6 +82,7 @@
   ⚠ In dev this role is still missing `RTGS_HOLIDAYS_VIEW`: seeded roles are inserted once and never
   updated (`AppConfig.setUpRoles()` → `postIfNotFound`), so a permission added to a role in a later
   release never reaches an environment that already has it.
+  ⚠ 2026-09-05: holds **`SYSTEM_SETTINGS_VIEW`** — can open System Settings read-only (sees no Add/Edit). There is currently NO back-office fixture with zero system-settings permission for an Access-denied check.
 - **Sidebar visible:** Transfers, Transactions, Batch Payments, RTGS (Review Queue + **STP
   Messages**), ZIMRA TIN Verification, Exchange Rates, Corporates. No Admin section.
 - **Use for:** teller-level RBAC checks, and the **maker** half of STP resubmit — open a message at
@@ -100,6 +101,7 @@
   the 2026-06-12 note claimed — it also carries Corporates, Individuals, back-office user admin,
   roles/audit **view**, and system-settings view. It does **not** hold `ROLE_ADMIN`, and it does not
   hold `STP_MESSAGE_RESUBMIT_INITIATE` (so it cannot raise a resubmit — only approve one).
+  ⚠ 2026-09-05: also holds **`SYSTEM_SETTINGS_MANAGE`** (can create/edit System Settings) — NOT a view-only fixture for that screen.
 - **Sidebar visible (re-verified 2026-08-13):** Corporates, Individuals, Transfers, Transactions,
   Batch Payments, RTGS (Review Queue + STP Messages), ZIMRA TIN Verification, Exchange Rates —
   **and the full Admin section** (Users, Roles, Permissions, Client Features, System Settings, Audit
@@ -127,7 +129,7 @@ re-tag requests already raised.
 - **Password:** password123
 - **Client:** ABC Holdings (`860251a7-7d1b-4c5d-89b5-715921357c32`)
 - **AuthType:** SIMPLE (client-level; can be flipped to BASIC / EXTENDED via admin — see "Managing client AuthType" below)
-- **2FA:** ON (enabled 2026-05-02). With `serviceConfig.logClearToken=true` the temp `TokenServiceImpl` `[QA]` log line emits the clearToken value. Grep `C:\var\log\apps\online-banking-human.log` for `[QA] Token generated` after triggering an OTP request.
+- **2FA:** ⚠️ **OFF as of 2026-09-05** (verified live: the add-beneficiary and standing-order flows show Authorize / Authorize Later and never an OTP, and no `[QA] Token generated` line is written). The note below describes the ON state; flip it on the client's Details tab if a test needs a code. When ON, with `serviceConfig.logClearToken=true` the temp `TokenServiceImpl` `[QA]` log line emits the clearToken value. Grep `C:\var\log\apps\online-banking-human.log` for `[QA] Token generated` after triggering an OTP request.
 - **Permissions (verified via BO 2026-05-04):** Initiate Transaction ✓, Approve Transaction ✓, View Transactions, Account Balance, Account Statement
 - **Use for:** §3 form, §4.1–4.5 OTP delivery + valid/invalid/resend/alternate-channel paths, pause/resume/cancel as initiator. Also serves as the maker (Tim) in BASIC / EXTENDED maker-checker flows. Acts as self-approver only on SIMPLE; on BASIC/EXTENDED the §4.11 self-approval guard rejects Tim approving his own SO.
 
