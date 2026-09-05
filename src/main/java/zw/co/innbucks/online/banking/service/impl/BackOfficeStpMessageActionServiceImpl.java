@@ -556,7 +556,7 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 				|| WebUtil.hasPermission(String.valueOf(SystemPermission.STP_MESSAGE_REPROCESS_APPROVE))
 				|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN));
 
-		if (!serviceConfig.isDepartmentSegregationEnabled() || !mayApprove) {
+		if (!systemSettingService.isDepartmentSegregationEnabled() || !mayApprove) {
 			return null;
 		}
 		return WebUtil.getGroupId();
@@ -729,7 +729,7 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 	                             QueuedAction queuedAction) {
 
 		List<User> approvers;
-		if (serviceConfig.isDepartmentSegregationEnabled() && queuedAction.getGroupId() != null) {
+		if (systemSettingService.isDepartmentSegregationEnabled() && queuedAction.getGroupId() != null) {
 			approvers = userService.getClientUsersByPermissionAndGroup(
 					WebUtil.getParticipantId(), profile.approvePermission(), queuedAction.getGroupId());
 		} else {

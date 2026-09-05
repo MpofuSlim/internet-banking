@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
       layout:decorate="~{layouts/layout}">
 <head>
     <title>System Settings</title>
@@ -35,8 +36,9 @@
                 <div class="mb-2 mb-md-0">
                     <div class="row g-2">
                         <div class="col-auto">
+                            <label for="keyFilter" class="visually-hidden">Search by key</label>
                             <input type="text" id="keyFilter" class="form-control form-control-sm"
-                                   placeholder="Search by key" style="min-width: 200px;">
+                                   placeholder="Search by key" style="max-width: 260px;">
                         </div>
                         <div class="col-auto">
                             <button type="button" class="btn btn-sm btn-primary" id="filterBtn">
@@ -50,7 +52,7 @@
                         </div>
                     </div>
                 </div>
-                <div class="d-grid d-sm-flex gap-2">
+                <div class="d-grid d-sm-flex gap-2" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'SYSTEM_SETTINGS_MANAGE')">
                     <button type="button" class="btn btn-sm btn-soft-primary" data-bs-toggle="modal"
                             data-bs-target="#addSettingModal">
                         <i class="bi bi-plus-circle me-2"></i>Add Setting
@@ -58,6 +60,10 @@
                 </div>
             </div>
             <!-- End Header -->
+
+            <!-- Server-decided manage flag: row action buttons only render when present -->
+            <div id="canManageSystemSettings" class="d-none"
+                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'SYSTEM_SETTINGS_MANAGE')"></div>
 
             <!-- Table -->
             <div class="table-responsive datatable-custom">
@@ -67,7 +73,7 @@
                     <tr>
                         <th>Key</th>
                         <th>Description</th>
-                        <th>Type</th>
+                        <th>Format</th>
                         <th>Value Preview</th>
                         <th>Status</th>
                         <th>Actions</th>
@@ -134,18 +140,22 @@
                         </div>
                         <div class="mb-3">
                             <label for="newSettingValue" class="form-label">Value <span class="text-danger">*</span></label>
-                            <textarea class="form-control font-monospace" id="newSettingValue" rows="5" required
-                                      placeholder="Enter value"></textarea>
+                            <textarea class="form-control font-monospace" id="newSettingValue" rows="4" required
+                                      placeholder="Enter value" aria-describedby="newSettingValueHint"></textarea>
                             <span class="invalid-feedback">Please enter a value.</span>
+                            <small class="form-text text-muted" id="newSettingValueHint">Known keys are checked
+                                when you save - a whole number, true or false, a list of email addresses, or a
+                                product catalogue. Anything else is stored as typed.</small>
                         </div>
                         <div class="mb-3">
                             <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" id="newSettingJsonValue">
+                                <input class="form-check-input" type="checkbox" id="newSettingJsonValue"
+                                       aria-describedby="newSettingJsonHint">
                                 <label class="form-check-label toggle-label" for="newSettingJsonValue">
                                     JSON Value
                                 </label>
                             </div>
-                            <small class="form-text text-muted">Enable to validate and format value as JSON</small>
+                            <small class="form-text text-muted" id="newSettingJsonHint">Enable to validate and format value as JSON</small>
                         </div>
                     </div>
                     <div class="modal-footer">
@@ -170,36 +180,41 @@
                         <input type="hidden" id="editSettingKey">
                         <input type="hidden" id="editSettingJsonValue">
                         <div class="mb-3">
-                            <label class="form-label">Key</label>
-                            <input type="text" class="form-control" id="editSettingKeyDisplay" readonly>
+                            <label class="form-label" for="editSettingKeyDisplay">Key</label>
+                            <input type="text" class="form-control bg-light" id="editSettingKeyDisplay" readonly>
                         </div>
                         <div class="mb-3">
-                            <label class="form-label">Description</label>
-                            <p id="editSettingDescription" class="text-muted"></p>
+                            <span class="form-label d-block" id="editSettingDescriptionLabel">Description</span>
+                            <p id="editSettingDescription" class="text-muted mb-0"
+                               aria-labelledby="editSettingDescriptionLabel"></p>
                         </div>
                         <div class="mb-3">
                             <label for="editSettingValue" class="form-label">
                                 Value
-                                <span id="editJsonBadge" class="badge bg-soft-info text-info ms-2" style="display: none;">JSON</span>
+                                <span id="editJsonBadge" class="badge bg-soft-info text-info ms-2 d-none">JSON</span>
                             </label>
-                            <textarea class="form-control font-monospace" id="editSettingValue" rows="10"
-                                      style="font-size: 0.875rem;"></textarea>
+                            <textarea class="form-control font-monospace" id="editSettingValue" rows="4"
+                                      style="font-size: 0.875rem;" aria-describedby="editSettingValueHint"></textarea>
                             <span class="invalid-feedback">Invalid JSON format.</span>
-                            <div class="d-flex justify-content-between mt-2">
-                                <small class="text-muted" id="editJsonHint" style="display: none;">This setting requires valid JSON format.</small>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" id="formatJsonBtn" style="display: none;">
+                            <small class="form-text text-muted" id="editSettingValueHint">Known keys are checked when
+                                you save. Clear the value to fall back to the configured default.</small>
+                            <div class="d-flex justify-content-between align-items-center mt-2">
+                                <small class="text-muted d-none" id="editJsonHint">This setting requires valid JSON format.</small>
+                                <button type="button" class="btn btn-sm btn-white d-none" id="formatJsonBtn">
                                     <i class="bi-braces me-1"></i>Format JSON
                                 </button>
                             </div>
                         </div>
                         <div class="mb-3">
                             <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" id="editSettingEnabled" checked>
+                                <input class="form-check-input" type="checkbox" id="editSettingEnabled" checked
+                                       aria-describedby="editSettingEnabledHint">
                                 <label class="form-check-label" for="editSettingEnabled">
                                     Enabled
                                 </label>
                             </div>
-                            <small class="form-text text-muted">Disable to deactivate this setting without deleting it</small>
+                            <small class="form-text text-muted" id="editSettingEnabledHint">Disable to fall back to the
+                                configured default without deleting this setting</small>
                         </div>
                     </div>
                     <div class="modal-footer">

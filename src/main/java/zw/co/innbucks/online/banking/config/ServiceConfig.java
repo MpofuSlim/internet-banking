@@ -16,10 +16,12 @@ public class ServiceConfig {
 	private String       appName                            = "InnBucks Online Banking";
 	private String       appBaseUrl                         = "http://3.214.51.211:7095/";
 	private int          userMaxConcurrentSessions          = 1;
+	// (fallback) — the live value is the MAX_USER_PENDING_ACTIONS System Setting when a row exists.
+	// Same for every field marked (fallback) below: see SystemSettingService "business rules".
 	private int          maxUserPendingActions              = 5;
 	private int          maxTokenVerificationAttempts       = 5;
 	private int          maxTokenResendAttempts             = 5;
-	private int          maxStatementDays                   = 365;
+	private int          maxStatementDays                   = 365; // (fallback) MAX_STATEMENT_DAYS
 	private long         defaultTokenExpiry                 = 10;
 	private long         authTokenExpiry                    = 15;
 	private long         passwordResetTokenExpiry           = 60;
@@ -61,7 +63,7 @@ public class ServiceConfig {
 	private List<String> reversalFinalResponseCodes;
 	private int          maxReversalAttempts                = 25;
 	private int          reversalWindowHours                = 1;
-	private boolean      rtgsNotificationsEnabled           = true;
+	private boolean      rtgsNotificationsEnabled           = true; // (fallback) RTGS_NOTIFICATIONS_ENABLED
 	// Whether ZIPIT is available to a client is the ClientFeature.ZIPIT matrix cell, NOT a serviceConfig
 	// value — so back office can withdraw it per client type (or per client) without a restart.
 	// ZIPIT reconciliation poller: only re-check sends that have been PROCESSING longer than the grace
@@ -77,7 +79,7 @@ public class ServiceConfig {
 	// deliberately well past zipitReconciliationEscalationHours so back office is warned long before we
 	// give up on the row.
 	private int          zipitReconciliationMaxAttempts     = 1440;
-	private int          maxBeneficiariesPerClient          = 30;
+	private int          maxBeneficiariesPerClient          = 30; // (fallback) MAX_BENEFICIARIES_PER_CLIENT
 	private List<String> paymentAllowedCurrencies           = List.of("USD");
 	private List<String> multiSourceBatchCurrencies         = List.of("USD", "ZWG");
 
@@ -90,6 +92,7 @@ public class ServiceConfig {
 	// Currency of the BR overdraft facility (the supplier limit carries no currency locally)
 	private String       overdraftFacilityLimitCurrency    = "USD";
 
+	// (fallback) AIRTIME_PRODUCTS — same JSON shape as a System Setting.
 	// Airtime provider products — keyed by provider name (e.g., "NetOne")
 	// Providers with products require the user to select from the list instead of entering a custom amount
 	private Map<String, List<AirtimeProduct>> airtimeProducts = Map.of();
@@ -107,7 +110,8 @@ public class ServiceConfig {
 	// Set to true if application is behind a reverse proxy (uses X-Forwarded-For rightmost IP)
 	private boolean      behindReverseProxy                 = true;
 
-	// Report email subscriptions
+	// Report email subscriptions — every list below is a (fallback): the live value is the matching
+	// RecipientList System Setting row when one exists (see SystemSettingService.getRecipients).
 	private List<String> payrollReportRecipients                  = List.of();
 	private List<String> payrollReportCcRecipients                = List.of();
 	private List<String> transactionsReportRecipients             = List.of();
@@ -133,8 +137,8 @@ public class ServiceConfig {
 	// when a regulator changes maximum mandate length).
 	private int standingOrderMaxRetries          = 2;   // retries WITHIN one occurrence
 	private int standingOrderAutoPauseThreshold  = 3;   // consecutive failed occurrences before auto-pause
-	private int standingOrderMaxOccurrences      = 12;  // cap on totalOccurrences
-	private int standingOrderMaxMonths           = 12;  // cap on (endDate − startDate) in months
+	private int standingOrderMaxOccurrences      = 12;  // (fallback) STANDING_ORDER_MAX_OCCURRENCES — cap on totalOccurrences
+	private int standingOrderMaxMonths           = 12;  // (fallback) STANDING_ORDER_MAX_MONTHS — cap on (endDate − startDate) in months
 	private int standingOrderExecutionDayCap     = 28;  // cap day-of-month to dodge Feb / short months
 	private int standingOrderProcessorThreads    = 5;   // parallelism for due-order execution; lower than batchProcessorThreads since SO load is monthly
 	private int standingOrderPollerLimit         = 200; // cap on getDueOrders result per tick — defends against RETRYING backlog growth
@@ -146,11 +150,11 @@ public class ServiceConfig {
 
 	// Tiered approval — whether the initiator's transaction-detail page exposes the names of
 	// pending-tier approvers. Per-participant override may follow if a large corporate requires anonymity.
-	private boolean showApproverNamesToInitiator = true;
+	private boolean showApproverNamesToInitiator = true; // (fallback) SHOW_APPROVER_NAMES_TO_INITIATOR
 
 	// Telegraphic transfers — recipient lists and form option lists come from config-server;
 	// defaults keep dev environments working without it.
-	private boolean      telegraphicTransferNotificationsEnabled    = true;
+	private boolean      telegraphicTransferNotificationsEnabled    = true; // (fallback) TELEGRAPHIC_TRANSFER_NOTIFICATIONS_ENABLED
 	private List<String> telegraphicTransferNotificationRecipients  = List.of();
 	private List<String> telegraphicTransferNotificationCcRecipients = List.of();
 	private List<String> telegraphicTransferSupportedCurrencies     = List.of("USD", "GBP", "EUR", "ZAR");
@@ -168,5 +172,6 @@ public class ServiceConfig {
 	// maker-checker). Global kill-switch: set false to let any approver decide cross-department
 	// without unassigning departments from every user — for an emergency where cross-team approval
 	// is needed. The per-user null-department skip already covers gradual rollout.
+	// (fallback) DEPARTMENT_SEGREGATION_ENABLED — the emergency flip happens on the System Setting, no restart.
 	private boolean departmentSegregationEnabled = true;
 }

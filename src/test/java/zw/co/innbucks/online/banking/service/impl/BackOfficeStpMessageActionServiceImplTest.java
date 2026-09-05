@@ -206,7 +206,7 @@ class BackOfficeStpMessageActionServiceImplTest {
 			when(repository.findFirstBySwiftMessageIdAndStatus(any(), any())).thenReturn(Optional.empty());
 			when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode(ResponseCodes.SUCCESS).build());
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 			when(userService.getClientUsersByPermissionAndGroup(any(),
 					eq(SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE), eq("ops-team"))).thenReturn(List.of());
 
@@ -938,7 +938,7 @@ class BackOfficeStpMessageActionServiceImplTest {
 		@BeforeEach
 		void approverInOperations() {
 
-			lenient().when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			lenient().when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 		}
 
 		@Test
@@ -964,7 +964,7 @@ class BackOfficeStpMessageActionServiceImplTest {
 		@DisplayName("does not scope when segregation is switched off")
 		void noScopingWhenSegregationOff() {
 
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(false);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(false);
 			MockSecurityContext.setUserWithIdPermissionsAndGroup(CHECKER_ID, "group-ops",
 					SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE);
 			when(repository.findAllByStatusOrderByCreatedAsc(any())).thenReturn(List.of());

@@ -131,8 +131,8 @@ service-config:
 **Key Settings:**
 - **user-max-concurrent-sessions:** Maximum number of concurrent sessions per user (default: 1)
 - **two-factor-auth-enabled:** Enable/disable 2FA (default: true)
-- **max-user-pending-actions:** Maximum pending approval actions per user (default: 5)
-- **max-statement-days:** Maximum statement date range (default: 365 days)
+- **max-user-pending-actions:** Maximum pending approval actions per user (default: 5) — **fallback only**; the live value is the `MAX_USER_PENDING_ACTIONS` System Setting when one exists (see [Runtime business rules](#runtime-business-rules))
+- **max-statement-days:** Maximum statement date range (default: 365 days) — **fallback only**; the live value is the `MAX_STATEMENT_DAYS` System Setting when one exists
 
 **Location:** `ServiceConfig.java`
 
@@ -178,13 +178,15 @@ service-config:
 
 ```yaml
 service-config:
-  max-beneficiaries-per-client: 30
+  # ⚠️ The five values marked (fallback) are read from Admin → System Settings when a row exists —
+  # see "Runtime business rules" below. The config-server value only applies while there is no row.
+  max-beneficiaries-per-client: 30        # (fallback) MAX_BENEFICIARIES_PER_CLIENT
   payment-allowed-currencies: ["USD"]
   multi-source-batch-currencies: ["USD", "ZWG"]
-  show-approver-names-to-initiator: true
-  department-segregation-enabled: true   # back office approvers see/approve only their own department's work
-  rtgs-notifications-enabled: true
-  telegraphic-transfer-notifications-enabled: true
+  show-approver-names-to-initiator: true  # (fallback) SHOW_APPROVER_NAMES_TO_INITIATOR
+  department-segregation-enabled: true    # (fallback) DEPARTMENT_SEGREGATION_ENABLED — approvers decide only their own department's work
+  rtgs-notifications-enabled: true        # (fallback) RTGS_NOTIFICATIONS_ENABLED
+  telegraphic-transfer-notifications-enabled: true  # (fallback) TELEGRAPHIC_TRANSFER_NOTIFICATIONS_ENABLED
   telegraphic-transfer-supported-currencies: ["USD", "GBP", "EUR", "ZAR"]
   telegraphic-transfer-purpose-codes: []  # empty hides the purpose-code dropdown
 ```
@@ -371,11 +373,12 @@ dashboard card. See [scheduled-jobs.md](scheduled-jobs.md) §10.
 service-config:
   standing-order-max-retries: 2          # retries within one occurrence
   standing-order-auto-pause-threshold: 3 # consecutive failed occurrences before auto-pause
-  standing-order-max-occurrences: 12     # cap on totalOccurrences at creation
-  standing-order-max-months: 12          # cap on (endDate − startDate) in months
+  standing-order-max-occurrences: 12     # (fallback) STANDING_ORDER_MAX_OCCURRENCES — cap on totalOccurrences at creation
+  standing-order-max-months: 12          # (fallback) STANDING_ORDER_MAX_MONTHS — cap on (endDate − startDate) in months
   standing-order-execution-day-cap: 28   # cap day-of-month for monthly cadence
 ```
-Override per env if regulators or business adjust mandate length / retry policy.
+Retry policy is config-server only. The two mandate caps are read from Admin → System Settings when a
+row exists (no restart); the config-server value is the fallback.
 
 **Location:** `ServiceConfig.java`, `StandingOrderProcessor.java`
 
@@ -453,8 +456,53 @@ Admin → System Settings to change a ceiling; it bites on the next page load, n
 
 A non-positive or non-numeric value is treated as misconfiguration and falls back to the default —
 a zero ceiling would brick the screen, not tighten it. (The invoice-discounting risk keys in
-`SystemSettingServiceImpl` follow the same read-live pattern; the audit trail's 30-day window and the
-client statement's `service-config` cap are deliberately NOT here — see their own guides.)
+`SystemSettingServiceImpl` follow the same read-live pattern; the audit trail's 30-day window is
+deliberately NOT here — see its own guide.)
+
+### Runtime business rules
+
+Same table, same screen. Each of these is a rule the business tunes on its own timescale — a
+beneficiary limit raised, a mandate cap changed by a regulator, a provider re-pricing airtime — and a
+config-server edit plus restart was the wrong lever for that. **A missing, disabled or blank row falls
+back to the matching `service-config` value**, so an environment with no row behaves exactly as it
+did before; where config-server already overrides the code default (live runs the beneficiary cap at
+40), that override keeps winning until an admin creates the row. Create the row in Admin → System
+Settings; it bites on the next request, no restart.
+
+| Key | Controls | Value | Fallback |
+|-----|----------|-------|----------|
+| `MAX_BENEFICIARIES_PER_CLIENT` | Active (non-archived) beneficiaries one client may hold | whole number ≥ 1 | `max-beneficiaries-per-client` |
+| `MAX_STATEMENT_DAYS` | Widest statement window a client may request, in days | whole number ≥ 1 | `max-statement-days` |
+| `MAX_USER_PENDING_ACTIONS` | Pending approval requests one user may have open at once | whole number ≥ 1 | `max-user-pending-actions` |
+| `STANDING_ORDER_MAX_MONTHS` | Longest standing-order mandate, in months from start date | whole number ≥ 1 | `standing-order-max-months` |
+| `STANDING_ORDER_MAX_OCCURRENCES` | Most occurrences a standing order may schedule | whole number ≥ 1 | `standing-order-max-occurrences` |
+| `DEPARTMENT_SEGREGATION_ENABLED` | Back-office approvers may only decide their own department's work. **This is the emergency cross-department switch** — set `false` to let any approver decide without unassigning departments | `true` / `false` | `department-segregation-enabled` |
+| `RTGS_NOTIFICATIONS_ENABLED` | A completed RTGS transfer queues a client notification | `true` / `false` | `rtgs-notifications-enabled` |
+| `TELEGRAPHIC_TRANSFER_NOTIFICATIONS_ENABLED` | Telegraphic transfers email the client and International Banking | `true` / `false` | `telegraphic-transfer-notifications-enabled` |
+| `SHOW_APPROVER_NAMES_TO_INITIATOR` | The initiator's transaction page names the approvers still to act | `true` / `false` | `show-approver-names-to-initiator` |
+| `<LIST>_RECIPIENTS` / `<LIST>_CC_RECIPIENTS` | The To / Cc addresses for one notification family. `<LIST>` is one of `PAYROLL_REPORT`, `TRANSACTIONS_REPORT`, `RTGS_REPORT`, `PRIVATE_BANKING_ACTIVITY_REPORT`, `TRANSACTION_SUMMARY_REPORT`, `SERVICE_REQUEST_NOTIFICATION`, `RTGS_REVIEW_NOTIFICATION`, `INVOICE_REVIEW_NOTIFICATION`, `TELEGRAPHIC_TRANSFER_NOTIFICATION` (`RecipientList`) | comma-separated addresses, e.g. `ops@innbucks.co.zw, recon@innbucks.co.zw` — plain `mailbox@domain.tld` only, no display names; semicolons and line breaks are tolerated | the matching `*-recipients` / `*-cc-recipients` list |
+| `AIRTIME_PRODUCTS` | Airtime product catalogue per provider; a provider with products makes the client pick one instead of typing an amount | JSON object, same shape as `airtime-products` (tick **JSON value**): `{"NetOne":[{"displayName":"$1 bundle","name":"BUNDLE_1","price":100}]}`, price in cents | `airtime-products` |
+
+**Values are validated when saved.** The screen is generic, so `SystemSettingServiceImpl` checks every
+known key's value on create and update — a non-number, a zero, a boolean typo like `ture`, or a
+catalogue with a missing name or zero price is refused with a message naming the key, instead of
+being accepted, audited and silently falling back at read time. The pre-existing numeric keys (the
+range-day ceilings, `INVOICE_DISCOUNTING_MIN_TENOR_DAYS`, `_MAX_INVOICE_AGE_DAYS`,
+`_MAX_INVOICE_AMOUNT`) get the same check. **Every recipient list is checked address by address** — a
+typo, a bare domain (`finance@innbucks`) or a display-name form (`Recon <recon@…>`) is refused naming the
+address, so whoever edits the list finds out on the screen and not weeks later when a report has quietly
+stopped arriving. (An address that reaches a row anyway is skipped with a loud log at send time rather
+than being allowed to abort the whole email, which is what the mail sender does with an unparseable
+address.) A blank value is always accepted and means "no override".
+Booleans are the literal text `true`/`false` — the row's own *enabled* flag means "this override is
+active", exactly as for the numeric settings, so disabling a row falls back rather than reading as OFF
+(`AUDIT_ENABLED`, whose enabled flag IS the switch, predates this convention).
+
+**What deliberately stays on config-server:** security posture (2FA, token expiry and attempt caps,
+concurrent sessions, proxy/CloudFlare trust, clear-token logging, the QA back doors), money routing
+(suspense accounts, participant ids, reversal codes and caps), anything bound at boot (cron schedules,
+thread pools, poller limits). A System Setting is a single-person edit with an audit record and no
+maker-checker; those values need the change control a config-server release gives them.
 
 ⚠️ **Invoice discounting PRICING is not a system setting.** A supplier's discount rate and processing
 fee live on the supplier itself (`Participant.discountingDiscountRate` / `discountingFeeRate`), set by

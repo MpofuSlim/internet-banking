@@ -43,6 +43,7 @@ import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -651,7 +652,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				List<User> approvers;
 				if (isBackOfficeInitiated) {
 					String initiatorGroupId = transaction.getGroupId();
-					if (serviceConfig.isDepartmentSegregationEnabled() && initiatorGroupId != null) {
+					if (systemSettingService.isDepartmentSegregationEnabled() && initiatorGroupId != null) {
 						approvers = userService.getClientUsersByPermissionAndGroup(
 								WebUtil.getParticipantId(), SystemPermission.TRANSFER_APPROVE, initiatorGroupId);
 					} else {
@@ -1129,8 +1130,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	/** TT Email #1 — fires once the request lands in the back-office review queue. */
 	private void notifyBackOfficeOfTelegraphicTransfer(Transaction transaction, String participantName) {
 
-		if (!serviceConfig.isTelegraphicTransferNotificationsEnabled()
-				|| CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferNotificationRecipients())) {
+		var recipients = systemSettingService.getRecipients(RecipientList.TELEGRAPHIC_TRANSFER_NOTIFICATION);
+		if (!systemSettingService.isTelegraphicTransferNotificationsEnabled() || !recipients.hasTo()) {
 			log.warn("TT notifications disabled or no recipients configured — back office NOT emailed for {}",
 					transaction.getId());
 			return;
@@ -1139,10 +1140,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var subject = String.format("New Telegraphic Transfer Request - %s", transaction.getReference());
 		var content = getTelegraphicTransferRequestSubmittedEmailNotification(transaction, participantName);
 		try {
-			notificationService.sendEmail(
-					serviceConfig.getTelegraphicTransferNotificationRecipients().toArray(String[]::new),
-					serviceConfig.getTelegraphicTransferNotificationCcRecipients().toArray(String[]::new),
-					subject, content, true);
+			notificationService.sendEmail(recipients.toArray(), recipients.ccArray(), subject, content, true);
 		} catch (Exception e) {
 			// The review is already committed and queued — a mail outage must not surface as a
 			// failed approval to the client. Back office still sees the request in their list.
@@ -1193,7 +1191,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		transaction.setNarration(String.format("Airtime purchase for %s", normalizedMsisdn));
 
 		// Validate provider product for providers with fixed product catalogues
-		var products = serviceConfig.getAirtimeProducts().get(provider);
+		var products = systemSettingService.getAirtimeProducts().get(provider);
 		if (products != null && !products.isEmpty()) {
 			var selectedProduct = products.stream()
 					.filter(p -> p.getName().equals(transaction.getProviderProduct()))
@@ -2100,7 +2098,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			if (isSuccessful(tranResponse)) {
 
-				if (RTGS == tran.getExtendedType() && serviceConfig.isRtgsNotificationsEnabled()) {
+				if (RTGS == tran.getExtendedType() && systemSettingService.isRtgsNotificationsEnabled()) {
 					tran.setNotificationStatus(NotificationStatus.PENDING);
 				} else {
 					tran.setNotificationStatus(NotificationStatus.NOT_REQUIRED);

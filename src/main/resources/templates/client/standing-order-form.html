@@ -329,9 +329,9 @@
                                             <div class="col-sm-6">
                                                 <div class="js-form-message">
                                                     <input type="number" class="form-control" id="soTotalOccurrences"
-                                                           min="2" max="12" step="1" value="2">
-                                                    <small class="text-secondary">Between 2 and 12</small>
-                                                    <span class="invalid-feedback">Enter a number between 2 and 12</span>
+                                                           min="2" th:attr="max=${maxOccurrences}" step="1" value="2">
+                                                    <small class="text-secondary" th:text="'Between 2 and ' + ${maxOccurrences}">Between 2 and 12</small>
+                                                    <span class="invalid-feedback" th:text="'Enter a number between 2 and ' + ${maxOccurrences}">Enter a number between 2 and 12</span>
                                                 </div>
                                             </div>
                                         </div>
@@ -344,7 +344,7 @@
                                             <div class="col-sm-6">
                                                 <div class="js-form-message">
                                                     <input type="date" class="form-control" id="soEndDate">
-                                                    <small class="text-secondary">Maximum 12 months from start date</small>
+                                                    <small class="text-secondary" th:text="'Maximum ' + ${maxMonths} + (${maxMonths} == 1 ? ' month' : ' months') + ' from start date'">Maximum 12 months from start date</small>
                                                     <span class="invalid-feedback">Please select an end date</span>
                                                 </div>
                                             </div>

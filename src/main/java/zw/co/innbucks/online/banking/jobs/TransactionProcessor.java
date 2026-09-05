@@ -24,6 +24,7 @@ import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
@@ -46,6 +47,7 @@ import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SafTransactionService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 
@@ -102,6 +104,7 @@ public class TransactionProcessor {
 	protected final AuditEventPublisher   auditEventPublisher;
 
 	protected final BackOfficeStpHolidayService holidayService;
+	protected final SystemSettingService systemSettingService;
 
 	/** Every audit record about a batch names it the same way (see BatchServiceImpl). */
 	private static final String AUDIT_RESOURCE_TYPE = "Batch";
@@ -951,14 +954,15 @@ public class TransactionProcessor {
 	 */
 	private void sendReviewNotificationEmail(Transaction transaction, String customerName) {
 
-		var recipients = serviceConfig.getRtgsReviewNotificationRecipients();
+		var recipientLists = systemSettingService.getRecipients(RecipientList.RTGS_REVIEW_NOTIFICATION);
+		var recipients = recipientLists.to();
 
 		if (CollectionUtils.isEmpty(recipients)) {
 			log.warn("No RTGS review notification recipients configured");
 			return;
 		}
 
-		var ccRecipients = serviceConfig.getRtgsReviewNotificationCcRecipients();
+		var ccRecipients = recipientLists.cc();
 
 		String subject = String.format("RTGS Transaction Pending Review - %s", transaction.getReference());
 		String body = getRtgsReviewNotificationEmailBody(transaction, customerName);

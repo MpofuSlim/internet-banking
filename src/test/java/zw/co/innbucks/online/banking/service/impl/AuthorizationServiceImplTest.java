@@ -27,6 +27,7 @@ import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.ApprovalTierService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TokenService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -56,13 +57,14 @@ class AuthorizationServiceImplTest {
 	@Mock private ParticipantService participantService;
 	@Mock private UserService userService;
 	@Mock private ApprovalTierService approvalTierService;
+	@Mock private SystemSettingService systemSettingService;
 
 	private AuthorizationServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
 		service = new AuthorizationServiceImpl(tokenService, actionService, serviceConfig,
-				participantService, userService, approvalTierService);
+				participantService, userService, approvalTierService, systemSettingService);
 	}
 
 	@Nested
@@ -71,7 +73,7 @@ class AuthorizationServiceImplTest {
 
 		@Test
 		void storesAuthTypeFromParticipantForNonAuthActions() {
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.BASIC)));
@@ -94,7 +96,7 @@ class AuthorizationServiceImplTest {
 		@Test
 		void systemInitiatedTransactionBypassesInitiatorGateWithNoUser() {
 			MockSecurityContext.clear();   // simulate the scheduler thread — no authenticated user
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.BASIC)));
@@ -144,7 +146,7 @@ class AuthorizationServiceImplTest {
 
 		@Test
 		void unknownParticipantReturnsError() {
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(anyString())).thenReturn(java.util.Optional.empty());
 
@@ -156,7 +158,7 @@ class AuthorizationServiceImplTest {
 
 		@Test
 		void pendingActionLimitExceededThrows() {
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(2);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(2);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any()))
 					.thenReturn(List.of(
 							TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, TestFixtures.USER_ID),
@@ -332,7 +334,7 @@ class AuthorizationServiceImplTest {
 
 		@Test
 		void blocksApproverFromADifferentDepartment() {
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 
 			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
 			qa.setGroupId("dept-retail");
@@ -347,7 +349,7 @@ class AuthorizationServiceImplTest {
 
 		@Test
 		void allowsApproverInTheSameDepartment() {
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 			stubTokenIssue();
 
 			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
@@ -363,7 +365,7 @@ class AuthorizationServiceImplTest {
 		@Test
 		void skippedWhenApproverHasNoDepartment() {
 			// admin / system support carry no department — break-glass cross-department approval
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 			stubTokenIssue();
 
 			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
@@ -961,7 +963,7 @@ class AuthorizationServiceImplTest {
 		void tieredInitiationCapturesQuorumSnapshot() throws Exception {
 			MockSecurityContext.setUserWithIdAndPermissions("initiator-user",
 					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.TIERED)));
@@ -990,7 +992,7 @@ class AuthorizationServiceImplTest {
 		void tierRoutingFailureReturnsErrorResponseInsteadOfOrphaningTheResource() throws Exception {
 			MockSecurityContext.setUserWithIdAndPermissions("initiator-user",
 					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.TIERED)));

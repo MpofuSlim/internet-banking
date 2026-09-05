@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Business limits can now be changed from Admin → System Settings, with no restart
+  - The beneficiary limit per client, the widest statement window, how many approval requests one user may have pending, the longest standing-order mandate and its maximum number of occurrences, the airtime product catalogue and prices, and four switches: department segregation for back-office approvals, RTGS and telegraphic transfer notifications, and whether an initiator is shown the names of pending approvers
+  - Until now each of these needed a configuration change and an application restart; the department segregation switch in particular is the emergency control that lets any approver decide across departments, and an emergency control that needs a restart is not much of one
+  - Nothing changes on upgrade: where no setting has been created, every value stays exactly what it is today, including any environment-specific override already in place
+  - Every report and notification recipient list can be maintained there too: who receives the payroll, transactions, RTGS, private banking and transaction summary reports, the service request confirmations, the RTGS review and invoice review alerts, and the telegraphic transfer emails, each with its own To and Cc list of comma-separated addresses
+  - Values are checked as you save them — a limit that is not a whole number, a zero, a switch that is not true or false, or a product without a name or price is refused straight away with a message naming the setting, rather than accepted and quietly ignored
+  - Email addresses are checked one by one as you save a recipient list: a typo is refused on the spot naming the bad address, so the person editing the list finds out immediately rather than when someone notices a report has stopped arriving
+  - A refused save now says exactly what is wrong, both in the notification and under the Value box with the cursor placed there, instead of a generic server error
+  - The System Settings screen now works on a phone: the list reflows into cards instead of scrolling sideways, and people who can only view settings no longer see Add and Edit buttons that would only refuse them
+  - The standing order form now shows the configured maximum number of payments and mandate length, so raising either limit is reflected on the form rather than silently capped at the old value
+  - Which setting to create for each limit, the value it takes and what it falls back to are listed in the configuration guide (docs/guides/configuration.md, "Runtime business rules")
 - Credit now sets each supplier's discounting rates when it sets their limit
   - The discount rate (% a year) and the processing fee (%) sit on the corporate's Invoice Discounting tab beside the limit and expiry date, and are required whenever a corporate is enabled as a supplier
   - They replace the two bank-wide rate settings completely: there is no longer one rate applied to every supplier, and no hidden fallback when a supplier has not been priced — a supplier without rates is simply shown no pricing rather than someone else's

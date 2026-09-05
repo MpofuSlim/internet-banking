@@ -65,6 +65,8 @@ import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.domain.dto.NotificationRecipients;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -949,7 +951,7 @@ class TransactionServiceImplTest {
 			Transaction tx = bulkChild(ExtendedType.RTGS);
 			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
 			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
-			when(serviceConfig.isRtgsNotificationsEnabled()).thenReturn(true);
+			when(systemSettingService.isRtgsNotificationsEnabled()).thenReturn(true);
 
 			Transaction result = service.processApprovedTransaction(tx);
 
@@ -973,7 +975,7 @@ class TransactionServiceImplTest {
 			Transaction tx = bulkChild(ExtendedType.RTGS);
 			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
 			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
-			when(serviceConfig.isRtgsNotificationsEnabled()).thenReturn(true);
+			when(systemSettingService.isRtgsNotificationsEnabled()).thenReturn(true);
 
 			Transaction result = service.processApprovedTransaction(tx);
 
@@ -1896,10 +1898,9 @@ class TransactionServiceImplTest {
 				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 				when(participantService.get("participant-1"))
 						.thenReturn(Optional.of(simpleAuthParticipant()));
-				when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(true);
-				when(serviceConfig.getTelegraphicTransferNotificationRecipients())
-						.thenReturn(List.of("intlbanking@innbucks.co.zw"));
-				when(serviceConfig.getTelegraphicTransferNotificationCcRecipients()).thenReturn(List.of());
+				when(systemSettingService.isTelegraphicTransferNotificationsEnabled()).thenReturn(true);
+				when(systemSettingService.getRecipients(RecipientList.TELEGRAPHIC_TRANSFER_NOTIFICATION))
+						.thenReturn(new NotificationRecipients(List.of("intlbanking@innbucks.co.zw"), List.of()));
 
 				var result = service.processApprovedTransaction(tx);
 
@@ -1940,7 +1941,7 @@ class TransactionServiceImplTest {
 				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 				when(participantService.get("participant-1"))
 						.thenReturn(Optional.of(simpleAuthParticipant()));
-				when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(false);
+				when(systemSettingService.isTelegraphicTransferNotificationsEnabled()).thenReturn(false);
 
 				service.processApprovedTransaction(tx);
 

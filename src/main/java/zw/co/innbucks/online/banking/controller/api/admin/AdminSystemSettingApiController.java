@@ -6,9 +6,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -57,6 +59,32 @@ public class AdminSystemSettingApiController extends AbstractApi<SystemSettingDt
 			@RequestBody UpdateSystemSettingRequest request) {
 		var setting = systemSettingService.update(key, request.getValue(), request.isEnabled());
 		return ResponseEntity.ok(mapper.mapFromDomain(setting));
+	}
+
+	/**
+	 * Save-time validation refuses a bad value by throwing IllegalArgumentException (see
+	 * SystemSettingServiceImpl.ValueShape). Nothing else in the app handles that type, so without this
+	 * the refusal left the container to render a 500 HTML error page and the admin's toast read
+	 * "Server error. Please try again later." — which reads as a system fault and hides the one thing
+	 * they need to know: which key, and what is wrong with the value they typed.
+	 *
+	 * Deliberately scoped to THIS controller rather than the global advice: turning every stray
+	 * IllegalArgumentException in the application into a 400 carrying its own message would both leak
+	 * internals and disguise genuine server faults as client mistakes. The settings screen's messages
+	 * are written for the person editing.
+	 *
+	 * Plain-text 400, byte-identical in shape to core's ValidationException handler, because
+	 * helper.js getSafeErrorMessage passes a short non-HTML body straight through to the toast.
+	 * Logged at WARN, not ERROR: a mistyped setting value is an expected user mistake, and at ERROR
+	 * it lands a full stack trace in the stream that gets grepped during incidents.
+	 */
+	@ExceptionHandler(IllegalArgumentException.class)
+	ResponseEntity<String> handleInvalidSettingValue(IllegalArgumentException ex) {
+
+		log.warn("System setting rejected: {}", ex.getMessage());
+		return ResponseEntity.badRequest()
+				.contentType(MediaType.TEXT_PLAIN)
+				.body(ex.getMessage());
 	}
 
 	@Override
