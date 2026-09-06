@@ -14,7 +14,6 @@ import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -39,6 +38,7 @@ import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -65,7 +65,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	final BeneficiaryRepository    repository;
 	final UserService              userService;
 	final ActionService            actionService;
-	final ServiceConfig            serviceConfig;
+	final SystemSettingService     systemSettingService;
 	final ParticipantService       participantService;
 	final AuthProfileService       authProfileService;
 	final NotificationService      notificationService;
@@ -78,7 +78,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	private static final String AUDIT_RESOURCE_TYPE = "Beneficiary";
 
 	public BeneficiaryServiceImpl(BeneficiaryRepository repository, UserService userService,
-	                              ActionService actionService, ServiceConfig serviceConfig,
+	                              ActionService actionService, SystemSettingService systemSettingService,
 	                              ParticipantService participantService, AuthProfileService authProfileService,
 	                              NotificationService notificationService, AuthorizationService authorizationService,
 	                              @Lazy TransactionService transactionService, ApprovalDelegator approvalDelegator,
@@ -87,7 +87,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		this.repository = repository;
 		this.userService = userService;
 		this.actionService = actionService;
-		this.serviceConfig = serviceConfig;
+		this.systemSettingService = systemSettingService;
 		this.participantService = participantService;
 		this.authProfileService = authProfileService;
 		this.notificationService = notificationService;
@@ -471,10 +471,10 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 				.orElseThrow(() -> new ValidationException("Invalid participant"));
 
 		long activeCount = repository.countByClientIdAndStatusIn(WebUtil.getParticipantId(), NON_TERMINAL_STATUSES);
-		if (activeCount >= serviceConfig.getMaxBeneficiariesPerClient()) {
+		if (activeCount >= systemSettingService.getMaxBeneficiariesPerClient()) {
 			throw new ValidationException(String.format(
 					"Maximum number of beneficiaries (%d) reached. Please archive unused beneficiaries.",
-					serviceConfig.getMaxBeneficiariesPerClient()));
+					systemSettingService.getMaxBeneficiariesPerClient()));
 		}
 
 		if (repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
@@ -498,7 +498,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		}
 
 		long activeCount = repository.countByClientIdAndStatusIn(WebUtil.getParticipantId(), NON_TERMINAL_STATUSES);
-		if (activeCount >= serviceConfig.getMaxBeneficiariesPerClient()) {
+		if (activeCount >= systemSettingService.getMaxBeneficiariesPerClient()) {
 			log.warn("Beneficiary limit reached for client {}, skipping save-as-beneficiary", WebUtil.getParticipantId());
 			return Optional.of(ActionResponseDto.builder()
 					.responseCode(ResponseCodes.INVALID_REQUEST)

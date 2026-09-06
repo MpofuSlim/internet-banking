@@ -24,6 +24,7 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.ApprovalTierService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TokenService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
@@ -57,6 +58,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	final               ParticipantService   participantService;
 	final               UserService          userService;
 	final               ApprovalTierService  approvalTierService;
+	final               SystemSettingService systemSettingService;
 
 	@Override
 	public ActionResponseDto initiateAction(QueuedAction actionRequest, BigDecimal amount, Currency currency) {
@@ -651,7 +653,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				actionService.getQueuedActionsByStatus(actionRequest.getCreatedBy(),
 						actionRequest.getAction(), ActionStatus.PENDING);
 
-		if (pendingQueuedActions.size() >= serviceConfig.getMaxUserPendingActions()) {
+		if (pendingQueuedActions.size() >= systemSettingService.getMaxUserPendingActions()) {
 			throw new ValidationException("You have reached the limit for pending requests awaiting approval or " +
 					"cancellation. Please review your requests or contact support for assistance.");
 		}
@@ -731,7 +733,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	// at initiation, so no initiator re-load is needed here.
 	private ActionResponseDto validateDepartmentSegregation(QueuedAction queuedAction) {
 
-		if (!serviceConfig.isDepartmentSegregationEnabled()) {
+		if (!systemSettingService.isDepartmentSegregationEnabled()) {
 			return null;
 		}
 		if (!hasBackOfficeApprovePermission(queuedAction.getAction())) {

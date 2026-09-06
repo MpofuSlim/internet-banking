@@ -32,6 +32,9 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.domain.dto.NotificationRecipients;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -82,6 +85,7 @@ class ServiceRequestBatchServiceImplTest {
 	@Mock private ClientFeatureService clientFeatureService;
 
 	@Mock private AuditEventPublisher auditEventPublisher;
+	@Mock private SystemSettingService systemSettingService;
 
 	private ServiceRequestBatchServiceImpl service;
 
@@ -90,7 +94,7 @@ class ServiceRequestBatchServiceImplTest {
 		service = new ServiceRequestBatchServiceImpl(repository, serviceRequestRepository, serviceConfig,
 				userService, actionService, accountService, notificationService, authorizationService,
 				fileExportService, new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
-				clientFeatureService, auditEventPublisher);
+				clientFeatureService, auditEventPublisher, systemSettingService);
 		// Cash request batches are on for this client unless a test says otherwise — a bare mock would
 		// return false and trip the feature gate before any behaviour under test runs.
 		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.CASH_REQUEST_BATCHES), anyString()))
@@ -384,8 +388,8 @@ class ServiceRequestBatchServiceImplTest {
 			when(authorizationService.authorizeAction(any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 			when(serviceRequestRepository.findAllByBatchIdOrderByCreatedAsc("batch-1")).thenReturn(List.of());
-			when(serviceConfig.getServiceRequestNotificationRecipients()).thenReturn(List.of());
-			when(serviceConfig.getServiceRequestNotificationCcRecipients()).thenReturn(List.of());
+			when(systemSettingService.getRecipients(RecipientList.SERVICE_REQUEST_NOTIFICATION))
+					.thenReturn(NotificationRecipients.NONE);
 			when(userService.get(TestFixtures.USER_ID)).thenReturn(Optional.empty());
 			when(fileExportService.generateServiceRequestBatchConfirmation(anyString(), anyString()))
 					.thenReturn(new ByteArrayInputStream(new byte[0]));
@@ -418,9 +422,8 @@ class ServiceRequestBatchServiceImplTest {
 			when(authorizationService.authorizeAction(any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 			when(serviceRequestRepository.findAllByBatchIdOrderByCreatedAsc("batch-1")).thenReturn(List.of());
-			when(serviceConfig.getServiceRequestNotificationRecipients())
-					.thenReturn(List.of("cashmanagement@innbucks.co.zw"));
-			when(serviceConfig.getServiceRequestNotificationCcRecipients()).thenReturn(List.of());
+			when(systemSettingService.getRecipients(RecipientList.SERVICE_REQUEST_NOTIFICATION))
+					.thenReturn(new NotificationRecipients(List.of("cashmanagement@innbucks.co.zw"), List.of()));
 			when(userService.get(TestFixtures.USER_ID)).thenReturn(Optional.empty());
 			when(fileExportService.generateServiceRequestBatchConfirmation(anyString(), anyString()))
 					.thenReturn(new ByteArrayInputStream(new byte[0]));

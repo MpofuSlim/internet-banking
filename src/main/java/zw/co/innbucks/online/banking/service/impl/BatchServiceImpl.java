@@ -727,7 +727,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		List<User> approvers;
 		if (isBackOfficeInitiated) {
 			String initiatorGroupId = batch.getGroupId();
-			if (serviceConfig.isDepartmentSegregationEnabled() && initiatorGroupId != null) {
+			if (systemSettingService.isDepartmentSegregationEnabled() && initiatorGroupId != null) {
 				approvers = userService.getClientUsersByPermissionAndGroup(
 						WebUtil.getParticipantId(), SystemPermission.BATCH_APPROVE, initiatorGroupId);
 			} else {

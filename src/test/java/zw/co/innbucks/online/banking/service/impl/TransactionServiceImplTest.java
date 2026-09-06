@@ -65,6 +65,8 @@ import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.domain.dto.NotificationRecipients;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -501,6 +503,36 @@ class TransactionServiceImplTest {
 	}
 
 	@Nested
+	@DisplayName("wallet-to-wallet transfers")
+	class WalletToWalletTransfer {
+
+		// TRANSFER + INTERNAL is the standard spelling every service is converging on. The old
+		// PAYMENT + NONE remap must stay gone: veengu keys its rollout switch on the type token it
+		// receives, so a silently rewritten shape would take a different rail from the one configured.
+		@Test
+		@DisplayName("dispatch sends a wallet-sourced INTERNAL transfer to veengu as TRANSFER + INTERNAL, unrewritten")
+		void walletSourcedInternalTransferKeepsItsShape() {
+			var request = TransactionDto.builder()
+					.transactionType(TransactionTypeDto.TRANSFER)
+					.extendedType(ExtendedTypeDto.INTERNAL)
+					.sourceAccount("2000000001")
+					.destinationAccount("2000000002")
+					.build();
+			when(walletClient.postTransaction(any())).thenReturn(
+					TransactionDto.builder().responseCode("000").build());
+
+			var result = service.processRequest(request, Optional.empty());
+
+			assertThat(result.getResponseCode()).isEqualTo("000");
+			var sent = ArgumentCaptor.forClass(TransactionDto.class);
+			verify(walletClient).postTransaction(sent.capture());
+			assertThat(sent.getValue().getTransactionType()).isEqualTo(TransactionTypeDto.TRANSFER);
+			assertThat(sent.getValue().getExtendedType()).isEqualTo(ExtendedTypeDto.INTERNAL);
+			verify(bankClient, never()).postTransaction(any(TransactionDto.class));
+		}
+	}
+
+	@Nested
 	@DisplayName("ZIPIT transfers")
 	class ZipitTransfer {
 
@@ -919,7 +951,7 @@ class TransactionServiceImplTest {
 			Transaction tx = bulkChild(ExtendedType.RTGS);
 			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
 			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
-			when(serviceConfig.isRtgsNotificationsEnabled()).thenReturn(true);
+			when(systemSettingService.isRtgsNotificationsEnabled()).thenReturn(true);
 
 			Transaction result = service.processApprovedTransaction(tx);
 
@@ -943,7 +975,7 @@ class TransactionServiceImplTest {
 			Transaction tx = bulkChild(ExtendedType.RTGS);
 			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
 			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
-			when(serviceConfig.isRtgsNotificationsEnabled()).thenReturn(true);
+			when(systemSettingService.isRtgsNotificationsEnabled()).thenReturn(true);
 
 			Transaction result = service.processApprovedTransaction(tx);
 
@@ -1866,10 +1898,9 @@ class TransactionServiceImplTest {
 				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 				when(participantService.get("participant-1"))
 						.thenReturn(Optional.of(simpleAuthParticipant()));
-				when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(true);
-				when(serviceConfig.getTelegraphicTransferNotificationRecipients())
-						.thenReturn(List.of("intlbanking@innbucks.co.zw"));
-				when(serviceConfig.getTelegraphicTransferNotificationCcRecipients()).thenReturn(List.of());
+				when(systemSettingService.isTelegraphicTransferNotificationsEnabled()).thenReturn(true);
+				when(systemSettingService.getRecipients(RecipientList.TELEGRAPHIC_TRANSFER_NOTIFICATION))
+						.thenReturn(new NotificationRecipients(List.of("intlbanking@innbucks.co.zw"), List.of()));
 
 				var result = service.processApprovedTransaction(tx);
 
@@ -1910,7 +1941,7 @@ class TransactionServiceImplTest {
 				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 				when(participantService.get("participant-1"))
 						.thenReturn(Optional.of(simpleAuthParticipant()));
-				when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(false);
+				when(systemSettingService.isTelegraphicTransferNotificationsEnabled()).thenReturn(false);
 
 				service.processApprovedTransaction(tx);
 

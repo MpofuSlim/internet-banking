@@ -29,6 +29,7 @@ import zw.co.innbucks.online.banking.domain.dto.DebtorOptionDto;
 import zw.co.innbucks.online.banking.domain.dto.FacilityHeadroomDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
@@ -1538,7 +1539,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	 */
 	private void notifyDisbursementFailure(Invoice invoice) {
 
-		var recipients = serviceConfig.getInvoiceReviewNotificationRecipients();
+		var recipients = systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION).to();
 
 		if (recipients.isEmpty()) {
 			log.warn("No invoice notification recipients configured — nobody was told invoice {} needs attention",
@@ -1558,8 +1559,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 	private void sendBoReviewNotification(Invoice invoice) {
 
-		var recipients = serviceConfig.getInvoiceReviewNotificationRecipients();
-		var ccRecipients = serviceConfig.getInvoiceReviewNotificationCcRecipients();
+		var recipientLists = systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION);
+		var recipients = recipientLists.to();
+		var ccRecipients = recipientLists.cc();
 
 		if (recipients.isEmpty() && ccRecipients.isEmpty()) {
 			log.warn("No BO review notification recipients configured for invoice: {}", invoice.getReference());

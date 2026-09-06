@@ -35,6 +35,8 @@ import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.domain.dto.NotificationRecipients;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -89,6 +91,9 @@ class InvoiceDiscountingServiceImplTest {
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
 				auditEventPublisher, clientFeatureService, hazelcastInstance, backOfficeReviewService);
 		MockSecurityContext.setDefaultUser();
+		// Nobody is configured unless a test says otherwise — a bare mock would answer null for the record.
+		lenient().when(systemSettingService.getRecipients(any(RecipientList.class)))
+				.thenReturn(NotificationRecipients.NONE);
 		// The matrix defaults ON here so every existing path still reaches its own concern; the
 		// feature-gate test overrides it. Lenient — early-refusal tests never get as far as the gate.
 		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.INVOICE_DISCOUNTING), any(Participant.class)))
@@ -915,8 +920,8 @@ class InvoiceDiscountingServiceImplTest {
 			stubQueue(invoice);
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
-			when(serviceConfig.getInvoiceReviewNotificationRecipients())
-					.thenReturn(java.util.List.of("credit@innbucks.co.zw"));
+			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
+					.thenReturn(new NotificationRecipients(java.util.List.of("credit@innbucks.co.zw"), java.util.List.of()));
 			when(serviceConfig.getAppBaseUrl()).thenReturn("https://uat.example.co.zw");
 
 			var response = new TransactionDto();
@@ -939,8 +944,8 @@ class InvoiceDiscountingServiceImplTest {
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
-			when(serviceConfig.getInvoiceReviewNotificationRecipients())
-					.thenReturn(java.util.List.of("credit@innbucks.co.zw"));
+			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
+					.thenReturn(new NotificationRecipients(java.util.List.of("credit@innbucks.co.zw"), java.util.List.of()));
 			when(serviceConfig.getAppBaseUrl()).thenReturn("https://uat.example.co.zw/");
 			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
 					.thenThrow(new RuntimeException("read timeout"));
@@ -980,8 +985,8 @@ class InvoiceDiscountingServiceImplTest {
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
-			when(serviceConfig.getInvoiceReviewNotificationRecipients())
-					.thenReturn(java.util.List.of("credit@innbucks.co.zw"));
+			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
+					.thenReturn(new NotificationRecipients(java.util.List.of("credit@innbucks.co.zw"), java.util.List.of()));
 			when(serviceConfig.getAppBaseUrl()).thenReturn("https://uat.example.co.zw");
 			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
 					.thenThrow(new RuntimeException("read timeout"));

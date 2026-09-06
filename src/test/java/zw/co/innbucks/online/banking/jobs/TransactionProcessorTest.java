@@ -45,6 +45,7 @@ import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SafTransactionService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
@@ -89,6 +90,7 @@ class TransactionProcessorTest {
 	@Mock private HazelcastInstance hazelcastInstance;
 	@Mock private AuditEventPublisher auditEventPublisher;
 	@Mock private BackOfficeStpHolidayService holidayService;
+	@Mock private SystemSettingService systemSettingService;
 
 	private TransactionProcessor processor;
 
@@ -97,7 +99,7 @@ class TransactionProcessorTest {
 		processor = new TransactionProcessor(batchService, serviceConfig, trustlinkClient, transactionService,
 				authProfileService, bankersRealmClient, safTransactionService, participantService,
 				backOfficeRtgsService, notificationService, hazelcastInstance, auditEventPublisher,
-				holidayService);
+				holidayService, systemSettingService);
 
 		// Skip @PostConstruct — wire a direct-execution pool for deterministic tests
 		ExecutorService direct = Executors.newSingleThreadExecutor();

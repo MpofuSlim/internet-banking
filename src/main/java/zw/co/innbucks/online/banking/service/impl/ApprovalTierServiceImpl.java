@@ -11,7 +11,6 @@ import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ApprovalTierDto;
 import zw.co.innbucks.online.banking.domain.dto.ApprovalTierLimitDto;
 import zw.co.innbucks.online.banking.domain.dto.TierContextDto;
@@ -27,6 +26,7 @@ import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.ApprovalTierAuditLogRepository;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.service.ApprovalTierService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -56,20 +56,20 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 	final ApprovalTierAuditLogRepository   auditLogRepository;
 	final ApprovalTierMapper               tierMapper;
 	final ObjectMapper                     objectMapper;
-	final ServiceConfig                    serviceConfig;
+	final SystemSettingService             systemSettingService;
 	final UserService                      userService;
 
 	public ApprovalTierServiceImpl(ApprovalTierRepository repository,
 	                               ApprovalTierAuditLogRepository auditLogRepository,
 	                               ApprovalTierMapper tierMapper,
 	                               ObjectMapper objectMapper,
-	                               ServiceConfig serviceConfig,
+	                               SystemSettingService systemSettingService,
 	                               UserService userService) {
 		this.repository = repository;
 		this.auditLogRepository = auditLogRepository;
 		this.tierMapper = tierMapper;
 		this.objectMapper = objectMapper;
-		this.serviceConfig = serviceConfig;
+		this.systemSettingService = systemSettingService;
 		this.userService = userService;
 	}
 
@@ -349,7 +349,7 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 
 		int requiredLevel = queuedAction.getRequiredTier();
 		List<ApprovalTier> tiers = getTiers(queuedAction.getClientId());
-		boolean exposeNames = serviceConfig.isShowApproverNamesToInitiator();
+		boolean exposeNames = systemSettingService.isShowApproverNamesToInitiator();
 
 		String requiredLevelName = tiers.stream()
 				.filter(t -> t.getTierLevel() == requiredLevel)

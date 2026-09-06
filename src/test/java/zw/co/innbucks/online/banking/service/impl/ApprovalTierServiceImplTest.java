@@ -11,7 +11,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.exception.ValidationException;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ApprovalTierDto;
 import zw.co.innbucks.online.banking.domain.dto.ApprovalTierLimitDto;
 import zw.co.innbucks.online.banking.domain.dto.TierContextDto;
@@ -26,6 +25,7 @@ import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.ApprovalTierAuditLogRepository;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 
 import java.math.BigDecimal;
@@ -56,7 +56,7 @@ class ApprovalTierServiceImplTest {
 	@Mock private ApprovalTierAuditLogRepository auditLogRepository;
 	@Mock private ApprovalTierMapper tierMapper;
 	@Mock private ObjectMapper objectMapper;
-	@Mock private ServiceConfig serviceConfig;
+	@Mock private SystemSettingService systemSettingService;
 	@Mock private UserService userService;
 
 	private ApprovalTierServiceImpl service;
@@ -64,7 +64,7 @@ class ApprovalTierServiceImplTest {
 	@BeforeEach
 	void setUp() {
 		service = new ApprovalTierServiceImpl(repository, auditLogRepository, tierMapper,
-				objectMapper, serviceConfig, userService);
+				objectMapper, systemSettingService, userService);
 	}
 
 	private static ApprovalTier tier(int level, int requiredApprovals) {
@@ -411,7 +411,7 @@ class ApprovalTierServiceImplTest {
 			l2.setName("Management");
 			ApprovalTier l3 = tierWithMembers(3, 1, "director");
 			stubTiers(l1, l2, l3);
-			when(serviceConfig.isShowApproverNamesToInitiator()).thenReturn(true);
+			when(systemSettingService.isShowApproverNamesToInitiator()).thenReturn(true);
 
 			QueuedAction qa = QueuedAction.builder()
 					.clientId(PID).authType(AuthType.TIERED).requiredTier(2)
@@ -441,7 +441,7 @@ class ApprovalTierServiceImplTest {
 			// server-side, but the tier UI must also keep showing them the approve button and must
 			// NOT mislabel them as APPROVED in the qualifying panel.
 			stubTiers(tierWithMembers(2, 2, "manager"));
-			when(serviceConfig.isShowApproverNamesToInitiator()).thenReturn(true);
+			when(systemSettingService.isShowApproverNamesToInitiator()).thenReturn(true);
 
 			QueuedAction qa = QueuedAction.builder()
 					.clientId(PID).authType(AuthType.TIERED).requiredTier(2).createdBy("initiator")
@@ -463,7 +463,7 @@ class ApprovalTierServiceImplTest {
 		@Test
 		void namesAreWithheldWhenExposureIsDisabledButCountsRemain() {
 			stubTiers(tierWithMembers(1, 1, "approver"));
-			when(serviceConfig.isShowApproverNamesToInitiator()).thenReturn(false);
+			when(systemSettingService.isShowApproverNamesToInitiator()).thenReturn(false);
 
 			QueuedAction qa = QueuedAction.builder()
 					.clientId(PID).authType(AuthType.TIERED).requiredTier(1)

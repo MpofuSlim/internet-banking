@@ -374,7 +374,7 @@ class BatchServiceImplTest {
 					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
 			when(authorizationService.initiateAction(any(), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 
 			var approver = TestFixtures.user();
 			approver.setEmail("team-a-approver@x.zw");

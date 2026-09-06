@@ -33,7 +33,10 @@ import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
+import zw.co.innbucks.online.banking.domain.dto.NotificationRecipients;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
@@ -69,6 +72,7 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 	@Mock private AttachmentService attachmentService;
 	@Mock private FileExportService fileExportService;
 	@Mock private ServiceConfig serviceConfig;
+	@Mock private SystemSettingService systemSettingService;
 
 	private BackOfficeTelegraphicTransferServiceImpl service;
 
@@ -79,8 +83,11 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 	void setUp() {
 		service = new BackOfficeTelegraphicTransferServiceImpl(reviewService, transactionService, transactionRepository,
 				telegraphicTransferRequestRepository, notificationService, userService, attachmentService,
-				fileExportService, serviceConfig);
+				fileExportService, serviceConfig, systemSettingService);
 		MockSecurityContext.setDefaultUser();
+		// Nobody is configured unless a test says otherwise — a bare mock would answer null for the record.
+		lenient().when(systemSettingService.getRecipients(any(RecipientList.class)))
+				.thenReturn(NotificationRecipients.NONE);
 
 		review = BackOfficeReview.builder()
 				.resourceType(ReviewResourceType.TELEGRAPHIC_TRANSFER)
@@ -122,7 +129,7 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 		// The TT form data attach is a pass-through in these tests — the fixture already carries it.
 		lenient().when(transactionService.withTelegraphicTransferDetails(any(Transaction.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
-		lenient().when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(true);
+		lenient().when(systemSettingService.isTelegraphicTransferNotificationsEnabled()).thenReturn(true);
 		lenient().when(userService.get("user-1")).thenReturn(Optional.of(
 				User.builder().email("initiator@acme.co.zw").build()));
 	}
@@ -145,7 +152,7 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 
 		@Test
 		void skipsEmailWhenNotificationsDisabled() {
-			when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(false);
+			when(systemSettingService.isTelegraphicTransferNotificationsEnabled()).thenReturn(false);
 
 			service.approve("tx-1", null);
 

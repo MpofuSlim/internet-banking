@@ -20,13 +20,13 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.core.dto.enums.Currency;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.CacheService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
 import zw.co.innbucks.online.banking.util.ResponseCodes;
@@ -55,17 +55,17 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 
 	final ClientAccountRepository repository;
 	final CacheService            cacheService;
-	final ServiceConfig           serviceConfig;
+	final SystemSettingService    systemSettingService;
 	final TransactionService      transactionService;
 	final ClientFeatureService    clientFeatureService;
 
 	public ClientAccountServiceImpl(ClientAccountRepository repository, CacheService cacheService,
-	                                ServiceConfig serviceConfig, @Lazy TransactionService transactionService,
+	                                SystemSettingService systemSettingService, @Lazy TransactionService transactionService,
 	                                ClientFeatureService clientFeatureService) {
 
 		this.repository = repository;
 		this.cacheService = cacheService;
-		this.serviceConfig = serviceConfig;
+		this.systemSettingService = systemSettingService;
 		this.transactionService = transactionService;
 		this.clientFeatureService = clientFeatureService;
 	}
@@ -157,10 +157,11 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 
 		long daysBetween = ChronoUnit.DAYS.between(startDateTime, endDateTime);
 
-		if (daysBetween > serviceConfig.getMaxStatementDays()) {
-			endDateTime = startDate.plusDays(serviceConfig.getMaxStatementDays()).atTime(LocalTime.MAX);
+		int maxStatementDays = systemSettingService.getMaxStatementDays();
+		if (daysBetween > maxStatementDays) {
+			endDateTime = startDate.plusDays(maxStatementDays).atTime(LocalTime.MAX);
 			log.warn("Invalid statement date range [{} days] provided, defaulting to {} days", daysBetween,
-					serviceConfig.getMaxStatementDays());
+					maxStatementDays);
 		}
 
 		request.getAdditionalData().put(STATEMENT_START_DATE_TIME, startDateTime);

@@ -38,6 +38,7 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.TransactionService;
@@ -86,6 +87,7 @@ class StandingOrderServiceImplTest {
 	private final ServiceConfig serviceConfig = new ServiceConfig();
 
 	@Mock private AuditEventPublisher auditEventPublisher;
+	@Mock private SystemSettingService systemSettingService;
 
 	private StandingOrderServiceImpl service;
 
@@ -102,7 +104,12 @@ class StandingOrderServiceImplTest {
 				clientFeatureService, clientAccountService, notificationService, authorizationService,
 				transactionService, hazelcastInstance, serviceConfig, transactionTemplate,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
-				auditEventPublisher);
+				auditEventPublisher, systemSettingService);
+		// The mandate caps are runtime settings now; a bare mock would answer 0 and refuse every order.
+		lenient().when(systemSettingService.getStandingOrderMaxMonths())
+				.thenReturn(serviceConfig.getStandingOrderMaxMonths());
+		lenient().when(systemSettingService.getStandingOrderMaxOccurrences())
+				.thenReturn(serviceConfig.getStandingOrderMaxOccurrences());
 		// Standing orders are on for this client unless a test says otherwise — a bare mock would
 		// return false and trip the feature gate before any behaviour under test runs.
 		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.STANDING_ORDERS), any(Participant.class)))
