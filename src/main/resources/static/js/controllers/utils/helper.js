@@ -462,7 +462,15 @@ function disableFormSubmit(shouldDisable, buttonElement) {
             if (isNullOrUndefined(buttonElement.attr('data-original-text'))) {
                 buttonElement.attr('data-original-text', buttonElement.html());
             }
-            buttonElement.html('Processing...');
+            // Spinner + the button's OWN label, not the word "Processing...". Replacing the whole
+            // content dropped the icon and swapped the text, so a button read as going blank and
+            // changing width at the moment the operator was waiting to find out whether their click
+            // had registered — on a soft button, whose disabled state is already low-contrast, that
+            // reads as nothing happened. Keeping the label means the button still says what it is
+            // doing, and the spinner says it is busy doing it.
+            const busyLabel = buttonElement.text().trim();
+            buttonElement.html('<span class="spinner-border spinner-border-sm me-1" role="status"'
+                + ' aria-hidden="true"></span>' + escapeHtml(busyLabel));
         } else {
             let text = buttonElement.attr('data-original-text');
             text = isNullOrUndefined(text) ? 'Save' : text;
@@ -802,6 +810,41 @@ function isSuccessfulResponse(response) {
     }
 
     return response.responseCode === "00" || response.responseCode === "000";
+}
+
+/**
+ * Tells the operator what actually happened to a back office client change: it waits for a second
+ * officer, or — when dual control is switched off — it has already been applied, or it was refused.
+ * The server decides which, so every screen that captures a change reports it the same way here
+ * rather than each guessing, and none of them has to know which mode the bank is running in.
+ *
+ * The third case is the one worth being careful about. The capture endpoints answer a refusal
+ * (unauthorised, over the pending limit, an invalid client) as a 200 carrying a failure CODE, not as
+ * an HTTP error — so treating "not 003" as success would tell the operator a user was added while
+ * the request was quietly rejected, and they would only find out when the person could not log in.
+ * Anything that is neither applied nor queued is an error, and says so.
+ *
+ * @param response    the ActionResponseDto the capture endpoint returned
+ * @param appliedNote what to say when the change took effect immediately
+ * @returns {boolean} true only when the change is now in force — callers that navigate somewhere the
+ *                    change must already have taken effect should gate on this
+ */
+function displayChangeOutcome(response, appliedNote) {
+    if (isResponseCode(response, "003")) {
+        displayToaster('Submitted for approval',
+            'The change takes effect once another user approves it', 'success');
+        return false;
+    }
+    if (isSuccessfulResponse(response)) {
+        displayToaster('Request processed', appliedNote, 'success');
+        return true;
+    }
+
+    const message = isNullOrUndefined(response) || !response.responseDescription
+        ? 'The change was not accepted. Please try again.'
+        : response.responseDescription;
+    displayToaster('Request failed', message, 'error');
+    return false;
 }
 
 function isResponseCode(response, responseCode) {

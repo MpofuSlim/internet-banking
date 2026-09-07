@@ -335,8 +335,10 @@ const actions = {
             // action carries no amount, so the row is dropped rather than showing a blank.
             ['Amount', isNullOrUndefined(currentAction.amount)
                 ? null : formatAmount(currentAction.amount, currentAction.currency)],
-            ['Requested by', currentAction.makerName],
-            ['Requested', isNullOrUndefined(currentAction.created)
+            // Transactions' vocabulary, used across every maker-checker surface: one word for
+            // the person who raised a thing, whatever the thing is.
+            ['Initiated By', currentAction.makerName],
+            ['Initiated On', isNullOrUndefined(currentAction.created)
                 ? null : moment(currentAction.created).format("DD MMM YYYY HH:mm")],
             ['Reason', currentAction.reason]
         ].filter(row => helpers.hasText(row[1]));
@@ -815,7 +817,7 @@ const helpers = {
         // Maker/checker line only when someone acted - system events carry neither.
         const people = [];
         if (helpers.hasText(event.actor)) {
-            people.push(`Requested by ${escapeHtml(event.actor)}`);
+            people.push(`Initiated by ${escapeHtml(event.actor)}`);
         }
         if (helpers.hasText(event.checker)) {
             people.push(`Approved by ${escapeHtml(event.checker)}`);
@@ -846,7 +848,7 @@ const helpers = {
             helpers.hasText(action.failureMessage)
                     ? `<p class="text-dark small mb-0">${escapeHtml(action.failureMessage)}</p>` : '',
             helpers.hasText(action.makerName)
-                    ? `<p class="text-muted small mb-0">Requested by ${escapeHtml(action.makerName)}</p>` : ''
+                    ? `<p class="text-muted small mb-0">Initiated by ${escapeHtml(action.makerName)}</p>` : ''
         ]);
     },
     // A LOCAL step for a request trustlink has not been told about yet (pending approval). Always
@@ -858,7 +860,7 @@ const helpers = {
             helpers.hasText(action.reason)
                     ? `<p class="text-dark small mb-0">${escapeHtml(action.reason)}</p>` : '',
             helpers.hasText(action.makerName)
-                    ? `<p class="text-muted small mb-0">Requested by ${escapeHtml(action.makerName)}</p>` : ''
+                    ? `<p class="text-muted small mb-0">Initiated by ${escapeHtml(action.makerName)}</p>` : ''
         ]);
     },
     // Composes the whole rail from whatever has arrived: upstream events and decided local

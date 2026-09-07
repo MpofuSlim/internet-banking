@@ -922,7 +922,6 @@ class InvoiceDiscountingServiceImplTest {
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
 			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
 					.thenReturn(new NotificationRecipients(java.util.List.of("credit@innbucks.co.zw"), java.util.List.of()));
-			when(serviceConfig.getAppBaseUrl()).thenReturn("https://uat.example.co.zw");
 
 			var response = new TransactionDto();
 			response.setResponseCode("002");
@@ -932,10 +931,12 @@ class InvoiceDiscountingServiceImplTest {
 
 			service.processPendingDisbursements();
 
-			// A hardcoded host walks a UAT recipient into production — the link must be built off
-			// the per-environment base URL.
+			// No clickable link: back-office staff are trained never to follow one in an email that
+			// asks them to sign in, so the notice names the screen and prints the address as text.
 			assertThat(capturedFailureEmail())
-					.contains("https://uat.example.co.zw/back-office/invoice-discounting/invoice-1");
+					.doesNotContain("<a href")
+					.contains("login to the back office portal")
+					.contains("<p>https://banking.innbucks.co.zw</p>");
 		}
 
 		@Test
@@ -946,7 +947,6 @@ class InvoiceDiscountingServiceImplTest {
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
 			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
 					.thenReturn(new NotificationRecipients(java.util.List.of("credit@innbucks.co.zw"), java.util.List.of()));
-			when(serviceConfig.getAppBaseUrl()).thenReturn("https://uat.example.co.zw/");
 			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
 					.thenThrow(new RuntimeException("read timeout"));
 
@@ -987,7 +987,6 @@ class InvoiceDiscountingServiceImplTest {
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
 			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
 					.thenReturn(new NotificationRecipients(java.util.List.of("credit@innbucks.co.zw"), java.util.List.of()));
-			when(serviceConfig.getAppBaseUrl()).thenReturn("https://uat.example.co.zw");
 			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
 					.thenThrow(new RuntimeException("read timeout"));
 			org.mockito.Mockito.doThrow(new RuntimeException("mail server down"))

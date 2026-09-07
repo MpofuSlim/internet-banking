@@ -1,0 +1,40 @@
+<!--
+  Outstanding client changes — two compact badges in the client header's own detail line, beside
+  "linked accounts" and "linked users".
+
+  Deliberately NOT a full-width alert. Dual control means a captured change is not in this record's
+  fields until a second officer decides it, and an approved change that failed to apply left the
+  record wrong — but for most clients, most of the time, one of these is simply a fact about the
+  record, of the same order as how many users it has. Given a banner's worth of the page it would
+  push the actual content down on every visit and, being always in the same place, stop being read.
+  In the header line it is read WITH the client's other facts.
+
+  BADGES, not coloured link text: the ACTIVE/INACTIVE badge two items to the left is the house idiom
+  for "a state of this client", and it is what gives the words a background to sit on. Plain amber or
+  red text on the page ground was both weak against it and unlike anything else in the line.
+
+  The client id rides the markup as a data attribute rather than a page-scoped `clientId` global, so
+  the badges work on EVERY page that renders the client header (Accounts, Users, Approval tiers, …),
+  not only the Details tab. An outstanding change is a fact about the client, not about one tab, and
+  an officer who opens Users to add a person is exactly who needs to know one is already waiting.
+  (The two scripts are included per page, in the layout's `optional` block — they cannot ship inside
+  this fragment because it renders in the header, before jQuery is loaded at the end of the body.)
+
+  Gated to the people who can act on it: the same authorities that open the checker queue. To an
+  officer who can only look at the client, "1 change awaiting approval" names work they cannot see,
+  find or progress.
+-->
+<th:block th:fragment="clientChangeItems"
+          sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ONBOARDING_VIEW', 'ONBOARDING_APPROVE', 'CLIENT_MAINTAIN_APPROVE', 'ONBOARDING_INITIATE', 'CLIENT_MAINTAIN_INITIATE')">
+
+    <li class="list-inline-item d-none" id="clientChangeItems" th:data-client-id="${client.id}">
+        <a class="badge bg-soft-warning text-warning d-none" id="clientChangePendingItem"
+           href="#" title="">
+            <i class="bi-hourglass-split me-1"></i><span id="clientChangePendingText"></span>
+        </a>
+        <a class="badge bg-soft-danger text-danger d-none" id="clientChangeFailedItem"
+           href="#" title="">
+            <i class="bi-exclamation-triangle-fill me-1"></i><span id="clientChangeFailedText"></span>
+        </a>
+    </li>
+</th:block>

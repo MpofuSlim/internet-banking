@@ -189,9 +189,9 @@ const profileAccessEventsApi = {
                 participantId: participantId,
                 permissions: profileAccessHelpers.collectPermissions($('#addLinkPermissions'))
             }),
-            success: function () {
+            success: function (response) {
                 addLinkModal.modal('hide');
-                displayToaster('Success', 'Profile access granted', 'success');
+                displayChangeOutcome(response, 'Profile access granted');
                 profileAccessEventsApi.loadProfileAccess();
             },
             error: function (xhr) {
@@ -216,9 +216,9 @@ const profileAccessEventsApi = {
             url: `${profileAccessEventsApi.profileAccessRowsUrl()}/${linkId}/permissions`,
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({ permissions: profileAccessHelpers.collectPermissions($('#editLinkPermissions')) }),
-            success: function () {
+            success: function (response) {
                 editLinkModal.modal('hide');
-                displayToaster('Success', 'Profile access updated', 'success');
+                displayChangeOutcome(response, 'Profile access updated');
                 profileAccessEventsApi.loadProfileAccess();
             },
             error: function (xhr) {
@@ -238,8 +238,8 @@ const profileAccessEventsApi = {
             url: `${profileAccessEventsApi.profileAccessRowsUrl()}/${linkId}/status`,
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({ active: active }),
-            success: function () {
-                displayToaster('Success', active ? 'Profile access restored' : 'Profile access suspended', 'success');
+            success: function (response) {
+                displayChangeOutcome(response, active ? 'Profile access restored' : 'Profile access suspended');
                 profileAccessEventsApi.loadProfileAccess();
             },
             error: function (xhr) {
@@ -253,8 +253,8 @@ const profileAccessEventsApi = {
         $.ajax({
             type: 'DELETE',
             url: `${profileAccessEventsApi.profileAccessRowsUrl()}/${linkId}`,
-            success: function () {
-                displayToaster('Success', 'Profile access removed', 'success');
+            success: function (response) {
+                displayChangeOutcome(response, 'Profile access removed');
                 profileAccessEventsApi.loadProfileAccess();
             },
             error: function (xhr) {

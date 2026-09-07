@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Client Approvals</title>
+    <link rel="stylesheet" th:href="@{/vendor/daterangepicker/daterangepicker.css}">
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" href="#">Back Office</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">Client Approvals</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">
+                        Client Approvals
+                        <!-- Shown only when there is something waiting: a badge permanently reading
+                             zero is a badge people stop seeing. -->
+                        <span class="badge bg-soft-warning text-warning ms-2 d-none" id="pendingChip">
+                            <span id="pendingChipCount">0</span> waiting
+                        </span>
+                    </h1>
+                    <p class="page-header-text">Initiated by one user, waiting for a second. Nothing
+                        here has been applied yet, and a new user is sent their login details only once
+                        their request is approved.</p>
+                </div>
+                <!-- The same attention chip the dashboard raises, in the same place the invoices desk
+                     puts it: top of the page, not buried in the filter row. An approved change that
+                     did not apply is the one state nobody is waiting on — the maker and the checker
+                     have both finished — so unless it is announced here the client's record simply
+                     stays wrong. Shown only when non-zero, and it doubles as the one-click filter.
+                     "in the last 2 days" is stated, not implied: the count is windowed (FAILED never
+                     clears itself, so an all-time tally would only climb), and a bare number would be
+                     read as "all of them". Note the filter it applies is NOT windowed — it opens
+                     every failed request, which is the right list to work from. -->
+                <div class="col-sm-auto">
+                    <a class="dash-attention-chip is-danger d-none" id="notAppliedChip" href="#"
+                       role="button" aria-label="Show approved changes that were not applied">
+                        <i class="bi-exclamation-triangle me-2"></i>
+                        <span id="notAppliedBadge">0</span>&nbsp;approved but not applied in the last 2 days
+                    </a>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Card -->
+        <div class="card">
+            <!-- Header -->
+            <div class="card-header card-header-content-md-between">
+                <div class="mb-2 mb-md-0">
+                    <!-- The STP/invoices filter bar: search, status, date window, Filter, Clear. No
+                         <form> wrapper (same as those two): with one, Enter in the search box is a
+                         full-page submit that silently wipes every filter. -->
+                    <div class="row gx-2 gy-2 align-items-center">
+                        <div class="col-12 col-md-auto">
+                            <!-- Search -->
+                            <div class="input-group input-group-merge input-group-flush search-roomy">
+                                <div class="input-group-prepend input-group-text">
+                                    <i class="bi-search"></i>
+                                </div>
+                                <input id="datatableSearch" type="search" class="form-control"
+                                       placeholder="Search client, user, staff name or reason"
+                                       aria-label="Search client, user, staff name or reason">
+                            </div>
+                            <!-- End Search -->
+                        </div>
+                        <div class="col-auto">
+                            <!-- Defaults to the outstanding work rather than everything: a checker
+                                 opens this page to answer "what needs me", and the decided history is
+                                 one selection away. -->
+                            <div class="tom-select-custom">
+                                <select id="statusFilter" class="js-select form-select form-select-sm"
+                                        autocomplete="off" aria-label="Filter by status"
+                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true, "allowEmptyOption": true}'>
+                                    <!-- allowEmptyOption: tom-select otherwise reads the empty-valued
+                                         "All requests" as its placeholder and leaves it out of the list. -->
+                                    <option value="PENDING_AUTHORIZATION" selected>Awaiting approval</option>
+                                    <option value="">All requests</option>
+                                    <option value="COMPLETED">Approved and applied</option>
+                                    <option value="FAILED">Approved but not applied</option>
+                                    <option value="REJECTED">Rejected</option>
+                                    <option value="CANCELLED">Cancelled</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-auto">
+                            <!-- OPTIONAL and uncapped, unlike the invoice EXPORT's required window:
+                                 this is a screen read, not a file leaving the bank, and an officer
+                                 hunting a change from months ago should not have to guess the month
+                                 before the queue will answer. -->
+                            <input type="text" id="dateRangeFilter" class="form-control form-control-sm"
+                                   placeholder="Captured between" aria-label="Filter by capture date">
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-primary" id="filterBtn">
+                                <i class="bi-funnel me-1"></i> Filter
+                            </button>
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-white" id="clearFilterBtn">
+                                <i class="bi-x-circle me-1"></i> Clear
+                            </button>
+                        </div>
+                        <!-- Shown only when the officer arrived from a client's page. A queue narrowed
+                             to one client MUST say so: without this the list silently omits everyone
+                             else's work, and a checker reading "nothing waiting" would be wrong. The
+                             chip removes the narrowing, so the way out is where the fact is stated. -->
+                        <div class="col-auto d-none" id="clientFilterChip">
+                            <button type="button" class="btn btn-sm btn-soft-primary" id="clearClientFilterBtn">
+                                <i class="bi-person-badge me-1"></i>
+                                <span id="clientFilterText"></span>
+                                <i class="bi-x ms-1"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- End Header -->
+
+            <!-- Table -->
+            <div class="table-responsive datatable-custom">
+                <table id="changeRequestsDataTable"
+                       class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <th>Initiated On</th>
+                        <th>Change</th>
+                        <th>Client</th>
+                        <th>Applies To</th>
+                        <th>Initiated By</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+            <!-- End Table -->
+
+            <!-- Footer -->
+            <div class="card-footer">
+                <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                            <span class="me-2">Showing:</span>
+
+                            <!-- Select -->
+                            <div class="tom-select-custom">
+                                <select id="datatableEntries"
+                                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                                        data-hs-tom-select-options='{
+                                            "searchInDropdown": false,
+                                            "hideSearch": true
+                                          }'>
+                                    <option value="10" selected>10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                            <!-- End Select -->
+
+                            <span class="text-secondary me-2">of</span>
+
+                            <!-- Pagination Quantity -->
+                            <span id="datatableWithPaginationInfoTotalQty"></span>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+
+                    <div class="col-sm-auto">
+                        <div class="d-flex justify-content-center justify-content-sm-end">
+                            <!-- Pagination -->
+                            <nav id="datatablePagination" aria-label="Client approvals pagination"></nav>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+                </div>
+                <!-- End Row -->
+            </div>
+            <!-- End Footer -->
+        </div>
+        <!-- End Card -->
+    </div>
+
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/daterangepicker.js}"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/onboarding/change-request-common.js}"></script>
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
+    <script th:src="@{/js/controllers/backoffice/onboarding/approvals.js}"></script>
+</section>
+</body>
+</html>

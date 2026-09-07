@@ -23,4 +23,14 @@ public class SaveApprovalTiersRequest {
 	@Valid
 	@NotEmpty(message = "At least one approval tier is required")
 	private List<ApprovalTierDto> tiers;
+
+	/**
+	 * What the approvals queue and its notification emails should call this save. Lives here so the
+	 * two endpoints that capture a tier save cannot describe the same request differently.
+	 */
+	public String describe() {
+
+		int count = tiers == null ? 0 : tiers.size();
+		return count == 1 ? "1 approval tier" : String.format("%d approval tiers", count);
+	}
 }

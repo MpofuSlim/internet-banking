@@ -250,7 +250,7 @@ const events = {
                                             <code>${escapeHtml(request.paymentReference || '')}</code>
                                             <span class="ms-2 fw-semibold">${escapeHtml(amount)}</span>
                                         </span>
-                                        <span class="d-block small text-muted">Requested by ${meta}</span>
+                                        <span class="d-block small text-muted">Initiated by ${meta}</span>
                                         <span class="d-block small text-dark">${escapeHtml(request.reason || '')}</span>
                                     </div>
                                     <div class="col-auto">

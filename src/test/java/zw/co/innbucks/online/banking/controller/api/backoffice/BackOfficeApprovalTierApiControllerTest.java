@@ -11,13 +11,16 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ApprovalTierDto;
 import zw.co.innbucks.online.banking.domain.dto.ApprovalTierLimitDto;
 import zw.co.innbucks.online.banking.domain.dto.SaveApprovalTiersRequest;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
 import zw.co.innbucks.online.banking.domain.mapper.ApprovalTierMapper;
 import zw.co.innbucks.online.banking.domain.model.ApprovalTier;
 import zw.co.innbucks.online.banking.service.ApprovalTierService;
+import zw.co.innbucks.online.banking.service.BackOfficeChangeRequestService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.core.dto.enums.Currency;
@@ -34,6 +37,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -48,6 +52,7 @@ class BackOfficeApprovalTierApiControllerTest {
 	@Mock private ApprovalTierMapper mapper;
 	@Mock private ParticipantService participantService;
 	@Mock private FileExportService fileExportService;
+	@Mock private BackOfficeChangeRequestService changeRequestService;
 
 	private MockMvc mockMvc;
 	private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
@@ -58,7 +63,7 @@ class BackOfficeApprovalTierApiControllerTest {
 	@BeforeEach
 	void setUp() {
 		BackOfficeApprovalTierApiController controller = new BackOfficeApprovalTierApiController(
-				service, mapper, participantService, fileExportService);
+				service, mapper, participantService, fileExportService, changeRequestService);
 		mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 	}
 
@@ -97,17 +102,24 @@ class BackOfficeApprovalTierApiControllerTest {
 	@DisplayName("PUT /approval-tiers")
 	class SaveTiers {
 
+		// The save is replace-all, so the client's live mandate must be untouched on the way out — it
+		// changes only once a second officer approves the captured request.
 		@Test
-		void validRequestDelegatesToService() throws Exception {
-			when(service.saveTiers(eq(CLIENT_ID), any())).thenReturn(List.of());
-			when(mapper.mapFromDomainList(List.of())).thenReturn(List.of());
+		void capturesTheSaveWithoutRewritingTheTiers() throws Exception {
+			when(changeRequestService.submit(any(), any(), any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().actionId("action-1").build());
 
 			mockMvc.perform(put(BASE)
 							.contentType(MediaType.APPLICATION_JSON)
 							.content(objectMapper.writeValueAsString(validSaveRequest())))
 					.andExpect(status().isOk());
 
-			verify(service).saveTiers(eq(CLIENT_ID), any());
+			// The tier configuration belongs to the client itself, so it is both the client and the
+			// target of the request.
+			verify(changeRequestService).submit(eq(BackOfficeOperation.CONFIGURE_APPROVAL_TIERS),
+					eq(CLIENT_ID), eq(CLIENT_ID), eq("1 approval tier"),
+					any(SaveApprovalTiersRequest.class));
+			verify(service, never()).saveTiers(anyString(), any());
 		}
 
 		@Test
@@ -118,6 +130,7 @@ class BackOfficeApprovalTierApiControllerTest {
 					.andExpect(status().isBadRequest());
 
 			verify(service, never()).saveTiers(anyString(), any());
+			verifyNoInteractions(changeRequestService);
 		}
 	}
 

@@ -20,7 +20,8 @@ const CLOSED_STATES = ['REJECTED', 'CANCELLED'];
 
 // Per-card findings feeding the pulse strip. null = card absent (role) or its
 // source failed — those are simply left out of the verdict.
-const pulse = { rtgs: null, batches: null, transactions: null, telegraphicTransfer: null, invoiceDiscounting: null };
+const pulse = { rtgs: null, batches: null, transactions: null, telegraphicTransfer: null, invoiceDiscounting: null,
+    clientChanges: null };
 
 const setup = {
     bindUI: () => {
@@ -57,6 +58,7 @@ const setup = {
             events.loadCorporates(),
             events.loadTtQueue(),
             events.loadInvoiceDiscounting(),
+            events.loadClientChanges(),
             events.loadRates()
         ];
         // allSettled-style: $.when is fail-fast on rejection, which would render
@@ -212,6 +214,53 @@ const events = {
             $footnote.append('<span class="legend-indicator bg-danger ms-1"></span>')
                 .append(document.createTextNode(attention + ' needing attention'));
         }
+    },
+
+    // ---------- client dual control ----------
+
+    loadClientChanges: () => {
+        if (!$('#clientChangesCard').length) return null;
+        // One call for both numbers — the queue's own header endpoint already returns them together.
+        return $.ajax({
+            url: '/api/back-office/onboarding/requests/pending/count',
+            success: (counts) => {
+                if (isNullOrUndefined(counts) || typeof counts.failed !== 'number') {
+                    events.markSectionUnavailable(['clientChangesCard']);
+                    pulse.clientChanges = null;
+                    return;
+                }
+                events.markSectionAvailable('clientChangesCard');
+                events.renderClientChangesCard(counts.pending, counts.failed);
+                pulse.clientChanges = { notApplied: counts.failed, awaiting: counts.pending };
+            },
+            error: () => {
+                events.markSectionUnavailable(['clientChangesCard']);
+                pulse.clientChanges = null;
+            }
+        });
+    },
+
+    renderClientChangesCard: (awaiting, notApplied) => {
+        const $card = $('#clientChangesCard');
+        helper.countTo($card.find('.js-value'), awaiting);
+        $card.find('.js-value')
+            .toggleClass('dash-num-attention', awaiting > 0)
+            .toggleClass('text-dark', awaiting === 0);
+        // A change that was approved and then failed to apply is named on the card even though it is
+        // not part of "awaiting you" — it is a client record that was never actually changed, and
+        // nobody is waiting on it, so this line is the only thing that will ever mention it here.
+        const $footnote = $card.find('.js-footnote').empty();
+        if (notApplied > 0) {
+            // The window is named rather than implied. The count deliberately looks back only two
+            // days (FAILED never clears itself, so an all-time tally would only ever climb), and a
+            // bare number here would be read as "all of them".
+            $footnote.append('<span class="legend-indicator bg-danger"></span>')
+                .append(document.createTextNode(notApplied + ' approved but not applied · last 2 days'));
+            return;
+        }
+        // Said plainly rather than left blank: "nothing failed recently" is information, and an empty
+        // line reads as a number the card failed to load.
+        $footnote.append(document.createTextNode('Nothing failed to apply recently'));
     },
 
     // ---------- batch payments ----------
@@ -430,6 +479,34 @@ const events = {
                 href: '/back-office/invoice-discounting', tone: 'warning'
             });
         }
+        // A change approved and then not applied is a client record the bank believes it changed and
+        // did not, and NOBODY is waiting on it — so unless the strip says so, the dashboard reads
+        // "All queues clear" while the record is still wrong. Danger tone and listed before the
+        // queue, exactly like the invoice disbursement chip above it. The link carries the filter, so
+        // it opens the failures themselves rather than the default waiting-for-you queue.
+        // The window is named here too: this count looks back two days, and the chip beside it
+        // counting the QUEUE does not, so a strip that said only "1 not applied" would read as
+        // every failure there has ever been.
+        if (pulse.clientChanges && pulse.clientChanges.notApplied > 0) {
+            attention.push({
+                // "Approved but" is the whole message: without it the strip cannot tell an approved
+                // change that failed from one that was rejected, and only the former needs anyone.
+                label: pulse.clientChanges.notApplied + (pulse.clientChanges.notApplied === 1
+                        ? ' client change approved but not applied · last 2 days'
+                        : ' client changes approved but not applied · last 2 days'),
+                href: '/back-office/onboarding/approvals?status=FAILED', tone: 'danger'
+            });
+        }
+        // The queue rides the strip too, listed like the RTGS and invoice queues so a checker's
+        // outstanding work is on the strip they actually read.
+        if (pulse.clientChanges && pulse.clientChanges.awaiting > 0) {
+            attention.push({
+                label: pulse.clientChanges.awaiting + (pulse.clientChanges.awaiting === 1
+                        ? ' client change awaiting approval'
+                        : ' client changes awaiting approval'),
+                href: '/back-office/onboarding/approvals', tone: 'warning'
+            });
+        }
         if (pulse.telegraphicTransfer && pulse.telegraphicTransfer.awaiting > 0) {
             attention.push({
                 label: pulse.telegraphicTransfer.awaiting + ' telegraphic transfer(s) awaiting you',
@@ -439,7 +516,7 @@ const events = {
 
         // Roles whose gates render none of the monitored cards (e.g. a plain
         // BACK_OFFICE umbrella role) get a neutral greeting, not a false alarm.
-        if (!$('#rtgsCard, #batchCard, #tranCard, #telegraphicTransferCard, #invoiceDiscountingCard').length) {
+        if (!$('#rtgsCard, #batchCard, #tranCard, #telegraphicTransferCard, #invoiceDiscountingCard, #clientChangesCard').length) {
             $('#pulseDot').attr('data-tone', 'ok');
             helper.setVerdict('Ready when you are');
             $('#pulseSubline').text('Nothing here needs monitoring — jump in from the quick actions.');

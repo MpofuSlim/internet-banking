@@ -174,4 +174,20 @@ public class ServiceConfig {
 	// is needed. The per-user null-department skip already covers gradual rollout.
 	// (fallback) DEPARTMENT_SEGREGATION_ENABLED — the emergency flip happens on the System Setting, no restart.
 	private boolean departmentSegregationEnabled = true;
+
+	// Back office dual control on client onboarding and maintenance. When true every gated mutation
+	// is captured as a BackOfficeChangeRequest and applied only after a second officer approves —
+	// credentials included. Set false and the capture endpoints apply immediately again, which is
+	// the agreed rollback: if dual control ever blocks onboarding, ops restores the previous
+	// behaviour with a config flip instead of waiting for a redeploy.
+	//
+	// Ships OFF (house rule for a new control): a release with no config-server entry must not
+	// switch dual control on in production before ops has named the checkers — a forgotten entry
+	// then does nothing, rather than silently changing how the onboarding team works. Ops turns it
+	// on per environment when the approver roles are staffed. Note the PERMISSION rules are not
+	// behind this flag: the role-grant deploy script must run regardless, or the screens go dark.
+	//
+	// Deliberately a ServiceConfig flag and NOT a ClientFeature: the matrix gates CLIENT-facing
+	// capabilities per participant type, whereas this changes how back office staff work.
+	private boolean onboardingMakerCheckerEnabled = false;
 }

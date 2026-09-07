@@ -138,7 +138,9 @@ const setup = {
 const events = {
     addClientUser: () => {
         const successNote = 'User was successfully added';
-        const URL = `/api/back-office/client/${clientId}/user`;
+        // The capture endpoint, not the old direct create: a new user's login details are emailed
+        // when a second officer approves, and never at this call.
+        const URL = `/api/back-office/onboarding/client/${clientId}/user`;
         const clientUser = helpers.getClientUser();
 
         if (!isNullOrUndefined(clientUser)) {
@@ -150,9 +152,9 @@ const events = {
                 beforeSend: function () {
                     disableFormSubmit(true, formSubmitBtn, formResetBtn);
                 },
-                success: function () {
+                success: function (response) {
                     addClientUserModal.modal('hide');
-                    displayToaster('Request processed', successNote, 'success');
+                    displayChangeOutcome(response, successNote);
                     if (clientUsersDataTable) {
                         clientUsersDataTable.ajax.reload(null, false);
                     }

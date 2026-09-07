@@ -86,7 +86,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				|| Action.STP_MESSAGE_RESUBMIT == actionRequest.getAction()
 				|| Action.STP_MESSAGE_REPAIR == actionRequest.getAction()
 				|| Action.STP_MESSAGE_REPROCESS == actionRequest.getAction()
-				|| Action.INVOICE_DISCOUNTING == actionRequest.getAction())) {
+				|| Action.INVOICE_DISCOUNTING == actionRequest.getAction()
+				// Without these two the maker gate below never runs for a client change, leaving the
+				// URL rules as the only thing standing between any signed-in back office user and
+				// capturing one. Every action whose initiate permission is worth checking belongs here.
+				|| Action.CLIENT_ONBOARDING == actionRequest.getAction()
+				|| Action.CLIENT_MAINTENANCE == actionRequest.getAction())) {
 
 			boolean isClientInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
 					&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));
@@ -328,6 +333,17 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT -> {
 				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.CORPORATE_ACCOUNTS_MANAGE)) &&
 						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN))) {
+					return ActionResponseDto.builder()
+							.responseCode(ResponseCodes.FORBIDDEN)
+							.responseDescription("User unauthorized for requested action")
+							.build();
+				}
+			}
+			// Back office only, and deliberately NOT folded in with the arm above: a client approver's
+			// authority over their own company's payments says nothing about whether they may approve
+			// the BANK changing that company's users, mandates or details.
+			case CLIENT_ONBOARDING, CLIENT_MAINTENANCE -> {
+				if (!isBackOfficeApprover) {
 					return ActionResponseDto.builder()
 							.responseCode(ResponseCodes.FORBIDDEN)
 							.responseDescription("User unauthorized for requested action")
@@ -657,6 +673,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case STP_MESSAGE_RESUBMIT -> SystemPermission.STP_MESSAGE_RESUBMIT_INITIATE;
 			case STP_MESSAGE_REPAIR -> SystemPermission.STP_MESSAGE_REPAIR_INITIATE;
 			case STP_MESSAGE_REPROCESS -> SystemPermission.STP_MESSAGE_REPROCESS_INITIATE;
+			case CLIENT_ONBOARDING -> SystemPermission.ONBOARDING_INITIATE;
+			case CLIENT_MAINTENANCE -> SystemPermission.CLIENT_MAINTAIN_INITIATE;
 			default -> null;
 		});
 	}
@@ -669,6 +687,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case STP_MESSAGE_RESUBMIT -> SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE;
 			case STP_MESSAGE_REPAIR -> SystemPermission.STP_MESSAGE_REPAIR_APPROVE;
 			case STP_MESSAGE_REPROCESS -> SystemPermission.STP_MESSAGE_REPROCESS_APPROVE;
+			case CLIENT_ONBOARDING -> SystemPermission.ONBOARDING_APPROVE;
+			case CLIENT_MAINTENANCE -> SystemPermission.CLIENT_MAINTAIN_APPROVE;
 			default -> null;
 		});
 	}
@@ -701,7 +721,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	//   blocked iff  segregation enabled
 	//                AND caller approves via a back office approve permission (client approval and
 	//                    non-maker-checker actions are never department-scoped — hasBackOffice...
-	//                    only matches TRANSACTION / BATCH_PAYMENT)
+	//                    matches only the back-office-raised actions: TRANSACTION, BATCH_PAYMENT,
+	//                    the three STP verbs and the two client change-request actions)
 	//                AND both initiator and approver carry a department
 	//                AND those departments differ
 	//
@@ -739,10 +760,15 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	// the order ever gets when per-execution approval is off); executions are submitted as
 	// TRANSACTION with the execution amount. CASH_INSTRUCTION's caller likewise passes
 	// amount + currency, so the standard tier-by-amount resolution applies to both.
+	// The onboarding/maintenance change requests carry no amount at all — onboarding a client is not
+	// a payment — so without them here a TIERED back office participant would refuse every submit
+	// with "Approval tier could not be determined".
 	private static boolean isAmountLessAction(Action action) {
 		return action == Action.ADD_BENEFICIARY
 				|| action == Action.ADD_CLIENT_ACCOUNT
-				|| action == Action.REMOVE_CLIENT_ACCOUNT;
+				|| action == Action.REMOVE_CLIENT_ACCOUNT
+				|| action == Action.CLIENT_ONBOARDING
+				|| action == Action.CLIENT_MAINTENANCE;
 	}
 
 	private static boolean isInitiatorActing(QueuedAction queuedAction) {
@@ -757,7 +783,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	private static boolean isBackOfficeApprovedAction(Action action) {
 		return action == Action.ADD_CLIENT_ACCOUNT || action == Action.REMOVE_CLIENT_ACCOUNT
 				|| action == Action.STP_MESSAGE_RESUBMIT || action == Action.STP_MESSAGE_REPAIR
-				|| action == Action.STP_MESSAGE_REPROCESS;
+				|| action == Action.STP_MESSAGE_REPROCESS
+				|| action == Action.CLIENT_ONBOARDING || action == Action.CLIENT_MAINTENANCE;
 	}
 
 	// Look up the current user's prior FINALISED decision on this action. Used for the "user has

@@ -171,7 +171,9 @@ const events = {
     },
     linkAccount: () => {
         const successNote = 'Account was successfully linked';
-        let URL = `/api/back-office/accounts`;
+        // The capture endpoint, not the old direct link: which accounts a client's users can see
+        // and pay from waits for a second officer.
+        let URL = `/api/back-office/onboarding/client/${clientId}/account`;
         let httpMethod = 'POST';
         const clientAccount = helpers.getClientAccount();
 
@@ -187,7 +189,7 @@ const events = {
                 },
                 success: function (response) {
                     linkClientAccountModal.modal('hide');
-                    displayToaster('Request processed', successNote, 'success');
+                    displayChangeOutcome(response, successNote);
                     events.loadTableData();
                 },
                 error: function (xhr) {
@@ -243,8 +245,8 @@ const events = {
         $.ajax({
             type: 'DELETE',
             url: `/api/back-office/accounts/client/${clientId}/account/${accountId}`,
-            success: function () {
-                displayToaster('Request processed', 'Account unlinked successfully', 'success');
+            success: function (response) {
+                displayChangeOutcome(response, 'Account unlinked successfully');
                 events.loadTableData();
             },
             error: function (xhr) {
@@ -256,7 +258,8 @@ const events = {
                 } else if (xhr.status === 403) {
                     displayToaster('Error', 'You do not have permission to perform this action', 'error');
                 } else {
-                    displayToaster('Error', 'Failed to unlink account. Please try again.', 'error');
+                    displayToaster('Error', getSafeErrorMessage(xhr,
+                            'Failed to unlink account. Please try again.'), 'error');
                 }
             }
         });

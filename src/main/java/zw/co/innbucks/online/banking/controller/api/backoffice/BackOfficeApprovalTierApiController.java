@@ -15,10 +15,14 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ApprovalTierDto;
 import zw.co.innbucks.online.banking.domain.dto.SaveApprovalTiersRequest;
 import zw.co.innbucks.online.banking.domain.mapper.ApprovalTierMapper;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
 import zw.co.innbucks.online.banking.service.ApprovalTierService;
+import zw.co.innbucks.online.banking.service.BackOfficeChangeRequestService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 
@@ -42,18 +46,25 @@ public class BackOfficeApprovalTierApiController {
 	private final ApprovalTierMapper  mapper;
 	private final ParticipantService  participantService;
 	private final FileExportService   fileExportService;
+	private final BackOfficeChangeRequestService changeRequestService;
 
 	@GetMapping
 	ResponseEntity<List<ApprovalTierDto>> getTiers(@PathVariable String clientId) {
 		return ResponseEntity.ok(mapper.mapFromDomainList(service.getTiers(clientId)));
 	}
 
-	// Replace-all save. Tiers omitted from the request are soft-deleted; tiers with an id
-	// are updated; tiers without an id are created. Returns the new full state.
+	// Replace-all save, captured for approval. Tiers omitted from the request are soft-deleted; tiers
+	// with an id are updated; tiers without an id are created — which means one save rewrites the whole
+	// mandate deciding who may authorise this client's payments and up to what amount, so it waits for
+	// a second officer. The change request service applies it immediately if dual control is off.
 	@PutMapping
-	ResponseEntity<List<ApprovalTierDto>> saveTiers(@PathVariable String clientId,
-	                                                @Valid @RequestBody SaveApprovalTiersRequest request) {
-		return ResponseEntity.ok(mapper.mapFromDomainList(service.saveTiers(clientId, request.getTiers())));
+	ResponseEntity<ActionResponseDto> saveTiers(@PathVariable String clientId,
+	                                            @Valid @RequestBody SaveApprovalTiersRequest request)
+			throws ValidationException {
+
+		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.CONFIGURE_APPROVAL_TIERS,
+				clientId, clientId,
+				request.describe(), request));
 	}
 
 	@SneakyThrows
