@@ -65,6 +65,8 @@ import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.domain.dto.NotificationRecipients;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -501,6 +503,36 @@ class TransactionServiceImplTest {
 	}
 
 	@Nested
+	@DisplayName("wallet-to-wallet transfers")
+	class WalletToWalletTransfer {
+
+		// TRANSFER + INTERNAL is the standard spelling every service is converging on. The old
+		// PAYMENT + NONE remap must stay gone: veengu keys its rollout switch on the type token it
+		// receives, so a silently rewritten shape would take a different rail from the one configured.
+		@Test
+		@DisplayName("dispatch sends a wallet-sourced INTERNAL transfer to veengu as TRANSFER + INTERNAL, unrewritten")
+		void walletSourcedInternalTransferKeepsItsShape() {
+			var request = TransactionDto.builder()
+					.transactionType(TransactionTypeDto.TRANSFER)
+					.extendedType(ExtendedTypeDto.INTERNAL)
+					.sourceAccount("2000000001")
+					.destinationAccount("2000000002")
+					.build();
+			when(walletClient.postTransaction(any())).thenReturn(
+					TransactionDto.builder().responseCode("000").build());
+
+			var result = service.processRequest(request, Optional.empty());
+
+			assertThat(result.getResponseCode()).isEqualTo("000");
+			var sent = ArgumentCaptor.forClass(TransactionDto.class);
+			verify(walletClient).postTransaction(sent.capture());
+			assertThat(sent.getValue().getTransactionType()).isEqualTo(TransactionTypeDto.TRANSFER);
+			assertThat(sent.getValue().getExtendedType()).isEqualTo(ExtendedTypeDto.INTERNAL);
+			verify(bankClient, never()).postTransaction(any(TransactionDto.class));
+		}
+	}
+
+	@Nested
 	@DisplayName("ZIPIT transfers")
 	class ZipitTransfer {
 
@@ -919,7 +951,7 @@ class TransactionServiceImplTest {
 			Transaction tx = bulkChild(ExtendedType.RTGS);
 			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
 			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
-			when(serviceConfig.isRtgsNotificationsEnabled()).thenReturn(true);
+			when(systemSettingService.isRtgsNotificationsEnabled()).thenReturn(true);
 
 			Transaction result = service.processApprovedTransaction(tx);
 
@@ -943,7 +975,7 @@ class TransactionServiceImplTest {
 			Transaction tx = bulkChild(ExtendedType.RTGS);
 			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
 			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
-			when(serviceConfig.isRtgsNotificationsEnabled()).thenReturn(true);
+			when(systemSettingService.isRtgsNotificationsEnabled()).thenReturn(true);
 
 			Transaction result = service.processApprovedTransaction(tx);
 
@@ -1866,10 +1898,9 @@ class TransactionServiceImplTest {
 				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 				when(participantService.get("participant-1"))
 						.thenReturn(Optional.of(simpleAuthParticipant()));
-				when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(true);
-				when(serviceConfig.getTelegraphicTransferNotificationRecipients())
-						.thenReturn(List.of("intlbanking@innbucks.co.zw"));
-				when(serviceConfig.getTelegraphicTransferNotificationCcRecipients()).thenReturn(List.of());
+				when(systemSettingService.isTelegraphicTransferNotificationsEnabled()).thenReturn(true);
+				when(systemSettingService.getRecipients(RecipientList.TELEGRAPHIC_TRANSFER_NOTIFICATION))
+						.thenReturn(new NotificationRecipients(List.of("intlbanking@innbucks.co.zw"), List.of()));
 
 				var result = service.processApprovedTransaction(tx);
 
@@ -1910,7 +1941,7 @@ class TransactionServiceImplTest {
 				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 				when(participantService.get("participant-1"))
 						.thenReturn(Optional.of(simpleAuthParticipant()));
-				when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(false);
+				when(systemSettingService.isTelegraphicTransferNotificationsEnabled()).thenReturn(false);
 
 				service.processApprovedTransaction(tx);
 
@@ -1990,6 +2021,83 @@ class TransactionServiceImplTest {
 			ReflectionTestUtils.invokeMethod(service, "recordTransactionOutcome", transaction);
 
 			verifyNoInteractions(auditEventPublisher);
+		}
+	}
+
+	// A job's queued save is a SNAPSHOT of the row from seconds or minutes earlier. Core's put() overlays
+	// every non-null field of that snapshot onto the live row, and inside a transaction its version check
+	// is inert — so, unguarded, a stale snapshot silently wins. That is how a completed, bank-answered
+	// batch child was found sitting in PROCESSING (prod, 2026-08-28): the failed-transaction sweeper had
+	// snapshotted it mid-dispatch and its save ran 14 s later. The save now confirms the row is still in
+	// the state the caller last saw, under a write lock, or drops the write.
+	@Nested
+	@DisplayName("updateTransactionAsync() — a queued snapshot must not regress a row that moved on")
+	class UpdateTransactionAsync {
+
+		@Test
+		@DisplayName("row still in the expected state → the snapshot is saved")
+		void savesWhenTheRowIsStillWhereTheCallerLeftIt() {
+			Transaction row = TestFixtures.transferTransaction();
+			row.setStatus(TranStatus.PROCESSING);            // claimed by the dispatcher
+			Transaction snapshot = TestFixtures.transferTransaction();
+			snapshot.setId(row.getId());
+			snapshot.setStatus(TranStatus.COMPLETED);        // the validation-failure outcome
+			snapshot.setResponseCode("004");
+			when(repository.lockById(row.getId())).thenReturn(Optional.of(row));
+			when(repository.findById(row.getId())).thenReturn(Optional.of(row));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.updateTransactionAsync(snapshot, TranStatus.PROCESSING);
+
+			var saved = ArgumentCaptor.forClass(Transaction.class);
+			verify(repository).saveAndFlush(saved.capture());
+			assertThat(saved.getValue().getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(saved.getValue().getResponseCode()).isEqualTo("004");
+		}
+
+		@Test
+		@DisplayName("the incident: PROCESSING snapshot arrives after the row completed → dropped, row keeps 004")
+		void dropsAStaleSnapshotThatWouldRegressACompletedRow() {
+			Transaction row = TestFixtures.transferTransaction();
+			row.setStatus(TranStatus.COMPLETED);
+			row.setResponseCode("004");
+			Transaction snapshot = TestFixtures.transferTransaction();
+			snapshot.setId(row.getId());
+			snapshot.setStatus(TranStatus.PROCESSING);       // taken mid-dispatch, before the bank answered
+			snapshot.setResponseCode(null);
+			when(repository.lockById(row.getId())).thenReturn(Optional.of(row));
+
+			service.updateTransactionAsync(snapshot, TranStatus.PROCESSING);
+
+			verify(repository, never()).saveAndFlush(any());
+			assertThat(row.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(row.getResponseCode()).isEqualTo("004");
+		}
+
+		@Test
+		@DisplayName("verification snapshot (INITIATED) arriving after the initiator cancelled → dropped")
+		void dropsAVerificationSnapshotThatWouldUndoACancellation() {
+			Transaction row = TestFixtures.transferTransaction();
+			row.setStatus(TranStatus.CANCELLED);
+			Transaction snapshot = TestFixtures.transferTransaction();
+			snapshot.setId(row.getId());
+			snapshot.setStatus(TranStatus.INITIATED);
+			when(repository.lockById(row.getId())).thenReturn(Optional.of(row));
+
+			service.updateTransactionAsync(snapshot, TranStatus.PENDING_VERIFICATION);
+
+			verify(repository, never()).saveAndFlush(any());
+			assertThat(row.getStatus()).isEqualTo(TranStatus.CANCELLED);
+		}
+
+		@Test
+		void dropsTheSaveWhenTheRowNoLongerExists() {
+			Transaction snapshot = TestFixtures.transferTransaction();
+			when(repository.lockById(snapshot.getId())).thenReturn(Optional.empty());
+
+			service.updateTransactionAsync(snapshot, TranStatus.PROCESSING);
+
+			verify(repository, never()).saveAndFlush(any());
 		}
 	}
 }

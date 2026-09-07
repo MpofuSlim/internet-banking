@@ -12,6 +12,7 @@ import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
@@ -42,9 +43,22 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 
 	// --- Back Office ---
 
-	Page<Invoice> getAllInvoices(String search, Pageable pageable);
+	/**
+	 * The back-office list. Every filter is optional and they compose; {@code from}/{@code to} are
+	 * inclusive calendar days matched against the invoice's creation timestamp.
+	 */
+	Page<Invoice> getAllInvoices(String search, LocalDate from, LocalDate to, Pageable pageable);
 
-	Page<Invoice> getInvoicesByStatus(InvoiceStatus status, String search, Pageable pageable);
+	Page<Invoice> getInvoicesByStatus(InvoiceStatus status, String search, LocalDate from, LocalDate to,
+			Pageable pageable);
+
+	/**
+	 * The back-office list as a CSV file. The date window is REQUIRED and capped by
+	 * {@code INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS} — the export is a windowed extract, never
+	 * "the whole table". Reaching the row cap is stated IN the file; a silently truncated extract
+	 * reads as the complete story and is worse than a refusal.
+	 */
+	byte[] exportCsv(InvoiceStatus status, String search, LocalDate from, LocalDate to);
 
 	Invoice boReview(String invoiceId, InvoiceBoReviewRequest request);
 
@@ -55,6 +69,18 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 	Invoice boHold(String invoiceId, String reason);
 
 	Invoice boReleaseHold(String invoiceId);
+
+	/**
+	 * Re-queues a failed disbursement. NOT maker-checker: the invoice was already dual-controlled
+	 * twice (the client's approvers, then the bank's reviewer and a different approver), and this
+	 * re-drives that same authorised payment rather than authorising a new one — so it is a single
+	 * operational permission with a mandatory reason and a full audit record.
+	 * <p>
+	 * {@code verifiedAtBank} is the attestation that no funds moved, and is REQUIRED when the last
+	 * attempt's outcome was unknown. That is the double-pay path: BR may already have credited the
+	 * supplier, and only a human who has looked at BankersRealm can say otherwise.
+	 */
+	Invoice retryDisbursement(String invoiceId, String reason, boolean verifiedAtBank);
 
 	// --- Disbursement (scheduled job) ---
 

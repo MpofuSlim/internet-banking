@@ -3,7 +3,6 @@ package zw.co.innbucks.online.banking.domain.dto;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -41,8 +40,9 @@ public class StandingOrderDto extends BaseDto {
 
 	private LocalDate                endDate;
 
+	// No @Max here: the ceiling is the STANDING_ORDER_MAX_OCCURRENCES setting, enforced in the service
+	// against the live value — a bean-validation constant would silently cap whatever ops configure.
 	@Min(value = 2, message = "Minimum 2 occurrences")
-	@Max(value = 12, message = "Maximum 12 occurrences allowed")
 	private Integer                  totalOccurrences;
 
 	private boolean                  requireAuthPerExecution;

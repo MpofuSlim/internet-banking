@@ -15,15 +15,18 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.ProfileAccessChangeDto;
 import zw.co.innbucks.online.banking.domain.dto.ProfileAccessDto;
 import zw.co.innbucks.online.banking.domain.dto.GrantProfileAccessDto;
 import zw.co.innbucks.online.banking.domain.dto.DuplicateUserDto;
 import zw.co.innbucks.online.banking.domain.dto.ProfileAccessStatusDto;
 import zw.co.innbucks.online.banking.domain.dto.LinkableProfileDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserPermissionsDto;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
+import zw.co.innbucks.online.banking.service.BackOfficeChangeRequestService;
 import zw.co.innbucks.online.banking.service.UserProfileAccessService;
 
-import java.util.HashSet;
 import java.util.List;
 
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
@@ -43,7 +46,8 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RequestMapping(BASE_URI + "/back-office/client/{clientId}/user/{userId}/profile-access")
 public class BackOfficeProfileAccessApiController {
 
-	private final UserProfileAccessService profileAccessService;
+	private final UserProfileAccessService       profileAccessService;
+	private final BackOfficeChangeRequestService changeRequestService;
 
 	/** Default profile + every link, including suspended ones — the Profile Access card. */
 	@GetMapping
@@ -73,46 +77,70 @@ public class BackOfficeProfileAccessApiController {
 		return ResponseEntity.ok(profileAccessService.getLinkableProfiles(userId));
 	}
 
+	// All four mutations capture a change for a second officer to approve. A profile link is what lets
+	// somebody act — and move money — at a company they do not belong to, so granting, re-mandating,
+	// suspending and revoking one all sit behind the same second pair of eyes as any other change to a
+	// client's users. With dual control switched off the service applies each one immediately, so the
+	// browser sees the same shape either way.
 	@SneakyThrows
 	@PostMapping
-	ResponseEntity<ProfileAccessDto> link(@PathVariable String clientId,
-	                                    @PathVariable String userId,
-	                                    @Valid @RequestBody GrantProfileAccessDto request) {
+	ResponseEntity<ActionResponseDto> link(@PathVariable String clientId,
+	                                       @PathVariable String userId,
+	                                       @Valid @RequestBody GrantProfileAccessDto request) {
 
-		return ResponseEntity.ok(profileAccessService.grantAccess(userId, request.getParticipantId(),
-				new HashSet<>(request.getPermissions())));
+		// No link exists yet, so there is nothing to hold one-in-flight against — and two grants for
+		// one user are two different profiles, which is legitimate parallel work.
+		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.GRANT_PROFILE_ACCESS,
+				clientId, null, request.getParticipantId(),
+				ProfileAccessChangeDto.builder()
+						.userId(userId)
+						.participantId(request.getParticipantId())
+						.permissions(request.getPermissions())
+						.build()));
 	}
 
 	/** Changes the mandate at ONE linked profile. The user's home mandate is edited on the page above. */
 	@SneakyThrows
 	@PutMapping("/{linkId}/permissions")
-	ResponseEntity<ProfileAccessDto> updatePermissions(@PathVariable String clientId,
-	                                                 @PathVariable String userId,
-	                                                 @PathVariable String linkId,
-	                                                 @Valid @RequestBody UpdateUserPermissionsDto request) {
+	ResponseEntity<ActionResponseDto> updatePermissions(@PathVariable String clientId,
+	                                                    @PathVariable String userId,
+	                                                    @PathVariable String linkId,
+	                                                    @Valid @RequestBody UpdateUserPermissionsDto request) {
 
-		return ResponseEntity.ok(profileAccessService.updateAccess(userId, linkId,
-				new HashSet<>(request.getPermissions())));
+		return ResponseEntity.ok(changeRequestService.submit(
+				BackOfficeOperation.UPDATE_PROFILE_ACCESS_PERMISSIONS, clientId, linkId, linkId,
+				ProfileAccessChangeDto.builder()
+						.userId(userId)
+						.linkId(linkId)
+						.permissions(request.getPermissions())
+						.build()));
 	}
 
 	/** Suspend or restore access without losing the record that it once existed. */
 	@SneakyThrows
 	@PutMapping("/{linkId}/status")
-	ResponseEntity<ProfileAccessDto> updateStatus(@PathVariable String clientId,
-	                                            @PathVariable String userId,
-	                                            @PathVariable String linkId,
-	                                            @RequestBody ProfileAccessStatusDto request) {
+	ResponseEntity<ActionResponseDto> updateStatus(@PathVariable String clientId,
+	                                               @PathVariable String userId,
+	                                               @PathVariable String linkId,
+	                                               @RequestBody ProfileAccessStatusDto request) {
 
-		return ResponseEntity.ok(profileAccessService.setAccessActive(userId, linkId, request.isActive()));
+		return ResponseEntity.ok(changeRequestService.submit(
+				BackOfficeOperation.CHANGE_PROFILE_ACCESS_STATUS, clientId, linkId, linkId,
+				ProfileAccessChangeDto.builder()
+						.userId(userId)
+						.linkId(linkId)
+						.active(request.isActive())
+						.build()));
 	}
 
 	@SneakyThrows
 	@DeleteMapping("/{linkId}")
-	ResponseEntity<Void> unlink(@PathVariable String clientId,
-	                            @PathVariable String userId,
-	                            @PathVariable String linkId) {
+	ResponseEntity<ActionResponseDto> unlink(@PathVariable String clientId,
+	                                         @PathVariable String userId,
+	                                         @PathVariable String linkId) {
 
-		profileAccessService.revokeAccess(userId, linkId);
-		return ResponseEntity.ok().build();
+		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.REVOKE_PROFILE_ACCESS,
+				clientId, linkId, linkId,
+				ProfileAccessChangeDto.builder().userId(userId).linkId(linkId).build()));
 	}
 }

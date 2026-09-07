@@ -11,12 +11,12 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
 import zw.co.innbucks.core.exception.ValidationException;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.CacheService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -38,7 +38,7 @@ class ClientAccountServiceImplTest {
 
 	@Mock private ClientAccountRepository repository;
 	@Mock private CacheService cacheService;
-	@Mock private ServiceConfig serviceConfig;
+	@Mock private SystemSettingService systemSettingService;
 	@Mock private TransactionService transactionService;
 	@Mock private ClientFeatureService clientFeatureService;
 
@@ -46,7 +46,7 @@ class ClientAccountServiceImplTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new ClientAccountServiceImpl(repository, cacheService, serviceConfig, transactionService,
+		service = new ClientAccountServiceImpl(repository, cacheService, systemSettingService, transactionService,
 				clientFeatureService);
 	}
 

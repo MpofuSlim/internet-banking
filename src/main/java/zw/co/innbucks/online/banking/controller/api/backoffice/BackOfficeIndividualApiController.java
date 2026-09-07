@@ -18,14 +18,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.IndividualOnboardingDto;
-import zw.co.innbucks.online.banking.domain.dto.ParticipantDto;
 import zw.co.innbucks.online.banking.domain.dto.StatusUpdateDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateClientDetailsDto;
-import zw.co.innbucks.online.banking.domain.enums.Status;
-import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
-import zw.co.innbucks.online.banking.service.IndividualOnboardingService;
-import zw.co.innbucks.online.banking.service.IndividualProfileService;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
+import zw.co.innbucks.online.banking.service.BackOfficeChangeRequestService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.impl.UserService;
 
@@ -46,18 +44,25 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RequestMapping(BASE_URI + "/back-office/individual")
 public class BackOfficeIndividualApiController {
 
-	private final IndividualOnboardingService onboardingService;
-	private final IndividualProfileService    individualProfileService;
-	private final ParticipantService          participantService;
-	private final UserService                 userService;
-	private final ParticipantMapper           mapper;
+	private final BackOfficeChangeRequestService changeRequestService;
+	private final ParticipantService             participantService;
+	private final UserService                    userService;
 
+	/**
+	 * Captures a new individual profile for approval.
+	 *
+	 * <p>The WHOLE call is gated, unlike the corporate equivalent: creating an individual creates the
+	 * profile, its single login AND emails that person their credentials in one go, so there is no
+	 * inert first step here that could safely be left ungated. The change request service applies it
+	 * immediately if dual control is switched off.
+	 */
 	@PostMapping
-	ResponseEntity<ParticipantDto> onboard(@Valid @RequestBody IndividualOnboardingDto request) {
+	ResponseEntity<ActionResponseDto> onboard(@Valid @RequestBody IndividualOnboardingDto request)
+			throws ValidationException {
 
-		var participant = onboardingService.onboardIndividual(request);
-
-		return ResponseEntity.ok(mapper.mapFromDomain(participant));
+		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.CREATE_INDIVIDUAL_CLIENT,
+				null, null, String.format("%s %s", request.getFirstName(), request.getLastName()).trim(),
+				request));
 	}
 
 	/**
@@ -80,21 +85,27 @@ public class BackOfficeIndividualApiController {
 	 * A dedicated endpoint keeps the two permissions honest — hence the type assertion on every call.
 	 */
 	@PutMapping("/{clientId}/details")
-	ResponseEntity<ParticipantDto> updateDetails(@PathVariable String clientId,
-	                                             @Valid @RequestBody UpdateClientDetailsDto request) {
+	ResponseEntity<ActionResponseDto> updateDetails(@PathVariable String clientId,
+	                                                @Valid @RequestBody UpdateClientDetailsDto request)
+			throws ValidationException {
 
 		assertIndividual(clientId);
 
-		return ResponseEntity.ok(mapper.mapFromDomain(participantService.updateClientDetails(clientId, request)));
+		// The same operation the corporate screen captures — the change is to a participant, and which
+		// kind of participant it is makes no difference to what has to be checked before it applies.
+		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.UPDATE_CLIENT_DETAILS,
+				clientId, clientId, request.getName(), request));
 	}
 
 	@PutMapping("/{clientId}/status")
-	ResponseEntity<String> updateStatus(@PathVariable String clientId, @RequestBody StatusUpdateDto request) {
+	ResponseEntity<ActionResponseDto> updateStatus(@PathVariable String clientId,
+	                                               @RequestBody StatusUpdateDto request)
+			throws ValidationException {
 
 		assertIndividual(clientId);
-		participantService.changeActiveStatus(clientId, Status.ACTIVE == request.getStatus());
 
-		return ResponseEntity.ok().build();
+		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.CHANGE_CLIENT_STATUS,
+				clientId, clientId, String.valueOf(request.getStatus()), request));
 	}
 
 	/** Sends the individual's single user a fresh set-password link. */
@@ -109,13 +120,15 @@ public class BackOfficeIndividualApiController {
 	}
 
 	@PutMapping("/{clientId}/user/status")
-	ResponseEntity<String> updateUserStatus(@PathVariable String clientId, @RequestBody StatusUpdateDto request) {
+	ResponseEntity<ActionResponseDto> updateUserStatus(@PathVariable String clientId,
+	                                                   @RequestBody StatusUpdateDto request)
+			throws ValidationException {
 
 		assertIndividual(clientId);
 		assertOwnUser(clientId, request.getId());
-		userService.updateUserStatus(clientId, request);
 
-		return ResponseEntity.ok().build();
+		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.CHANGE_USER_STATUS,
+				clientId, request.getId(), String.valueOf(request.getStatus()), request));
 	}
 
 	/**
@@ -124,10 +137,14 @@ public class BackOfficeIndividualApiController {
 	 * service owns validation (individual, no linked accounts, nothing in flight) so a refusal is audited.
 	 */
 	@DeleteMapping("/{clientId}")
-	ResponseEntity<Void> deleteProfile(@PathVariable String clientId) {
+	ResponseEntity<ActionResponseDto> deleteProfile(@PathVariable String clientId) throws ValidationException {
 
-		individualProfileService.deleteProfile(clientId);
-		return ResponseEntity.noContent().build();
+		// Refused at capture like every other mutation here: a deletion captured against a corporate
+		// (or a junk id) would otherwise sail into the checker queue and die "approved but not applied".
+		assertIndividual(clientId);
+
+		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.DELETE_INDIVIDUAL_PROFILE,
+				clientId, clientId, null, null));
 	}
 
 	@SneakyThrows

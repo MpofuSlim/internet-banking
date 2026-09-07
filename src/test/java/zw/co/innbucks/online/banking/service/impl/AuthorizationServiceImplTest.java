@@ -27,6 +27,7 @@ import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.ApprovalTierService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TokenService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -56,13 +57,14 @@ class AuthorizationServiceImplTest {
 	@Mock private ParticipantService participantService;
 	@Mock private UserService userService;
 	@Mock private ApprovalTierService approvalTierService;
+	@Mock private SystemSettingService systemSettingService;
 
 	private AuthorizationServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
 		service = new AuthorizationServiceImpl(tokenService, actionService, serviceConfig,
-				participantService, userService, approvalTierService);
+				participantService, userService, approvalTierService, systemSettingService);
 	}
 
 	@Nested
@@ -71,7 +73,7 @@ class AuthorizationServiceImplTest {
 
 		@Test
 		void storesAuthTypeFromParticipantForNonAuthActions() {
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.BASIC)));
@@ -94,7 +96,7 @@ class AuthorizationServiceImplTest {
 		@Test
 		void systemInitiatedTransactionBypassesInitiatorGateWithNoUser() {
 			MockSecurityContext.clear();   // simulate the scheduler thread — no authenticated user
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.BASIC)));
@@ -144,7 +146,7 @@ class AuthorizationServiceImplTest {
 
 		@Test
 		void unknownParticipantReturnsError() {
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(anyString())).thenReturn(java.util.Optional.empty());
 
@@ -156,7 +158,7 @@ class AuthorizationServiceImplTest {
 
 		@Test
 		void pendingActionLimitExceededThrows() {
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(2);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(2);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any()))
 					.thenReturn(List.of(
 							TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, TestFixtures.USER_ID),
@@ -256,6 +258,107 @@ class AuthorizationServiceImplTest {
 			assertThat(result.getResponseCode()).isEqualTo("00");
 		}
 
+		/**
+		 * The client change requests carry no amount — onboarding a client is not a payment — and a
+		 * back office participant set to TIERED resolves an amount-less action's tier ONLY from the
+		 * engine's amount-less list. Left off it, every capture is refused on submit with "Approval
+		 * tier could not be determined", and the whole gate is unusable at that bank the moment
+		 * somebody switches the back office profile to tiered approval.
+		 */
+		@ParameterizedTest(name = "{0} can be captured at a tiered back office participant")
+		@EnumSource(value = Action.class, names = {"CLIENT_ONBOARDING", "CLIENT_MAINTENANCE"})
+		void clientChangeCaptureSucceedsAtTieredBackOfficeParticipant(Action action) {
+			MockSecurityContext.setUserWithIdAndPermissions(TestFixtures.USER_ID,
+					SystemPermission.ONBOARDING_INITIATE, SystemPermission.CLIENT_MAINTAIN_INITIATE);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
+			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.TIERED)));
+			when(actionService.post(any(QueuedAction.class))).thenAnswer(i -> {
+				QueuedAction qa = i.getArgument(0);
+				qa.setId("persisted-action");
+				return qa;
+			});
+
+			QueuedAction input = TestFixtures.queuedAction(action, null, TestFixtures.USER_ID);
+			ActionResponseDto result = service.initiateAction(input);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		/**
+		 * Back office staff hold no seat in a client's approval tiers, so without both actions being
+		 * marked back-office-approved a tiered participant would leave every captured change
+		 * permanently undecidable — approved by nobody who is eligible.
+		 */
+		@ParameterizedTest(name = "{0} may be approved by a back office holder at a tiered participant")
+		@EnumSource(value = Action.class, names = {"CLIENT_ONBOARDING", "CLIENT_MAINTENANCE"})
+		void clientChangeApprovalIsExemptFromClientTierMembership(Action action) {
+			QueuedAction qa = TestFixtures.queuedAction(action, AuthType.TIERED, "maker-user");
+			qa.setRequiredTier(1);
+			qa.setTwoFactorAuthEnabled(false);
+			qa.getTierQuorumSnapshot().put(1, 1);
+			MockSecurityContext.setUserWithIdAndPermissions("checker-1",
+					SystemPermission.ONBOARDING_APPROVE, SystemPermission.CLIENT_MAINTAIN_APPROVE);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			// The client's own tier membership is never consulted — back office staff hold no seat in it.
+			verify(approvalTierService, never()).isEligibleApprover(anyString(), anyString(), anyInt());
+		}
+
+		/**
+		 * The ENGINE, not the URL rules, must refuse a maker who does not hold the capture authority.
+		 * The action has to appear in the list that gates the initiator check, or that check is skipped
+		 * entirely and the SecurityConfig matchers become the only thing standing between any signed-in
+		 * back office user and capturing a change to a client.
+		 */
+		@ParameterizedTest(name = "{0} is refused by the engine without the capture authority")
+		@EnumSource(value = Action.class, names = {"CLIENT_ONBOARDING", "CLIENT_MAINTENANCE"})
+		void clientChangeCaptureIsRefusedWithoutTheCaptureAuthority(Action action) {
+			// A back office viewer: signed in, holds a back office authority, holds no capture right.
+			MockSecurityContext.setUserWithIdAndPermissions("viewer-1", SystemPermission.CORPORATES_VIEW);
+
+			QueuedAction input = TestFixtures.queuedAction(action, null, "viewer-1");
+			ActionResponseDto result = service.initiateAction(input);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("unauthorized");
+			verify(actionService, never()).post(any());
+		}
+
+		/**
+		 * The two halves must stay separately grantable: a capture authority that also approved would
+		 * let one officer both raise and decide a change, which is the whole thing this gate prevents.
+		 */
+		@Test
+		void captureAuthorityDoesNotGrantApproval() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.CLIENT_MAINTENANCE, AuthType.BASIC, "maker-user");
+			MockSecurityContext.setUserWithIdAndPermissions("officer-1", SystemPermission.CLIENT_MAINTAIN_INITIATE);
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("unauthorized");
+		}
+
+		/** Onboarding and maintenance are separate domains; neither approve permission covers the other. */
+		@Test
+		void onboardingApproveDoesNotDecideMaintenance() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.CLIENT_MAINTENANCE, AuthType.BASIC, "maker-user");
+			MockSecurityContext.setUserWithIdAndPermissions("checker-1", SystemPermission.ONBOARDING_APPROVE);
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+		}
+
 		@Test
 		void selfApprovalStillBlockedForBackOfficeApprover() {
 			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "supervisor-1");
@@ -332,7 +435,7 @@ class AuthorizationServiceImplTest {
 
 		@Test
 		void blocksApproverFromADifferentDepartment() {
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 
 			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
 			qa.setGroupId("dept-retail");
@@ -347,7 +450,7 @@ class AuthorizationServiceImplTest {
 
 		@Test
 		void allowsApproverInTheSameDepartment() {
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 			stubTokenIssue();
 
 			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
@@ -363,7 +466,7 @@ class AuthorizationServiceImplTest {
 		@Test
 		void skippedWhenApproverHasNoDepartment() {
 			// admin / system support carry no department — break-glass cross-department approval
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 			stubTokenIssue();
 
 			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
@@ -961,7 +1064,7 @@ class AuthorizationServiceImplTest {
 		void tieredInitiationCapturesQuorumSnapshot() throws Exception {
 			MockSecurityContext.setUserWithIdAndPermissions("initiator-user",
 					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.TIERED)));
@@ -990,7 +1093,7 @@ class AuthorizationServiceImplTest {
 		void tierRoutingFailureReturnsErrorResponseInsteadOfOrphaningTheResource() throws Exception {
 			MockSecurityContext.setUserWithIdAndPermissions("initiator-user",
 					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.TIERED)));

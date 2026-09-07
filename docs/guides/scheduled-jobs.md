@@ -597,13 +597,29 @@ Executes due monthly standing orders. The 07:00 start gives ~2h cushion before T
 
 **Class:** `InvoiceDisbursementProcessor.java`
 **Method:** `processPendingDisbursements()`
-**Schedule:** `0 */5 8-17 ? * MON-FRI` (every 5 min, Mon–Fri 08:00–17:59)
-**Override:** `app.job.schedule.invoice-disbursement` config property
+**Schedule:** `fixedDelay` 300000 ms (every 5 min, **24/7 — nights, weekends and public holidays
+included**), `initialDelay` 5000 ms
+**Override:** `app.job.schedule.invoice-disbursement-delay` config property (milliseconds)
 
 **Purpose:**
 Drives BankersRealm disbursement for BO-approved invoices. The BO confirm click only marks
 `BANK_APPROVED` — this job moves the money, so a BR outage never blocks or hangs back-office
 approvals.
+
+⚠️ **The old key `app.job.schedule.invoice-disbursement` is DEAD and must be removed from config
+server.** Until UAT round 1 this job ran a banking-hours cron (`0 */5 8-17 ? * MON-FRI`) on that
+key. Credit answered I7 "anytime upon approval" and the bank integration is always available, so
+the job moved to the money-path paved shape (`fixedDelayString`, like `processPendingBulkDebitBatches`)
+under a **new** key. The rename is not cosmetic: `fixedDelayString` resolves to a long, so an
+environment that still carries the cron STRING on the old key would be fine — but pointing the new
+annotation at the old key would make the context fail to refresh and **the app would not start**.
+
+⚠️ **Consequence to configure for:** the attempt cap is unchanged
+(`serviceConfig.invoiceDisbursementMaxAttempts`, default 5), so five attempts five minutes apart
+still burn in ~25 minutes — they can now burn at 03:00 on a Saturday. The terminal-failure email
+goes to `serviceConfig.invoiceReviewNotificationRecipients`; where that is unset the failure is
+silent by email and visible only on the invoices attention chip and the back-office dashboard card.
+Configure the recipients per environment.
 
 **Process:**
 1. Fetch invoices in `BANK_APPROVED` (fresh) or `SUBMITTED` (retry), oldest first.

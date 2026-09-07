@@ -10,6 +10,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.core.dto.TransactionDto;
+import zw.co.innbucks.core.exception.ResourceNotFoundException;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
@@ -33,6 +35,8 @@ import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.domain.dto.NotificationRecipients;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -40,10 +44,12 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -71,6 +77,7 @@ class InvoiceDiscountingServiceImplTest {
 	@Mock private com.hazelcast.core.HazelcastInstance hazelcastInstance;
 	@Mock private com.hazelcast.cp.CPSubsystem cpSubsystem;
 	@Mock private com.hazelcast.cp.lock.FencedLock fencedLock;
+	@Mock private zw.co.innbucks.online.banking.service.BackOfficeReviewService backOfficeReviewService;
 
 	private InvoiceDiscountingServiceImpl service;
 
@@ -82,8 +89,11 @@ class InvoiceDiscountingServiceImplTest {
 				userService, actionService, accountService, participantService, notificationService,
 				authorizationService, attachmentService, overdraftFacilityService,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
-				auditEventPublisher, clientFeatureService, hazelcastInstance);
+				auditEventPublisher, clientFeatureService, hazelcastInstance, backOfficeReviewService);
 		MockSecurityContext.setDefaultUser();
+		// Nobody is configured unless a test says otherwise — a bare mock would answer null for the record.
+		lenient().when(systemSettingService.getRecipients(any(RecipientList.class)))
+				.thenReturn(NotificationRecipients.NONE);
 		// The matrix defaults ON here so every existing path still reaches its own concern; the
 		// feature-gate test overrides it. Lenient — early-refusal tests never get as far as the gate.
 		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.INVOICE_DISCOUNTING), any(Participant.class)))
@@ -250,14 +260,20 @@ class InvoiceDiscountingServiceImplTest {
 			return invoice;
 		}
 
-		/** Everything initiate() must get past to reach the approval engine. No limits set — none apply. */
-		private void stubSubmissionPath() {
+		/**
+		 * Everything initiate() must get past to reach the approval engine. No limits set — none apply.
+		 * The supplier carries rates because every enabled supplier must (the config guard enforces it),
+		 * so this is the realistic shape; returns it so a test can strip them to exercise a legacy row.
+		 */
+		private Participant stubSubmissionPath() {
 
 			var supplier = new Participant();
 			supplier.setId(TestFixtures.PARTICIPANT_ID);
 			supplier.setName("Supplier Ltd");
 			supplier.setInvoiceDiscountingSupplierEnabled(true);
 			supplier.setAuthType(AuthType.BASIC);
+			supplier.setDiscountingDiscountRate(new BigDecimal("12.00"));
+			supplier.setDiscountingFeeRate(new BigDecimal("2.50"));
 
 			var debtor = new Participant();
 			debtor.setId("debtor-1");
@@ -289,6 +305,62 @@ class InvoiceDiscountingServiceImplTest {
 				return saved;
 			});
 			when(repository.findById(anyString())).thenAnswer(i -> Optional.of(submittableInvoice()));
+
+			return supplier;
+		}
+
+		/**
+		 * The pricing the customer is quoted must survive on the invoice. Every one of these columns
+		 * existed from the first build and NOTHING ever wrote them, so the customer's own invoice page
+		 * showed no price at all — and, worse, a later change to the supplier's rates would have silently
+		 * restated what an in-flight invoice appeared to cost.
+		 */
+		@Test
+		void submissionSnapshotsTheSupplierPricingOntoTheInvoice() {
+
+			stubSubmissionPath();
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(BigDecimal.class), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.initiate(submittableInvoice());
+
+			var saved = org.mockito.ArgumentCaptor.forClass(Invoice.class);
+			verify(repository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(saved.capture());
+			var persisted = saved.getAllValues().get(0);
+
+			// 100.00 at 12% p.a. over 30 days = 0.986…, and a 2.5% flat fee = 2.50
+			assertThat(persisted.getDiscountRate()).isEqualByComparingTo("12.00");
+			assertThat(persisted.getFeeRate()).isEqualByComparingTo("2.50");
+			assertThat(persisted.getTenorDays()).isEqualTo(30);
+			assertThat(persisted.getDiscountAmount()).isEqualByComparingTo("0.99");
+			assertThat(persisted.getFeeAmount()).isEqualByComparingTo("2.50");
+			assertThat(persisted.getNetAmount()).isEqualByComparingTo("96.51");
+		}
+
+		/**
+		 * A supplier enabled before rates were mandatory can still be rate-less. Recording no quote is
+		 * the right answer there — an invented one would be worse — and it must not break the submission.
+		 */
+		@Test
+		void submissionRecordsNoPricingWhenTheSupplierHasNoRates() {
+
+			var supplier = stubSubmissionPath();
+			supplier.setDiscountingDiscountRate(null);
+			supplier.setDiscountingFeeRate(null);
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(BigDecimal.class), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			var response = service.initiate(submittableInvoice());
+
+			// "003" = submitted, pending authorization — a rate-less supplier must still be able to submit
+			assertThat(response.getResponseCode()).isEqualTo("003");
+
+			var saved = org.mockito.ArgumentCaptor.forClass(Invoice.class);
+			verify(repository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(saved.capture());
+			var persisted = saved.getAllValues().get(0);
+
+			assertThat(persisted.getDiscountRate()).isNull();
+			assertThat(persisted.getNetAmount()).isNull();
 		}
 
 		@Test
@@ -828,6 +900,521 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(invoice.getResponseDescription()).contains("verify at BankersRealm");
 			verify(repository, never()).claimForDisbursement(anyString(), any(), any());
 			verify(overdraftFacilityService, never()).disburse(any(), any());
+		}
+
+		// ─── Terminal-failure notification ───────────────────────────────
+
+		/** Captures the HTML body of the single email the credit team is sent. */
+		private String capturedFailureEmail() {
+			var body = ArgumentCaptor.forClass(String.class);
+			verify(notificationService).sendEmail(any(String[].class), anyString(), body.capture(),
+					org.mockito.ArgumentMatchers.anyBoolean());
+			return body.getValue();
+		}
+
+		@Test
+		void exhaustedAttemptsTellTheCreditTeam() {
+
+			var invoice = boApprovedInvoice();
+			invoice.setDisbursementAttempts(4); // claim makes this attempt 5 of 5
+			stubQueue(invoice);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
+			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
+					.thenReturn(new NotificationRecipients(java.util.List.of("credit@innbucks.co.zw"), java.util.List.of()));
+
+			var response = new TransactionDto();
+			response.setResponseCode("002");
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+					.thenReturn(response);
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
+
+			service.processPendingDisbursements();
+
+			// No clickable link: back-office staff are trained never to follow one in an email that
+			// asks them to sign in, so the notice names the screen and prints the address as text.
+			assertThat(capturedFailureEmail())
+					.doesNotContain("<a href")
+					.contains("login to the back office portal")
+					.contains("<p>https://banking.innbucks.co.zw</p>");
+		}
+
+		@Test
+		void parkedInvoiceTellsTheCreditTeam() {
+
+			var invoice = boApprovedInvoice();
+			stubQueue(invoice);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
+					.thenReturn(new NotificationRecipients(java.util.List.of("credit@innbucks.co.zw"), java.util.List.of()));
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+					.thenThrow(new RuntimeException("read timeout"));
+
+			service.processPendingDisbursements();
+
+			assertThat(capturedFailureEmail()).contains("verify at BankersRealm");
+		}
+
+		@Test
+		void retryableAttemptSendsNoEmail() {
+
+			var invoice = boApprovedInvoice();
+			stubQueue(invoice);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
+
+			var response = new TransactionDto();
+			response.setResponseCode("002");
+			response.setResponseDescription("BR timeout at sanction");
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+					.thenReturn(response);
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
+
+			service.processPendingDisbursements();
+
+			// The job will try again by itself. An inbox that fills with "attempt 2 of 5 failed" is
+			// an inbox nobody reads on the day the terminal one arrives.
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.SUBMITTED);
+			verify(notificationService, never()).sendEmail(any(String[].class), anyString(), anyString(),
+					org.mockito.ArgumentMatchers.anyBoolean());
+		}
+
+		@Test
+		void failureNotificationDoesNotBreakTheMoneyPath() {
+
+			var invoice = boApprovedInvoice();
+			stubQueue(invoice);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
+					.thenReturn(new NotificationRecipients(java.util.List.of("credit@innbucks.co.zw"), java.util.List.of()));
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+					.thenThrow(new RuntimeException("read timeout"));
+			org.mockito.Mockito.doThrow(new RuntimeException("mail server down"))
+					.when(notificationService).sendEmail(any(String[].class), anyString(), anyString(),
+							org.mockito.ArgumentMatchers.anyBoolean());
+
+			service.processPendingDisbursements();
+
+			// A refusing mail server must not abort the cycle for every invoice queued behind this one.
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.ERROR);
+		}
+
+		@Test
+		void parkedInvoiceIsFlaggedOutcomeUnknown() {
+
+			var invoice = boApprovedInvoice();
+			stubQueue(invoice);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+					.thenThrow(new RuntimeException("read timeout"));
+
+			service.processPendingDisbursements();
+
+			// A real column, not a phrase in responseDescription: this flag is what stands between a
+			// retry and paying the supplier twice, and a reworded message must never disarm it.
+			assertThat(invoice.isDisbursementOutcomeUnknown()).isTrue();
+		}
+
+		@Test
+		void definitiveFailureIsNotFlaggedOutcomeUnknown() {
+
+			var invoice = boApprovedInvoice();
+			invoice.setDisbursementAttempts(4);
+			stubQueue(invoice);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
+
+			var response = new TransactionDto();
+			response.setResponseCode("002");
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+					.thenReturn(response);
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
+
+			service.processPendingDisbursements();
+
+			// BR answered and said no - it is the authority that nothing moved, so this retry needs
+			// only a reason, not a trip to BankersRealm.
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.ERROR);
+			assertThat(invoice.isDisbursementOutcomeUnknown()).isFalse();
+		}
+	}
+
+	// --- Back-office disbursement retry ---
+
+	@Nested
+	class DisbursementRetry {
+
+		private Invoice failedInvoice() {
+			Invoice invoice = Invoice.builder()
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.invoiceNumber("INV-1")
+					.amount(new BigDecimal("100.00"))
+					.currency(zw.co.innbucks.core.dto.enums.Currency.USD)
+					.settlementAccount("010050122160001")
+					.status(InvoiceStatus.ERROR)
+					.reference("REF1")
+					// a payout only ever failed on an invoice the bank had approved
+					.boApprovedBy("credit-supervisor")
+					.disbursementAttempts(5)
+					.responseDescription("BankersRealm disbursement failed")
+					.approvedBy(new ArrayList<>())
+					.rejectedBy(new ArrayList<>())
+					.build();
+			invoice.setId("invoice-1");
+			return invoice;
+		}
+
+		private void stubPersistence(Invoice invoice) {
+			when(repository.findById("invoice-1")).thenReturn(Optional.of(invoice));
+			lenient().when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+		}
+
+		@Test
+		void requeuesAFailedInvoice() {
+
+			var invoice = failedInvoice();
+			stubPersistence(invoice);
+
+			var retried = service.retryDisbursement("invoice-1", "BR confirmed the account is open now", false);
+
+			assertThat(retried.getStatus()).isEqualTo(InvoiceStatus.SUBMITTED);
+			// the attempt budget is restored, or a retry of an invoice already at the cap is spent
+			// before it has been tried even once
+			assertThat(retried.getDisbursementAttempts()).isZero();
+		}
+
+		@Test
+		void retryLeavesANonBlankResponseDescription() {
+
+			var invoice = failedInvoice();
+			stubPersistence(invoice);
+
+			var retried = service.retryDisbursement("invoice-1", "supplier BR client id now set", false);
+
+			// SUBMITTED + blank responseDescription is the fingerprint processDisbursement reads as
+			// an attempt that died mid-call - a retry that clears it is instantly re-parked, and the
+			// feature looks broken for a reason nobody can see.
+			assertThat(retried.getResponseDescription()).isNotBlank();
+			assertThat(retried.getResponseDescription()).contains("Retry requested by");
+			assertThat(retried.getResponseDescription()).contains("supplier BR client id now set");
+		}
+
+		@Test
+		void outcomeUnknownIsRefusedWithoutBankVerification() {
+
+			var invoice = failedInvoice();
+			invoice.setDisbursementOutcomeUnknown(true);
+			stubPersistence(invoice);
+
+			assertThatThrownBy(() -> service.retryDisbursement("invoice-1", "looks stuck", false))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Verify at Bankers Realm");
+
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.ERROR);
+			verify(auditEventPublisher).publishDenied(
+					eq(AuditAction.INVOICE_DISCOUNTING_DISBURSEMENT_RETRY_REQUESTED), anyString(), any());
+		}
+
+		@Test
+		void outcomeUnknownIsAllowedOnceVerifiedAtBank() {
+
+			var invoice = failedInvoice();
+			invoice.setDisbursementOutcomeUnknown(true);
+			stubPersistence(invoice);
+
+			var retried = service.retryDisbursement("invoice-1", "checked BR - no transfer posted", true);
+
+			assertThat(retried.getStatus()).isEqualTo(InvoiceStatus.SUBMITTED);
+			// cleared, or the next failure inherits an attestation nobody gave for it
+			assertThat(retried.isDisbursementOutcomeUnknown()).isFalse();
+		}
+
+		/**
+		 * initiate() parks a submission the client's approval engine refused in ERROR as well — the
+		 * same status a failed payout wears, but nobody has approved it. Re-driving that would pay
+		 * out an invoice no client approver and no credit officer ever agreed to.
+		 */
+		@Test
+		void anInvoiceThatWasNeverApprovedCannotBeRetried() {
+
+			var invoice = failedInvoice();
+			invoice.setBoApprovedBy(null);
+			invoice.setDisbursementAttempts(0);
+			invoice.setResponseDescription("Approval tier could not be determined");
+			stubPersistence(invoice);
+
+			assertThatThrownBy(() -> service.retryDisbursement("invoice-1", "looks stuck", false))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("before it was approved");
+
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.ERROR);
+			verify(repository, never()).saveAndFlush(any(Invoice.class));
+			verify(auditEventPublisher).publishDenied(
+					eq(AuditAction.INVOICE_DISCOUNTING_DISBURSEMENT_RETRY_REQUESTED), anyString(), any());
+		}
+
+		@Test
+		void onlyFailedInvoicesCanBeRetried() {
+
+			var invoice = failedInvoice();
+			invoice.setStatus(InvoiceStatus.DISBURSED);
+			stubPersistence(invoice);
+
+			assertThatThrownBy(() -> service.retryDisbursement("invoice-1", "just in case", false))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Only failed invoices");
+		}
+
+		@Test
+		void reasonIsMandatory() {
+
+			var invoice = failedInvoice();
+			stubPersistence(invoice);
+
+			assertThatThrownBy(() -> service.retryDisbursement("invoice-1", "   ", false))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("reason is required");
+		}
+
+		@Test
+		void reasonIsLengthCapped() {
+
+			var invoice = failedInvoice();
+			stubPersistence(invoice);
+
+			assertThatThrownBy(() -> service.retryDisbursement("invoice-1", "x".repeat(501), false))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("500 characters");
+		}
+
+		@Test
+		void retryIsRecordedInTheAuditTrail() {
+
+			var invoice = failedInvoice();
+			stubPersistence(invoice);
+
+			service.retryDisbursement("invoice-1", "BR outage resolved", false);
+
+			@SuppressWarnings("unchecked")
+			ArgumentCaptor<java.util.Map<String, Object>> details =
+					ArgumentCaptor.forClass(java.util.Map.class);
+			verify(auditEventPublisher).publishSuccess(
+					eq(AuditAction.INVOICE_DISCOUNTING_DISBURSEMENT_RETRY_REQUESTED),
+					eq("Invoice"), eq("invoice-1"), details.capture());
+
+			// who re-drove this payment, why, and had they checked the bank - the whole question
+			// this record exists to answer
+			assertThat(details.getValue()).containsEntry("reason", "BR outage resolved");
+			assertThat(details.getValue()).containsEntry("attemptsBefore", 5);
+			assertThat(details.getValue()).containsEntry("verifiedAtBank", false);
+		}
+
+		@Test
+		void unknownInvoiceIsRejected() {
+
+			when(repository.findById("nope")).thenReturn(Optional.empty());
+
+			assertThatThrownBy(() -> service.retryDisbursement("nope", "retry", false))
+					.isInstanceOf(ResourceNotFoundException.class);
+		}
+	}
+
+	// --- Back-office CSV export ---
+
+	@Nested
+	class CsvExport {
+
+		private final LocalDate FROM = LocalDate.of(2026, 8, 1);
+		private final LocalDate TO   = LocalDate.of(2026, 8, 20);
+
+		private Invoice invoice(String number, String supplier) {
+			Invoice invoice = Invoice.builder()
+					.invoiceNumber(number)
+					.supplierName(supplier)
+					.debtorName("Debtor Ltd")
+					.amount(new BigDecimal("100.00"))
+					.currency(zw.co.innbucks.core.dto.enums.Currency.USD)
+					.status(InvoiceStatus.DISBURSED)
+					.dueDate(LocalDate.of(2026, 9, 1))
+					.approvedBy(new ArrayList<>())
+					.rejectedBy(new ArrayList<>())
+					.build();
+			invoice.setId("invoice-" + number);
+			return invoice;
+		}
+
+		private String export(java.util.List<Invoice> rows) {
+			when(repository.searchBackOffice(any(), any(), any(), any(), any()))
+					.thenReturn(new org.springframework.data.domain.PageImpl<>(rows));
+			return new String(service.exportCsv(null, null, FROM, TO), java.nio.charset.StandardCharsets.UTF_8);
+		}
+
+		@Test
+		void writesTheHeaderAndOneRowPerInvoice() {
+
+			var csv = export(java.util.List.of(invoice("INV-1", "Acme Ltd"), invoice("INV-2", "Beta Ltd")));
+
+			assertThat(csv).contains("invoice_number");
+			assertThat(csv).contains("INV-1").contains("INV-2").contains("Acme Ltd");
+		}
+
+		@Test
+		void neutralisesSpreadsheetFormulas() {
+
+			// A supplier name is client-entered free text; opened in Excel a leading = executes.
+			var csv = export(java.util.List.of(invoice("INV-1", "=cmd|'/c calc'!A1")));
+
+			assertThat(csv).doesNotContain(",=cmd").contains("'=cmd");
+		}
+
+		@Test
+		void windowAndFiltersReachTheQuery() {
+
+			when(repository.searchBackOffice(any(), any(), any(), any(), any()))
+					.thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of()));
+
+			service.exportCsv(InvoiceStatus.ERROR, "acme", FROM, TO);
+
+			var status = ArgumentCaptor.forClass(InvoiceStatus.class);
+			var search = ArgumentCaptor.forClass(String.class);
+			var from = ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+			var to = ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+			verify(repository).searchBackOffice(status.capture(), search.capture(),
+					from.capture(), to.capture(), any());
+
+			assertThat(status.getValue()).isEqualTo(InvoiceStatus.ERROR);
+			assertThat(search.getValue()).isEqualTo("acme");
+			assertThat(from.getValue()).isEqualTo(FROM.atStartOfDay());
+			// Half-open upper bound, or an invoice created at 14:30 on the last day of the window
+			// silently falls out of its own export.
+			assertThat(to.getValue()).isEqualTo(TO.plusDays(1).atStartOfDay());
+		}
+
+		@Test
+		void exportIsRecordedInTheAuditTrail() {
+
+			export(java.util.List.of(invoice("INV-1", "Acme Ltd")));
+
+			@SuppressWarnings("unchecked")
+			ArgumentCaptor<java.util.Map<String, Object>> details =
+					ArgumentCaptor.forClass(java.util.Map.class);
+			verify(auditEventPublisher).publishSuccess(eq(AuditAction.INVOICE_DISCOUNTING_EXPORTED),
+					eq("Invoice"), eq(null), details.capture());
+
+			// A copy of client names and settlement accounts now exists outside the system; the
+			// record has to say who asked for what, and how much of it left.
+			assertThat(details.getValue()).containsEntry("from", FROM);
+			assertThat(details.getValue()).containsEntry("to", TO);
+			assertThat(details.getValue()).containsEntry("rows", 1);
+		}
+	}
+
+	// --- Review timeline ---
+
+	@Nested
+	class ReviewTimeline {
+
+		private Invoice failedInvoice() {
+			Invoice invoice = Invoice.builder()
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.invoiceNumber("INV-1")
+					.amount(new BigDecimal("100.00"))
+					.currency(zw.co.innbucks.core.dto.enums.Currency.USD)
+					.settlementAccount("010050122160001")
+					.status(InvoiceStatus.ERROR)
+					.reference("REF1")
+					// a payout only ever failed on an invoice the bank had approved
+					.boApprovedBy("credit-supervisor")
+					.disbursementAttempts(5)
+					.responseDescription("BankersRealm disbursement failed")
+					.approvedBy(new ArrayList<>())
+					.rejectedBy(new ArrayList<>())
+					.build();
+			invoice.setId("invoice-1");
+			return invoice;
+		}
+
+		@Test
+		void retryAppendsARetryRequestedEvent() {
+
+			var invoice = failedInvoice();
+			when(repository.findById("invoice-1")).thenReturn(Optional.of(invoice));
+			lenient().when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.retryDisbursement("invoice-1", "BR outage resolved", false);
+
+			verify(backOfficeReviewService).recordEvent(
+					eq(zw.co.innbucks.online.banking.domain.enums.ReviewResourceType.INVOICE_DISCOUNTING),
+					eq("invoice-1"),
+					eq(zw.co.innbucks.online.banking.domain.enums.ReviewEventType.RETRY_REQUESTED),
+					eq("BR outage resolved"),
+					eq(zw.co.innbucks.online.banking.domain.enums.ReviewVisibility.INTERNAL));
+		}
+
+		@Test
+		void everyFailedAttemptIsOnTheTimeline() {
+
+			var invoice = Invoice.builder()
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.invoiceNumber("INV-1")
+					.amount(new BigDecimal("100.00"))
+					.currency(zw.co.innbucks.core.dto.enums.Currency.USD)
+					.settlementAccount("010050122160001")
+					.status(InvoiceStatus.BANK_APPROVED)
+					.reference("REF1")
+					.approvedBy(new ArrayList<>())
+					.rejectedBy(new ArrayList<>())
+					.build();
+			invoice.setId("invoice-1");
+
+			when(repository.findAllByStatusInOrderByCreatedAsc(any())).thenReturn(java.util.List.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			when(repository.claimForDisbursement(eq("invoice-1"), eq(InvoiceStatus.SUBMITTED), any()))
+					.thenAnswer(i -> {
+						invoice.setStatus(InvoiceStatus.SUBMITTED);
+						invoice.setDisbursementAttempts(invoice.getDisbursementAttempts() + 1);
+						invoice.setResponseDescription(null);
+						return 1;
+					});
+			when(repository.findById("invoice-1")).thenReturn(Optional.of(invoice));
+
+			var supplier = new Participant();
+			supplier.setId(TestFixtures.PARTICIPANT_ID);
+			supplier.setBankClientId("012216");
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
+			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
+
+			var response = new TransactionDto();
+			response.setResponseCode("002");
+			response.setResponseDescription("BR timeout at sanction");
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+					.thenReturn(response);
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
+
+			service.processPendingDisbursements();
+
+			// "the bank tried three times" cannot be reconstructed from a single terminal row
+			var message = ArgumentCaptor.forClass(String.class);
+			verify(backOfficeReviewService).recordEvent(any(), eq("invoice-1"),
+					eq(zw.co.innbucks.online.banking.domain.enums.ReviewEventType.DISBURSEMENT_FAILED),
+					message.capture(), any());
+			assertThat(message.getValue()).isEqualTo("Attempt 1 of 5: BR timeout at sanction");
+		}
+
+		@Test
+		void aFailingTimelineWriteDoesNotBreakTheMoneyPath() {
+
+			var invoice = failedInvoice();
+			when(repository.findById("invoice-1")).thenReturn(Optional.of(invoice));
+			lenient().when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			org.mockito.Mockito.doThrow(new RuntimeException("review row is gone"))
+					.when(backOfficeReviewService).recordEvent(any(), anyString(), any(), any(), any());
+
+			var retried = service.retryDisbursement("invoice-1", "BR outage resolved", false);
+
+			// The retry itself must still stand — a timeline is a record of the work, never a
+			// precondition for it.
+			assertThat(retried.getStatus()).isEqualTo(InvoiceStatus.SUBMITTED);
 		}
 	}
 }

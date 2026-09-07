@@ -20,6 +20,8 @@ import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeChangeRequestStatus;
+import zw.co.innbucks.online.banking.domain.model.BackOfficeChangeRequest;
 import zw.co.innbucks.online.banking.domain.model.StpMessageActionRequest;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.Permission;
@@ -215,8 +217,10 @@ public class ServiceUtils {
 
 	/** Deep link into the app for a notification email. The base URL is per-environment
 	 *  ({@code service-config.app-base-url}) — a hardcoded host sends a dev or UAT recipient
-	 *  clicking through to PRODUCTION. Tolerates a base URL with or without a trailing slash. */
-	private static String appLink(String appBaseUrl, String relativePath) {
+	 *  clicking through to PRODUCTION. Tolerates a base URL with or without a trailing slash.
+	 *  Public so services that build their own email bodies (e.g. invoice discounting) link the
+	 *  same way instead of re-rolling — or hardcoding — the host. */
+	public static String appLink(String appBaseUrl, String relativePath) {
 		var base = appBaseUrl == null ? "" : appBaseUrl.trim();
 		return (base.endsWith("/") ? base : base + "/") + relativePath;
 	}
@@ -639,7 +643,7 @@ public class ServiceUtils {
 	}
 
 	public static String getStpMessageActionApprovalRequiredEmailNotification(
-			StpMessageActionRequest request, String initiatorName, String appBaseUrl) {
+			StpMessageActionRequest request, String initiatorName) {
 
 		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +
@@ -659,13 +663,13 @@ public class ServiceUtils {
 		emailBuilder.append(String.format("<h4>Reason: %s</h4>", escapeEmailHtml(request.getReason())));
 		emailBuilder.append(String.format("<h4>Requested By: %s</h4>", escapeEmailHtml(initiatorName)));
 
-		// Deep link straight to the message page — the approval panel lives on it.
-		var messageLink = appLink(appBaseUrl, "back-office/stp/messages/" + request.getSwiftMessageId());
-		emailBuilder.append(String.format("<p>To review and approve this request, open the message in your " +
-				"Online Banking back office:<br/>" +
-				"<a href='%s'>%s</a><br/><br/>", messageLink, messageLink));
-		emailBuilder.append("For your security, do not share your login credentials or any verification codes with " +
+		// No clickable link, like every other back-office notice: staff are trained never to follow a
+		// link in an email that asks them to sign in. The payment reference above finds the message.
+		emailBuilder.append("<p>To review and approve this request, please login to the back office portal " +
+				"and open the message under RTGS &rarr; STP Messages.<br/><br/>" +
+				"For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>");
@@ -674,7 +678,7 @@ public class ServiceUtils {
 	}
 
 	public static String getStpMessageActionRejectedEmailNotification(
-			StpMessageActionRequest request, String rejectedBy, String appBaseUrl) {
+			StpMessageActionRequest request, String rejectedBy) {
 
 		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +
@@ -690,16 +694,161 @@ public class ServiceUtils {
 				StringUtils.isNotBlank(request.getFailureMessage())
 						? escapeEmailHtml(request.getFailureMessage()) : "No reason provided"));
 
-		var messageLink = appLink(appBaseUrl, "back-office/stp/messages/" + request.getSwiftMessageId());
-		emailBuilder.append(String.format("<p>The message still needs attention — review it here:<br/>" +
-				"<a href='%s'>%s</a></p>", messageLink, messageLink));
-		emailBuilder.append("<p>For your security, do not share your login credentials or any verification codes with " +
+		emailBuilder.append("<p>The message still needs attention. Please login to the back office portal and " +
+				"review it under RTGS &rarr; STP Messages.</p>" +
+				"<p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>");
 
 		return emailBuilder.toString();
+	}
+
+	// ---- client dual control (back office onboarding + maintenance) ----
+	// Modelled on the OTHER back-office notices (RTGS review, TT request), NOT on STP's two as first
+	// built: the reader is told where to log in and shown the site address as plain text, and the
+	// body carries NO clickable link. Bank staff are trained never to follow a link in an email that
+	// asks them to sign in, and an internal email that does exactly that undoes the training.
+	// Broadcasts to approvers open "Good day"; a notice to one named person opens "Hi <name>" — the
+	// same split every other flow makes.
+
+	/** The checkers are told a client change is waiting for their decision. */
+	public static String getBackOfficeChangeApprovalRequiredEmailNotification(
+			BackOfficeChangeRequest request, String initiatorName) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				"Good day,<br/><br/>" +
+				"A change to a client's profile has been initiated and requires your approval. " +
+				"Please review the details below:");
+
+		emailBuilder.append(backOfficeChangeSummary(request, initiatorName));
+		emailBuilder.append("<p>To review and approve this request, please login to the back office portal " +
+				"and open Client Approvals.<br/><br/>");
+		emailBuilder.append(backOfficeChangeFooter());
+
+		return emailBuilder.toString();
+	}
+
+	/** The maker is told their change was refused, and why. */
+	public static String getBackOfficeChangeRejectedEmailNotification(
+			BackOfficeChangeRequest request, String makerName, String rejectedBy) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				String.format("Hi %s,<br/><br/>", escapeEmailHtml(makerName)) +
+				"We regret to inform you that the following change you initiated has been rejected:");
+
+		emailBuilder.append(backOfficeChangeSummary(request, null));
+		emailBuilder.append(String.format("<h4>Rejected By: %s</h4>", escapeEmailHtml(rejectedBy)));
+		// Checker free text — escape, or a checker can plant markup in the maker's mailbox.
+		emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>",
+				StringUtils.isNotBlank(request.getRejectedReason())
+						? escapeEmailHtml(request.getRejectedReason()) : "No reason provided"));
+		emailBuilder.append("<p>Nothing has been changed on the client's profile. If the change is still " +
+				"needed, please initiate it again from the client's page in the back office portal.<br/><br/>");
+		emailBuilder.append(backOfficeChangeFooter());
+
+		return emailBuilder.toString();
+	}
+
+	/** The maker is told what happened after their change was approved — applied, or not. */
+	public static String getBackOfficeChangeOutcomeEmailNotification(
+			BackOfficeChangeRequest request, String makerName, String approvedBy) {
+
+		boolean applied = BackOfficeChangeRequestStatus.COMPLETED == request.getStatus();
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				String.format("Hi %s,<br/><br/>", escapeEmailHtml(makerName)) +
+				(applied
+						? "The following change you initiated has been approved and applied:"
+						: "The following change you initiated was approved, but it could not be applied. " +
+						  "Nothing has been changed on the client's profile:"));
+
+		emailBuilder.append(backOfficeChangeSummary(request, null));
+		emailBuilder.append(String.format("<h4>Approved By: %s</h4>", escapeEmailHtml(approvedBy)));
+		if (applied) {
+			emailBuilder.append("<p>No further action is needed.<br/><br/>");
+		} else {
+			emailBuilder.append(String.format("<h4>What went wrong: %s</h4>", failureDetail(request)));
+			emailBuilder.append("<p>Once the problem is understood, please initiate the change again from " +
+					"the client's page in the back office portal.<br/><br/>");
+		}
+		emailBuilder.append(backOfficeChangeFooter());
+
+		return emailBuilder.toString();
+	}
+
+	/**
+	 * Every approver is told a change was approved and then did NOT apply. Addressed to them, not a
+	 * copy of the maker's notice: "the change you initiated" is untrue of an approver, and the one
+	 * thing they need — that the client's record is still wrong, and whose capture it was — is what
+	 * a maker-addressed body leaves out.
+	 */
+	public static String getBackOfficeChangeNotAppliedEmailNotification(
+			BackOfficeChangeRequest request, String initiatorName, String approvedBy) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				"Good day,<br/><br/>" +
+				"A change to a client's profile was approved but could not be applied. Nothing has been " +
+				"changed on the client's profile. Please review the details below:");
+
+		emailBuilder.append(backOfficeChangeSummary(request, initiatorName));
+		emailBuilder.append(String.format("<h4>Approved By: %s</h4>", escapeEmailHtml(approvedBy)));
+		emailBuilder.append(String.format("<h4>What went wrong: %s</h4>", failureDetail(request)));
+		emailBuilder.append("<p>The request is listed under Client Approvals in the back office portal, " +
+				"filtered to &quot;Approved but not applied&quot;. The change has to be initiated again once " +
+				"the problem is understood.<br/><br/>");
+		emailBuilder.append(backOfficeChangeFooter());
+
+		return emailBuilder.toString();
+	}
+
+	/**
+	 * The four client-change emails describe the same request the same way — one builder, no drift.
+	 *
+	 * @param initiatorName the maker, named when the recipient is not already the maker. The services
+	 *                      that apply an approved change record the CHECKER as the actor, so a notice
+	 *                      that never names the maker leaves "who asked for this?" answerable only by
+	 *                      going back to the queue. "Initiated By" is the label every other flow uses.
+	 */
+	private static String backOfficeChangeSummary(BackOfficeChangeRequest request, String initiatorName) {
+
+		var summary = new StringBuilder();
+		summary.append(String.format("<h4>Change: %s</h4>", request.getOperation().label()));
+
+		if (StringUtils.isNotBlank(request.getClientName())) {
+			summary.append(String.format("<h4>Client: %s</h4>", escapeEmailHtml(request.getClientName())));
+		}
+		if (StringUtils.isNotBlank(request.getDisplayName())) {
+			summary.append(String.format("<h4>Record: %s</h4>", escapeEmailHtml(request.getDisplayName())));
+		}
+		if (StringUtils.isNotBlank(initiatorName)) {
+			summary.append(String.format("<h4>Initiated By: %s</h4>", escapeEmailHtml(initiatorName)));
+		}
+		return summary.toString();
+	}
+
+	/** The apply-time failure, escaped — it can carry a value the maker typed. */
+	private static String failureDetail(BackOfficeChangeRequest request) {
+
+		return StringUtils.isNotBlank(request.getFailureMessage())
+				? escapeEmailHtml(request.getFailureMessage()) : "No detail was recorded";
+	}
+
+	/** Security line, the site address as PLAIN TEXT (never an anchor — see above), and the logo. */
+	private static String backOfficeChangeFooter() {
+
+		return "For your security, do not share your login credentials or any verification codes with "
+				+ "anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>"
+				+ "<p>https://banking.innbucks.co.zw</p>"
+				+ "<img style='margin-top: 15px;' width='50%' height='50%' "
+				+ "src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>"
+				+ "</div>";
 	}
 
 	public static String getBeneficiaryApprovalRequiredEmailNotification(Beneficiary beneficiary, String clientName) {

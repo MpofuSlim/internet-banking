@@ -1,9 +1,11 @@
 <!DOCTYPE html>
 <html lang="en"
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:sec="http://www.thymeleaf.org/thymeleaf-extras-springsecurity6"
       layout:decorate="~{layouts/layout}">
 <head>
     <title>Invoices</title>
+    <link rel="stylesheet" th:href="@{/vendor/daterangepicker/daterangepicker.css}">
 </head>
 <body>
 <div layout:fragment="content">
@@ -24,55 +26,93 @@
                     <h1 class="page-header-title">Invoice Discounting
                         <span id="invoiceCount" class="badge bg-soft-dark text-dark ms-2">0</span></h1>
                 </div>
+                <!-- The same attention chip the dashboard raises, in the same place the dashboard
+                     puts it: top of the page, not buried in the table's filter row. Shown only when
+                     there is something wrong — an alarm that is always on is not an alarm — and it
+                     doubles as the one-click filter to exactly what it is counting. -->
+                <div class="col-sm-auto">
+                    <a class="dash-attention-chip is-danger d-none" id="needsAttentionChip" href="#"
+                       role="button" aria-label="Show invoices that need attention">
+                        <i class="bi-exclamation-triangle me-2"></i>
+                        <span id="needsAttentionBadge">0</span>&nbsp;needing attention
+                    </a>
+                </div>
             </div>
         </div>
         <!-- End Page Header -->
-
-        <!-- Filter Tabs -->
-        <ul class="nav nav-tabs mb-3" id="statusTabs" role="tablist">
-            <li class="nav-item" role="presentation">
-                <button class="nav-link active" data-status="" type="button">All</button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button class="nav-link" data-status="APPROVED" type="button">
-                    Pending Review <span id="pendingReviewBadge" class="badge bg-soft-warning text-warning ms-1">0</span>
-                </button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button class="nav-link" data-status="PENDING_BANK_APPROVAL" type="button">
-                    Pending Approval <span id="pendingApprovalBadge" class="badge bg-soft-info text-info ms-1">0</span>
-                </button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button class="nav-link" data-status="ON_HOLD" type="button">
-                    On Hold <span id="onHoldBadge" class="badge bg-soft-warning text-warning ms-1">0</span>
-                </button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button class="nav-link" data-status="BANK_APPROVED" type="button">Approved</button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button class="nav-link" data-status="REJECTED" type="button">Rejected</button>
-            </li>
-        </ul>
-        <!-- End Filter Tabs -->
 
         <!-- Card -->
         <div class="card">
             <!-- Header -->
             <div class="card-header card-header-content-md-between">
+                <!-- No <form> wrapper (matches the STP filter bar): with one, Enter in the
+                     search box is a full-page submit that silently wipes the filters. -->
                 <div class="mb-2 mb-md-0">
-                    <form>
-                        <!-- Search -->
-                        <div class="input-group input-group-merge input-group-flush">
-                            <div class="input-group-prepend input-group-text">
-                                <i class="bi-search"></i>
+                    <div class="row gx-2 gy-2 align-items-center">
+                            <div class="col-12 col-md-auto">
+                                <!-- Search -->
+                                <div class="input-group input-group-merge input-group-flush">
+                                    <div class="input-group-prepend input-group-text">
+                                        <i class="bi-search"></i>
+                                    </div>
+                                    <input id="datatableSearch" type="search" class="form-control"
+                                           placeholder="Search invoices" aria-label="Search invoices">
+                                </div>
+                                <!-- End Search -->
                             </div>
-                            <input id="datatableSearch" type="search" class="form-control"
-                                   placeholder="Search invoices" aria-label="Search invoices">
-                        </div>
-                        <!-- End Search -->
-                    </form>
+                            <div class="col-12 col-md-auto">
+                                <!-- One mutually-exclusive lifecycle axis, so one select. Labels are
+                                     the business names ops use, not the enum: an invoice the CLIENT
+                                     has approved is what the bank calls "pending review", and
+                                     BANK_APPROVED is what it calls "approved". -->
+                                <div class="tom-select-custom">
+                                    <select id="statusFilter" class="js-select form-select form-select-sm"
+                                            autocomplete="off" aria-label="Filter by status"
+                                            data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                                        <option value="ALL">All Statuses</option>
+                                        <option value="INITIATED">Initiated</option>
+                                        <option value="PARTIALLY_APPROVED">Partially Approved</option>
+                                        <option value="APPROVED">Pending Review</option>
+                                        <option value="PENDING_BANK_APPROVAL">Pending Approval</option>
+                                        <option value="ON_HOLD">On Hold</option>
+                                        <option value="BANK_APPROVED">Approved</option>
+                                        <option value="SUBMITTED">Submitted</option>
+                                        <option value="DISBURSED">Disbursed</option>
+                                        <option value="ERROR">Needs Attention</option>
+                                        <option value="REJECTED">Rejected</option>
+                                        <option value="CANCELLED">Cancelled</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-auto">
+                                <!-- data-max-range-days is the server's live ceiling (admin System
+                                     Settings) — the picker and the export guard both read it, so the
+                                     UI never offers a window the server would refuse. -->
+                                <input type="text" id="dateRangeFilter" class="form-control form-control-sm"
+                                       placeholder="Select date range" aria-label="Filter by date range"
+                                       th:data-max-range-days="${maxRangeDays}">
+                            </div>
+                            <div class="col-auto">
+                                <button type="button" class="btn btn-sm btn-primary" id="filterBtn">
+                                    <i class="bi-funnel me-1"></i> Filter
+                                </button>
+                            </div>
+                            <div class="col-auto">
+                                <button type="button" class="btn btn-sm btn-white" id="clearFilterBtn">
+                                    <i class="bi-x-circle me-1"></i> Clear
+                                </button>
+                            </div>
+                    </div>
+                </div>
+
+                <!-- Hidden without the export grant: taking a copy of client names and settlement
+                     accounts out of the bank is its own permission, not a rider on view
+                     (SecurityConfig enforces the same split on the endpoint). -->
+                <div class="d-grid d-sm-flex gap-2"
+                     sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_EXPORT')">
+                    <button type="button" class="btn btn-sm btn-soft-primary" id="exportCsvBtn">
+                        <i class="bi-download me-2"></i> Export CSV
+                    </button>
                 </div>
             </div>
             <!-- End Header -->
@@ -148,6 +188,7 @@
 <section layout:fragment="optional">
     <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
     <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/daterangepicker.js}"></script>
     <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
 
     <script>

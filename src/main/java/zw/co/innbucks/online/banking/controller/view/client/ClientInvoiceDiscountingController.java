@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
+import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -94,9 +95,13 @@ public class ClientInvoiceDiscountingController {
 		var participantOptional = participantService.get(WebUtil.getParticipantId());
 		participantOptional.ifPresent(p -> modelView.addObject("participant", p));
 
-		// indicative pricing rates from system settings
-		modelView.addObject("defaultDiscountRate", systemSettingService.getInvoiceDiscountingDefaultDiscountRate());
-		modelView.addObject("defaultFeeRate", systemSettingService.getInvoiceDiscountingDefaultFeeRate());
+		// Indicative pricing rates — this supplier's OWN, set by credit when the facility was sized.
+		// There is deliberately no global fallback: a supplier credit has not priced shows no pricing
+		// panel at all (the template's th:if), which beats quoting a rate nobody agreed to.
+		modelView.addObject("discountRate",
+				participantOptional.map(Participant::getDiscountingDiscountRate).orElse(null));
+		modelView.addObject("feeRate",
+				participantOptional.map(Participant::getDiscountingFeeRate).orElse(null));
 
 		// recourse terms the initiator must accept on the summary step
 		modelView.addObject("recourseTerms", systemSettingService.getInvoiceDiscountingRecourseTerms());

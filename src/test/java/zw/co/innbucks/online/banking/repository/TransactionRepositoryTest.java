@@ -427,4 +427,99 @@ class TransactionRepositoryTest {
 			assertThat(repository.getOnlineBankingActivity("CURRENT")).isEmpty();
 		}
 	}
+
+	private Transaction saveChild(String batchId, TranStatus status, String responseCode,
+	                              LocalDateTime processed, ExtendedType extendedType) {
+		Transaction t = Transaction.builder()
+				.type(TranType.TRANSFER)
+				.extendedType(extendedType)
+				.status(status)
+				.responseCode(responseCode)
+				.processed(processed)
+				.batchId(batchId)
+				.amount(BigDecimal.ONE)
+				.currency(Currency.USD)
+				.clientId(CLIENT_ID)
+				.debitMode(DebitMode.BULK)
+				.sourceAccount("1111")
+				.beneficiaryAccount("2222")
+				.reference("REF-" + System.nanoTime())
+				.build();
+		return em.persistFlushFind(t);
+	}
+
+	// The batch reporter closes a batch only when successful + failed == total. A child that lands in
+	// NONE of the three buckets therefore holds its batch open forever — which is what a PROCESSING
+	// child with a bank answer did in prod (2026-08-28), and what a COMPLETED child with a NULL code
+	// would do (NULL != '000' is not true in SQL). The buckets must partition every child.
+	@Nested
+	@DisplayName("getBatchTransactionSummary() — every child lands in exactly one bucket")
+	class BatchSummary {
+
+		@Test
+		void successfulFailedAndPendingPartitionEveryChild() {
+			String batchId = "batch-summary";
+			LocalDateTime now = LocalDateTime.now();
+			saveChild(batchId, TranStatus.COMPLETED, "000", now, ExtendedType.BANK_TO_WALLET);   // successful
+			saveChild(batchId, TranStatus.COMPLETED, "004", now, ExtendedType.BANK_TO_WALLET);   // failed
+			saveChild(batchId, TranStatus.COMPLETED, null, now, ExtendedType.BANK_TO_WALLET);    // failed: lost code
+			saveChild(batchId, TranStatus.ERROR, null, now, ExtendedType.BANK_TO_WALLET);        // failed regardless of code
+			saveChild(batchId, TranStatus.CANCELLED, "001", null, ExtendedType.BANK_TO_WALLET);  // failed
+			saveChild(batchId, TranStatus.PROCESSING, "004", now, ExtendedType.BANK_TO_WALLET);  // pending (in flight / stuck)
+			saveChild(batchId, TranStatus.INITIATED, null, null, ExtendedType.BANK_TO_WALLET);   // pending
+			saveChild("another-batch", TranStatus.COMPLETED, "000", now, ExtendedType.INTERNAL);
+
+			var summary = repository.getBatchTransactionSummary(CLIENT_ID, batchId);
+
+			assertThat(summary.getTotalEntries()).isEqualTo(7);
+			assertThat(summary.getSuccessfulEntries()).isEqualTo(1);
+			assertThat(summary.getFailedEntries()).isEqualTo(4);
+			assertThat(summary.getPendingEntries()).isEqualTo(2);
+			assertThat(summary.getSuccessfulEntries() + summary.getFailedEntries() + summary.getPendingEntries())
+					.isEqualTo(summary.getTotalEntries());
+			assertThat(summary.getVerifiedEntries()).isEqualTo(1);
+		}
+	}
+
+	@Nested
+	@DisplayName("settleAnsweredProcessingChildren() — a finished dispatch whose terminal write was lost")
+	class SettleAnsweredProcessingChildren {
+
+		@Test
+		void completesOnlyAnsweredProcessingChildrenOfTheBatch() {
+			String batchId = "batch-settle";
+			LocalDateTime now = LocalDateTime.now();
+			Transaction stuck = saveChild(batchId, TranStatus.PROCESSING, "004", now, ExtendedType.BANK_TO_WALLET);
+			Transaction inFlight = saveChild(batchId, TranStatus.PROCESSING, null, null, ExtendedType.BANK_TO_WALLET);
+			Transaction zipit = saveChild(batchId, TranStatus.PROCESSING, "009", now, ExtendedType.ZIPIT);
+			Transaction done = saveChild(batchId, TranStatus.COMPLETED, "000", now, ExtendedType.BANK_TO_WALLET);
+			Transaction otherBatch = saveChild("another-batch", TranStatus.PROCESSING, "004", now,
+					ExtendedType.BANK_TO_WALLET);
+
+			assertThat(repository.settleAnsweredProcessingChildren(batchId)).isEqualTo(1);
+			em.clear();
+
+			assertThat(em.find(Transaction.class, stuck.getId()).getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(em.find(Transaction.class, stuck.getId()).getResponseCode()).isEqualTo("004"); // the bank's answer is kept
+			// Genuinely in flight: no answer yet — leave it to the dispatcher.
+			assertThat(em.find(Transaction.class, inFlight.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
+			// ZIPIT: PROCESSING with a code IS the in-flight state; the reconciliation poller owns it.
+			assertThat(em.find(Transaction.class, zipit.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(em.find(Transaction.class, done.getId()).getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(em.find(Transaction.class, otherBatch.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
+		}
+	}
+
+	@Nested
+	@DisplayName("lockById()")
+	class LockById {
+
+		@Test
+		void readsTheRowUnderAWriteLock() {
+			Transaction tx = saveTx(TranStatus.PROCESSING);
+
+			assertThat(repository.lockById(tx.getId())).map(Transaction::getStatus).contains(TranStatus.PROCESSING);
+			assertThat(repository.lockById("no-such-row")).isEmpty();
+		}
+	}
 }

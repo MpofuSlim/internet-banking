@@ -119,7 +119,19 @@ public class Invoice extends AbstractEntity {
 	@Column(nullable = false)
 	@ColumnDefault("0")
 	private int disbursementAttempts;
+	// TRUE when the last attempt's outcome is UNKNOWN — BR may already have paid the supplier. Kept
+	// as a real column rather than inferred from responseDescription text, because it is the flag
+	// that stands between a retry and paying twice, and a reworded message must never silently
+	// downgrade a double-pay risk into an ordinary failure. Cleared when a retry is authorised.
+	@Column(nullable = false)
+	@ColumnDefault("false")
+	private boolean disbursementOutcomeUnknown;
+	// Pricing SNAPSHOT, taken from the supplier's configured rates at submission. The record must keep
+	// what the customer was quoted: a later change to the supplier's rates must not silently restate
+	// what an in-flight invoice appeared to cost. feeRate was the only one of the six missing — the
+	// other five existed from the first build and were never written by anything.
 	private BigDecimal discountRate;
+	private BigDecimal feeRate;
 	private BigDecimal discountAmount;
 	private BigDecimal netAmount;
 	private BigDecimal feeAmount;

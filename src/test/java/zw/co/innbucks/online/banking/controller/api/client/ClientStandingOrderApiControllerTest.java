@@ -101,9 +101,10 @@ class ClientStandingOrderApiControllerTest {
 		}
 
 		@Test
-		void totalOccurrencesAboveCapReturns400() throws Exception {
+		void totalOccurrencesBelowFloorReturns400() throws Exception {
+			// The ceiling is a runtime setting enforced in the service; bean validation keeps only the floor
 			StandingOrderDto dto = TestFixtures.standingOrderDto();
-			dto.setTotalOccurrences(13);   // @Max(12)
+			dto.setTotalOccurrences(1);   // @Min(2)
 
 			mockMvc.perform(post("/api/client/standing-order/initiate")
 							.contentType(MediaType.APPLICATION_JSON)

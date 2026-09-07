@@ -1,13 +1,22 @@
 let invoiceDiscountingForm, saveBtn;
 let supplierEnabledCheckbox, supplierLimitInput, debtorEnabledCheckbox, debtorLimitInput;
 let bankClientIdInput, supplierLimitExpiryInput;
+let discountRateInput, feeRateInput;
 
 const fieldMap = {
     'invoiceDiscountingSupplierEnabled': 'invoiceDiscountingSupplierEnabled',
     'discountingSupplierLimit': 'discountingSupplierLimit',
     'invoiceDiscountingDebtorEnabled': 'invoiceDiscountingDebtorEnabled',
     'discountingDebtorLimit': 'discountingDebtorLimit',
-    'bankClientId': 'bankClientId'
+    'bankClientId': 'bankClientId',
+    'discountingDiscountRate': 'discountingDiscountRate',
+    'discountingFeeRate': 'discountingFeeRate'
+};
+
+const helpers = {
+    // The marker div is rendered only for holders of INVOICE_DISCOUNTING_LIMITS_MANAGE, so its presence IS
+    // the authority check — same idiom as canManageRtgsHolidays on the RTGS holiday calendar.
+    canManageLimits: () => document.getElementById('canManageInvoiceDiscountingLimits') !== null
 };
 
 const setup = {
@@ -20,6 +29,19 @@ const setup = {
         debtorEnabledCheckbox = $('#invoiceDiscountingDebtorEnabled');
         debtorLimitInput = $('#discountingDebtorLimit');
         bankClientIdInput = $('#bankClientId');
+        discountRateInput = $('#discountingDiscountRate');
+        feeRateInput = $('#discountingFeeRate');
+    },
+
+    applyReadOnlyState: () => {
+        if (helpers.canManageLimits()) {
+            return;
+        }
+
+        // Save is already absent server-side; disabling the fields stops the screen inviting an edit
+        // the PUT would refuse anyway.
+        invoiceDiscountingForm.find('input, select, textarea').prop('disabled', true);
+        toggleElementVisibility('invoiceDiscountingReadOnlyNote', true);
     },
 
     attachListeners: () => {
@@ -40,11 +62,28 @@ const setup = {
 
 const events = {
     save: () => {
+        // Enter inside a field still submits a form whose Save button was never rendered.
+        if (!helpers.canManageLimits()) {
+            return;
+        }
+
         clearValidationErrors();
 
         // a supplier facility must always have an expiry — it cascades to the bank limit
         if (supplierEnabledCheckbox.is(':checked') && !supplierLimitExpiryInput.val()) {
             showFieldError('discountingSupplierLimitExpiry', 'Supplier limit expiry is required when enabled as a supplier');
+            return;
+        }
+
+        // ...and pricing: there is no global rate fallback, so a supplier without rates is a supplier
+        // whose invoices cannot be quoted. Mirrors the server guard, which is the one that counts.
+        if (supplierEnabledCheckbox.is(':checked') && !discountRateInput.val()) {
+            showFieldError('discountingDiscountRate', 'Discount rate is required when enabled as a supplier');
+            return;
+        }
+
+        if (supplierEnabledCheckbox.is(':checked') && !feeRateInput.val()) {
+            showFieldError('discountingFeeRate', 'Fee rate is required when enabled as a supplier');
             return;
         }
 
@@ -57,7 +96,9 @@ const events = {
             discountingSupplierLimitExpiry: supplierLimitExpiryInput.val() || null,
             invoiceDiscountingDebtorEnabled: debtorEnabledCheckbox.is(':checked'),
             discountingDebtorLimit: parseOptionalNumber(debtorLimitInput.val()),
-            bankClientId: bankClientIdInput.val().trim() || null
+            bankClientId: bankClientIdInput.val().trim() || null,
+            discountingDiscountRate: parseOptionalNumber(discountRateInput.val()),
+            discountingFeeRate: parseOptionalNumber(feeRateInput.val())
         };
 
         disableFormSubmit(true, saveBtn);
@@ -69,9 +110,7 @@ const events = {
             data: JSON.stringify(formData),
             success: function () {
                 displayToaster('Success', 'Invoice discounting configuration updated', 'success');
-                setTimeout(function () {
-                    window.location.reload();
-                }, 1000);
+                reloadPage(1000);
             },
             error: function (xhr) {
                 const message = getSafeErrorMessage(xhr, 'Failed to update invoice discounting configuration');
@@ -92,4 +131,5 @@ $(document).ready(function () {
     setup.bindUI();
     initializeCsrf();
     setup.attachListeners();
+    setup.applyReadOnlyState();
 });

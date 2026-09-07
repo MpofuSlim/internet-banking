@@ -24,6 +24,15 @@ public class UpdateInvoiceDiscountingDto {
 	@Future(message = "Supplier limit expiry must be a future date")
 	private LocalDate discountingSupplierLimitExpiry;
 
+	// Both required whenever the corporate is enabled as a supplier (enforced in the service, where the
+	// resulting supplier state is known). Zero is legitimate — a fee-free or interest-free facility is a
+	// commercial decision, not a mistake — so the floor is PositiveOrZero, not Positive.
+	@PositiveOrZero(message = "Discount rate cannot be negative")
+	private BigDecimal discountingDiscountRate;
+
+	@PositiveOrZero(message = "Fee rate cannot be negative")
+	private BigDecimal discountingFeeRate;
+
 	private Boolean invoiceDiscountingDebtorEnabled;
 
 	@PositiveOrZero(message = "Debtor limit cannot be negative")

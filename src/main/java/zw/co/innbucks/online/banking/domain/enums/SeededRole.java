@@ -13,9 +13,14 @@ import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.BATCH_
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATES_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATE_DETAILS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATE_USERS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CLIENT_MAINTAIN_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CLIENT_MAINTAIN_INITIATE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ONBOARDING_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ONBOARDING_INITIATE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INDIVIDUALS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.DEPARTMENTS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_EXPORT;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_PROCESS;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLES_MANAGE;
@@ -103,7 +108,7 @@ public enum SeededRole {
 	CREDIT_SUPERVISOR("Credit Supervisor",
 			"Credit Officer capabilities plus approval of reviewed invoices",
 			null,
-			plus(CREDIT_OFFICER.permissions, INVOICE_DISCOUNTING_APPROVE)),
+			plus(CREDIT_OFFICER.permissions, INVOICE_DISCOUNTING_APPROVE, INVOICE_DISCOUNTING_EXPORT)),
 
 	INTERNATIONAL_BANKING_OFFICER("International Banking Officer",
 			"Telegraphic transfer processing: process requests and request information from clients",
@@ -120,16 +125,23 @@ public enum SeededRole {
 			SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT,
 			// Granting a user access to a second profile is corporate user administration, so it rides with
 			// CORPORATE_USERS_MANAGE. (PROFILE_ACCESS_VIEW arrives via allViews() — it ends in _VIEW.)
+			// The maker half of client dual control rides with the mutation permissions it now sits in
+			// front of: the same people still capture onboarding and client changes, they just no
+			// longer apply them alone. Without this the screens they already use go dark on deploy.
 			plus(allViews(), CORPORATE_USERS_MANAGE, PROFILE_ACCESS_MANAGE, CORPORATE_DETAILS_MANAGE,
-					CORPORATE_ACCOUNTS_MANAGE, INDIVIDUALS_MANAGE, USERS_MANAGE, ZIMRA_PROCESS)),
+					CORPORATE_ACCOUNTS_MANAGE, INDIVIDUALS_MANAGE, USERS_MANAGE, ZIMRA_PROCESS,
+					ONBOARDING_INITIATE, CLIENT_MAINTAIN_INITIATE)),
 
 	SYSTEM_SUPPORT_SUPERVISOR("System Support Supervisor",
 			"System Support capabilities plus system settings, approval tiers, role management and the RTGS holiday calendar",
 			SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR,
 			// The holiday calendar is system configuration (product decision, Aug 2026): it rides with
 			// system settings here, not with the operations approval chain.
+			// The checker half sits at supervisor, mirroring the STP split (officer initiates,
+			// supervisor approves). Maker ≠ checker still holds: a supervisor who captured a request
+			// cannot approve their own, so a lone supervisor is no way around dual control.
 			plus(SYSTEM_SUPPORT.permissions, SYSTEM_SETTINGS_MANAGE, APPROVAL_TIERS_MANAGE, ROLES_MANAGE,
-					DEPARTMENTS_MANAGE, RTGS_HOLIDAYS_MANAGE)),
+					DEPARTMENTS_MANAGE, RTGS_HOLIDAYS_MANAGE, ONBOARDING_APPROVE, CLIENT_MAINTAIN_APPROVE)),
 
 	AUDITOR("Auditor",
 			"Read-only access to every back office area",

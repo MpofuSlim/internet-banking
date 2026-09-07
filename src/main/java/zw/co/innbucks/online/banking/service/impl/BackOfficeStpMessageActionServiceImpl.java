@@ -43,7 +43,6 @@ import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 
 import zw.co.innbucks.online.banking.domain.dto.StpMessageActionDto;
 import zw.co.innbucks.online.banking.domain.dto.StpMessagesSummaryDto;
@@ -122,7 +121,6 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 	final AuditEventPublisher               auditEventPublisher;
 	final NotificationService               notificationService;
 	final UserService                       userService;
-	final ServiceConfig                     serviceConfig;
 	final SystemSettingService              systemSettingService;
 	final ObjectMapper                      objectMapper;
 
@@ -556,7 +554,7 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 				|| WebUtil.hasPermission(String.valueOf(SystemPermission.STP_MESSAGE_REPROCESS_APPROVE))
 				|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN));
 
-		if (!serviceConfig.isDepartmentSegregationEnabled() || !mayApprove) {
+		if (!systemSettingService.isDepartmentSegregationEnabled() || !mayApprove) {
 			return null;
 		}
 		return WebUtil.getGroupId();
@@ -710,7 +708,7 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 									WebUtil.getDisplayText(String.valueOf(request.getActionType())),
 									WebUtil.getParticipantName()),
 							ServiceUtils.getStpMessageActionRejectedEmailNotification(request,
-									WebUtil.getUserFullName(), serviceConfig.getAppBaseUrl()), true));
+									WebUtil.getUserFullName()), true));
 
 			return request;
 		}
@@ -729,7 +727,7 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 	                             QueuedAction queuedAction) {
 
 		List<User> approvers;
-		if (serviceConfig.isDepartmentSegregationEnabled() && queuedAction.getGroupId() != null) {
+		if (systemSettingService.isDepartmentSegregationEnabled() && queuedAction.getGroupId() != null) {
 			approvers = userService.getClientUsersByPermissionAndGroup(
 					WebUtil.getParticipantId(), profile.approvePermission(), queuedAction.getGroupId());
 		} else {
@@ -746,7 +744,7 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 
 		var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
 		var notificationContent = ServiceUtils.getStpMessageActionApprovalRequiredEmailNotification(
-				request, WebUtil.getUserFullName(), serviceConfig.getAppBaseUrl());
+				request, WebUtil.getUserFullName());
 		var subject = String.format("STP Message %s Approval Needed | %s [%s]",
 				WebUtil.getDisplayText(String.valueOf(request.getActionType())),
 				WebUtil.getParticipantName(),

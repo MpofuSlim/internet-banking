@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
@@ -33,6 +34,7 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ServiceRequestService;
@@ -68,6 +70,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 	protected final FileExportService        fileExportService;
 	protected final ApprovalDelegator        approvalDelegator;
 	protected final AuditEventPublisher      auditEventPublisher;
+	protected final SystemSettingService     systemSettingService;
 
 	/** Every audit record about a service request names it the same way. */
 	protected static final String AUDIT_RESOURCE_TYPE = "ServiceRequest";
@@ -475,8 +478,9 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 		var attachmentName = String.format("Service-Request-Confirmation-%s.pdf", LocalDateTime.now());
 
 		//collect all recipients
-		List<String> recipients = new ArrayList<>(serviceConfig.getServiceRequestNotificationRecipients());
-		List<String> ccRecipients = new ArrayList<>(serviceConfig.getServiceRequestNotificationCcRecipients());
+		var configured = systemSettingService.getRecipients(RecipientList.SERVICE_REQUEST_NOTIFICATION);
+		List<String> recipients = new ArrayList<>(configured.to());
+		List<String> ccRecipients = new ArrayList<>(configured.cc());
 
 		//add custom notification emails from request
 		if (serviceRequest.getNotificationEmails() != null) {

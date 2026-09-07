@@ -128,6 +128,8 @@ public enum AuditAction {
 	INVOICE_DISCOUNTING_HOLD_RELEASED(TRANSACTION),
 	INVOICE_DISCOUNTING_DISBURSED(TRANSACTION),
 	INVOICE_DISCOUNTING_DISBURSEMENT_FAILED(TRANSACTION),
+	INVOICE_DISCOUNTING_DISBURSEMENT_RETRY_REQUESTED(TRANSACTION),
+	INVOICE_DISCOUNTING_EXPORTED(TRANSACTION),
 	/** The bank's supplier/debtor enablement or credit-limit configuration for a client changed —
 	 *  it changes who may borrow and how much, so the change itself must leave a record. */
 	INVOICE_DISCOUNTING_CONFIG_CHANGED(SYSTEM),
@@ -182,6 +184,28 @@ public enum AuditAction {
 	STP_MESSAGE_REPROCESS_FAILED(TRANSACTION),
 	/** A copy of the filtered STP message list left the system as a CSV download. */
 	STP_MESSAGES_EXPORTED(TRANSACTION),
+
+	// ----- back office client change requests (onboarding / maintenance dual control) -----
+	// USER_MANAGEMENT rather than SYSTEM: every one of these requests changes who exists at a client
+	// and what they may do, which is the question this category answers.
+	/** A maker captured an onboarding step (user, account link, approval tiers, individual profile). */
+	ONBOARDING_REQUEST_INITIATED(USER_MANAGEMENT),
+	ONBOARDING_REQUEST_CANCELLED(USER_MANAGEMENT),
+	/** The approved onboarding step was applied — this is where credentials are finally issued. */
+	ONBOARDING_REQUEST_COMPLETED(USER_MANAGEMENT),
+	/** The approval stood but applying it failed — the maker must capture a fresh request. */
+	ONBOARDING_REQUEST_FAILED(USER_MANAGEMENT),
+	ONBOARDING_REQUEST_APPROVED(USER_MANAGEMENT),
+	ONBOARDING_REQUEST_VERIFIED(USER_MANAGEMENT),
+	ONBOARDING_REQUEST_REJECTED(USER_MANAGEMENT),
+	/** A maker captured a change to a live client's details, users, mandates or profile access. */
+	CLIENT_MAINTENANCE_REQUEST_INITIATED(USER_MANAGEMENT),
+	CLIENT_MAINTENANCE_REQUEST_CANCELLED(USER_MANAGEMENT),
+	CLIENT_MAINTENANCE_REQUEST_COMPLETED(USER_MANAGEMENT),
+	CLIENT_MAINTENANCE_REQUEST_FAILED(USER_MANAGEMENT),
+	CLIENT_MAINTENANCE_REQUEST_APPROVED(USER_MANAGEMENT),
+	CLIENT_MAINTENANCE_REQUEST_VERIFIED(USER_MANAGEMENT),
+	CLIENT_MAINTENANCE_REQUEST_REJECTED(USER_MANAGEMENT),
 
 	// ----- system -----
 	/** A system setting created or changed — the runtime switches, including the audit kill switch. */

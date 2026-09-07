@@ -1,7 +1,9 @@
 package zw.co.innbucks.online.banking.repository;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -106,22 +108,28 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			TranStatus status, ExtendedType extendedType, LocalDateTime updatedBefore, int maxAttempts,
 			Pageable pageable);
 
+	// The reporter closes a batch only when successful + failed == total, so these buckets MUST partition
+	// every child or the batch never completes. successful = COMPLETED with the bank's success code;
+	// failed = any other terminal status, or COMPLETED with any other code — NULL included: a lost write
+	// can leave the code blank, and in SQL NULL != '000' is not true, so the old form counted such a
+	// child nowhere; pending = everything else BY EXCLUSION, so an in-flight PROCESSING/SUBMITTED child
+	// (or a status added later) shows as pending on the batch page instead of vanishing from all three.
 	@Query(" SELECT new zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary(" +
 			"COALESCE(COUNT(t), 0), " +
 			"COALESCE(SUM(t.amount), 0), " +
-			"COALESCE(SUM(CASE WHEN (t.status = 'COMPLETED' OR t.status = 'ERROR'OR t.status = 'CANCELLED' OR " +
-			"t.status = 'REJECTED') AND t.responseCode != '000' " +
+			"COALESCE(SUM(CASE WHEN t.status IN ('ERROR', 'CANCELLED', 'REJECTED', 'EXPIRED', 'ABORTED') " +
+			"   OR (t.status = 'COMPLETED' AND COALESCE(t.responseCode, '') <> '000') " +
 			"   THEN 1 ELSE 0 END), 0), " +
-			"COALESCE(SUM(CASE WHEN (t.status = 'COMPLETED' OR t.status = 'ERROR' OR t.status = 'CANCELLED' OR " +
-			"t.status = 'REJECTED') AND t.responseCode != '000' " +
+			"COALESCE(SUM(CASE WHEN t.status IN ('ERROR', 'CANCELLED', 'REJECTED', 'EXPIRED', 'ABORTED') " +
+			"   OR (t.status = 'COMPLETED' AND COALESCE(t.responseCode, '') <> '000') " +
 			"   THEN t.amount ELSE 0 END), 0), " +
 			"COALESCE(SUM(CASE WHEN t.status = 'COMPLETED' AND t.responseCode = '000' " +
 			"   THEN 1 ELSE 0 END), 0), " +
 			"COALESCE(SUM(CASE WHEN t.status = 'COMPLETED' AND t.responseCode = '000' " +
 			"   THEN t.amount ELSE 0 END), 0), " +
-			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' or t.status = 'BULK_DEBIT_APPROVED' or t.status = 'PENDING_BULK_DEBIT' or t.status = 'INITIATED' " +
+			"COALESCE(SUM(CASE WHEN t.status NOT IN ('COMPLETED', 'ERROR', 'CANCELLED', 'REJECTED', 'EXPIRED', 'ABORTED') " +
 			"   THEN 1 ELSE 0 END), 0), " +
-			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' or t.status = 'BULK_DEBIT_APPROVED' or t.status = 'PENDING_BULK_DEBIT' or t.status = 'INITIATED' " +
+			"COALESCE(SUM(CASE WHEN t.status NOT IN ('COMPLETED', 'ERROR', 'CANCELLED', 'REJECTED', 'EXPIRED', 'ABORTED') " +
 			"   THEN t.amount ELSE 0 END), 0), " +
 			"COALESCE(SUM(CASE WHEN t.status = 'INITIATED' THEN 1 ELSE 0 END), 0), " +
 			// bulkDebitAmount — fundable sum: ONLY children still in PENDING_BULK_DEBIT (what the bulk-debit
@@ -130,6 +138,30 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			"FROM Transaction t WHERE t.batchId = :batchId and t.clientId = :clientId")
 	BatchTransactionSummary getBatchTransactionSummary(@Param("clientId") String clientId,
 	                                                   @Param("batchId") String batchId);
+
+	/**
+	 * Reads one row under a write lock, for a save that must first confirm the row is still in the
+	 * state the caller last saw. A concurrent bulk UPDATE (claim, cancel, approval sync) then queues
+	 * behind that save instead of being silently overwritten by it.
+	 */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT t FROM Transaction t WHERE t.id = :id")
+	Optional<Transaction> lockById(@Param("id") String id);
+
+	/**
+	 * Settles a batch child whose dispatch finished — the bank answered (responseCode) and the outcome was
+	 * stamped (processed) — but whose terminal status write was lost or overwritten, leaving it
+	 * PROCESSING. Such a child fell outside every summary bucket, so its batch never completed. ZIPIT is
+	 * excluded: there PROCESSING with a code (009/096) IS the in-flight state, owned by the reconciliation
+	 * poller. Returns the number settled; the caller logs each one, because every one is a write that
+	 * should not have been lost.
+	 */
+	@Modifying
+	@Transactional
+	@Query("UPDATE Transaction t SET t.status = 'COMPLETED' " +
+			"WHERE t.batchId = :batchId AND t.status = 'PROCESSING' AND t.extendedType <> 'ZIPIT' " +
+			"AND COALESCE(t.responseCode, '') <> '' AND t.processed IS NOT NULL")
+	int settleAnsweredProcessingChildren(@Param("batchId") String batchId);
 
 	@Query(value = """
         SELECT

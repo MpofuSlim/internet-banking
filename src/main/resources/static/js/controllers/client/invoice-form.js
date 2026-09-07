@@ -12,6 +12,7 @@ let actionIdHiddenInput, invoiceIdHiddenInput, tokenReferenceHiddenInput;
 let invoiceFinishFooter, viewInvoiceBtn, deferAuthBtn, invoiceAuthorizeDiv, invoiceAuthorizeBtn, authBackToEditBtn;
 let invoiceProcessingDisplayDiv, invoiceResponseDisplayDiv;
 let invoiceSuccessImageDiv, invoiceErrorImageDiv, invoiceResponseMessageHeader, viewInvoiceResultBtn;
+let invoiceReferenceHeader;
 
 let debtors = [];
 let readyToInitiate = false;
@@ -75,6 +76,7 @@ const setup = {
         invoiceErrorImageDiv = $('#invoiceErrorImageDiv');
         invoiceResponseMessageHeader = $('#invoiceResponseMessageHeader');
         viewInvoiceResultBtn = $('#viewInvoiceResultBtn');
+        invoiceReferenceHeader = $('#invoiceReferenceHeader');
     },
     bindEvents: () => {
         // Settlement account change → update currency (held in hidden input only)
@@ -104,7 +106,8 @@ const setup = {
         dueDateInput.on('change input', function () {
             var due = $(this).val();
             if (facilityLimitExpiry && due && due > facilityLimitExpiry) {
-                this.setCustomValidity('Due date is after your facility expiry (' + facilityLimitExpiry + ')');
+                this.setCustomValidity('Due date is after your facility expiry ('
+                    + moment(facilityLimitExpiry).format('DD MMM YYYY') + ')');
                 $(this).removeClass('is-valid').addClass('is-invalid');
             } else {
                 this.setCustomValidity('');
@@ -320,6 +323,12 @@ const events = {
             success: function (response) {
                 if (isSuccessfulResponse(response)) {
                     invoiceResponseMessageHeader.text("Your invoice has been submitted successfully!");
+                    // approve returns the InvoiceDto, so this is the INVOICE reference (IBZ...), not the
+                    // 2FA token reference that shares the field name on the initiate response above.
+                    if (!isNullOrUndefined(response.reference)) {
+                        invoiceReferenceHeader.text(`Reference: ${response.reference}`);
+                        toggleElementVisibility('invoiceReferenceHeader', true);
+                    }
                     toggleElementsVisibility(['invoiceResponseDisplayDiv', 'invoiceSuccessImageDiv'], true);
                     toggleElementsVisibility(['invoiceProcessingDisplayDiv', 'invoiceErrorImageDiv']);
                 } else {
@@ -492,9 +501,13 @@ const helper = {
     },
 
     calculateIndicativePricing: () => {
-        // Rates come from system settings; if either is unset the pricing card
-        // is omitted server-side via th:if, so there's nothing to populate.
-        if (defaultDiscountRate == null || defaultFeeRate == null) {
+        // Rates are this supplier's own (set by credit with the facility limit). If either is unset
+        // the pricing card is omitted server-side via th:if, so there's nothing to populate — and the
+        // guard stays because hiding the panel beats rendering NaN.
+        // The server recomputes all of this at submit and stores the result on the invoice; keep the
+        // arithmetic below identical to InvoiceDiscountingServiceImpl.snapshotPricing or the quote the
+        // customer saw and the quote we recorded will disagree.
+        if (discountRate == null || feeRate == null) {
             return;
         }
 
@@ -506,14 +519,14 @@ const helper = {
 
         if (tenorDays < 1) tenorDays = 0;
 
-        var discountAmount = (amount * defaultDiscountRate / 100) * (tenorDays / 365);
-        var feeAmount = amount * defaultFeeRate / 100;
+        var discountAmount = (amount * discountRate / 100) * (tenorDays / 365);
+        var feeAmount = amount * feeRate / 100;
         var netAmount = amount - discountAmount - feeAmount;
 
         var currency = currencyInput.val() || '';
 
         pricingTenor.text(tenorDays + ' days');
-        pricingDiscountRate.text(Number(defaultDiscountRate).toFixed(2) + '% p.a.');
+        pricingDiscountRate.text(Number(discountRate).toFixed(2) + '% p.a.');
         pricingDiscountAmount.text(formatAmount(discountAmount, currency + ' '));
         pricingFeeAmount.text(formatAmount(feeAmount, currency + ' '));
         pricingNetAmount.text(formatAmount(netAmount, currency + ' '));

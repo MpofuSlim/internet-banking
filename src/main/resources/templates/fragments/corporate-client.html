@@ -40,6 +40,8 @@
               <i class="bi-people me-1"></i>
               <span th:text="${client.numberOfUsers} + ' linked users'"></span>
             </li>
+
+            <li th:replace="~{fragments/client-change-banner :: clientChangeItems}"></li>
           </ul>
         </div>
       </div>

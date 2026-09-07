@@ -163,7 +163,7 @@ class ClientFeatureGuardTest {
 		void setUp() {
 			mockMvc = MockMvcBuilders.standaloneSetup(new ClientPaymentController(
 					accountMapper, accountService, accountRepository, participantService,
-					serviceConfig, clientFeatureService)).build();
+					serviceConfig, clientFeatureService, systemSettingService)).build();
 			lenient().when(clientFeatureService.isEnabledForCurrentClient(any(ClientFeature.class)))
 					.thenReturn(false);
 		}
@@ -217,7 +217,7 @@ class ClientFeatureGuardTest {
 		void standingOrderFormOffRedirectsHome() throws Exception {
 			var mockMvc = MockMvcBuilders.standaloneSetup(new ClientStandingOrderController(
 					standingOrderService, standingOrderMapper, authProfileService, accountService,
-					clientFeatureService)).build();
+					clientFeatureService, systemSettingService)).build();
 			lenient().when(clientFeatureService.isEnabledForCurrentClient(ClientFeature.STANDING_ORDERS))
 					.thenReturn(false);
 

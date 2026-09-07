@@ -5,6 +5,8 @@ const addSettingForm = $('#addSettingForm');
 const editSettingForm = $('#editSettingForm');
 const addSettingModal = $('#addSettingModal');
 const editSettingModal = $('#editSettingModal');
+const addSettingCancelBtn = $('#addSettingModal .modal-footer [data-bs-dismiss="modal"]');
+const editSettingCancelBtn = $('#editSettingModal .modal-footer [data-bs-dismiss="modal"]');
 
 let settingsTable = null;
 
@@ -16,6 +18,22 @@ $(document).ready(function() {
     events.modalEvents();
     events.bindEvents();
 });
+
+/**
+ * Show a rejected save at the Value field as well as in the toast. A refusal names the key
+ * and what is wrong with the value; the toast auto-dismisses, so on its own it leaves the
+ * admin staring at a form with no indication of which field the server objected to.
+ */
+function showValueFieldError(form, textareaSelector, message) {
+    const field = $(textareaSelector)[0];
+    if (!field) return;
+    $(textareaSelector).siblings('.invalid-feedback').text(message);
+    field.setCustomValidity(message);
+    form.addClass('was-validated');
+    // Put the caret where the correction has to be made — a keyboard or screen-reader user
+    // otherwise has to hunt the modal for whatever the announcement referred to.
+    field.focus();
+}
 
 const events = {
     initializeComponents: () => {
@@ -29,6 +47,13 @@ const events = {
             ajax: {
                 url: '/api/admin/system-settings/search',
                 type: 'GET',
+                error: function (xhr) {
+                    $('#systemSettingsTable_processing').css('display', 'none');
+                    const message = getSafeErrorMessage(xhr, 'Unable to load the settings list right now, please try again later.');
+                    if (xhr.status !== 401) {
+                        displayToaster('Request failed', message, 'error');
+                    }
+                },
                 data: function(d) {
                     const params = {
                         draw: d.draw,
@@ -82,7 +107,13 @@ const events = {
                 {
                     data: "key",
                     render: function(data) {
-                        return '<button class="btn btn-sm btn-white edit-setting-btn" data-key="' + escapeHtml(data) + '">' +
+                        // read-only viewers get no action button — an Edit that only fails on save
+                        // with "Access denied" wastes the viewer's time and reads as a fault
+                        if (!events.canManageSettings()) {
+                            return '<span class="text-muted small">View only</span>';
+                        }
+                        return '<button class="btn btn-sm btn-white edit-setting-btn" data-key="' + escapeHtml(data) + '"' +
+                            ' aria-label="Edit ' + escapeHtml(data) + '">' +
                             '<i class="bi-pencil"></i> Edit</button>';
                     }
                 }
@@ -91,15 +122,25 @@ const events = {
             ordering: false,
             searching: false,
             language: {
-                zeroRecords: '<div class="text-center p-4"><p class="mb-0">No settings found</p></div>',
+                zeroRecords: '<div class="text-center p-4">' +
+                    '<img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">' +
+                    '<img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">' +
+                    '<p class="mb-0">No settings match that key</p></div>',
+                emptyTable: '<div class="text-center p-4">' +
+                    '<img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">' +
+                    '<img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">' +
+                    '<p class="mb-0">No settings yet. Add one to override a configured default.</p></div>',
                 processing: '<div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div>'
             },
             drawCallback: function(settings) {
+                applyMobileCardLabels('#systemSettingsTable');
                 var info = this.api().page.info();
                 $('#datatableWithPaginationInfoTotalQty').text(info.recordsTotal);
             }
         });
     },
+
+    canManageSettings: () => document.getElementById('canManageSystemSettings') !== null,
 
     getValuePreview: (value) => {
         if (!value) return '-';
@@ -173,6 +214,7 @@ const events = {
         editSettingModal.on('hidden.bs.modal', function() {
             editSettingForm.removeClass('was-validated');
             $('#editSettingValue')[0].setCustomValidity('');
+            $('#editSettingValue').siblings('.invalid-feedback').text('Invalid JSON format.');
         });
     },
 
@@ -257,6 +299,7 @@ const events = {
                 editSettingForm.addClass('was-validated');
             } else {
                 valueField.setCustomValidity('');
+                valueFeedback.text('Invalid JSON format.');
             }
         });
     },
@@ -268,6 +311,7 @@ const events = {
             success: function(setting) {
                 editSettingForm.removeClass('was-validated');
                 $('#editSettingValue')[0].setCustomValidity('');
+                $('#editSettingValue').siblings('.invalid-feedback').text('Invalid JSON format.');
 
                 $('#editSettingKey').val(setting.key);
                 $('#editSettingKeyDisplay').val(setting.key);
@@ -275,15 +319,10 @@ const events = {
                 $('#editSettingJsonValue').val(setting.jsonValue ? 'true' : 'false');
                 $('#editSettingEnabled').prop('checked', setting.enabled);
 
-                if (setting.jsonValue) {
-                    $('#editJsonBadge').show();
-                    $('#editJsonHint').show();
-                    $('#formatJsonBtn').show();
-                } else {
-                    $('#editJsonBadge').hide();
-                    $('#editJsonHint').hide();
-                    $('#formatJsonBtn').hide();
-                }
+                toggleElementsVisibility(['editJsonBadge', 'editJsonHint', 'formatJsonBtn'], setting.jsonValue);
+                // A JSON blob needs the room; a whole number or a true/false does not, and a
+                // ten-row box for a one-character value pushed Save Changes down the modal.
+                $('#editSettingValue').attr('rows', setting.jsonValue ? 12 : 4);
 
                 let formattedValue = setting.value || '';
                 if (setting.jsonValue && formattedValue) {
@@ -299,7 +338,8 @@ const events = {
                 editSettingModal.modal('show');
             },
             error: function(xhr) {
-                displayToaster('Error', 'Failed to load setting details', 'error');
+                const message = getSafeErrorMessage(xhr, 'Failed to load setting details');
+                displayToaster('Request failed', message, 'error');
             }
         });
     },
@@ -322,6 +362,7 @@ const events = {
             }),
             beforeSend: function () {
                 disableFormSubmit(true, $('#addSettingSubmitBtn'));
+                disableFormSubmit(true, addSettingCancelBtn);
             },
             success: function(response) {
                 displayToaster('Success', 'Setting created successfully', 'success');
@@ -330,10 +371,12 @@ const events = {
             },
             error: function(xhr) {
                 const message = getSafeErrorMessage(xhr, 'Failed to create setting');
-                displayToaster('Error', message, 'error');
+                showValueFieldError(addSettingForm, '#newSettingValue', message);
+                displayToaster('Request failed', message, 'error');
             },
             complete: function () {
                 disableFormSubmit(false, $('#addSettingSubmitBtn'));
+                disableFormSubmit(false, addSettingCancelBtn);
             }
         });
     },
@@ -350,6 +393,7 @@ const events = {
             data: JSON.stringify({ value: value, enabled: enabled }),
             beforeSend: function () {
                 disableFormSubmit(true, $('#editSettingSubmitBtn'));
+                disableFormSubmit(true, editSettingCancelBtn);
             },
             success: function(response) {
                 displayToaster('Success', 'Setting updated successfully', 'success');
@@ -358,10 +402,12 @@ const events = {
             },
             error: function(xhr) {
                 const message = getSafeErrorMessage(xhr, 'Failed to update setting');
-                displayToaster('Error', message, 'error');
+                showValueFieldError(editSettingForm, '#editSettingValue', message);
+                displayToaster('Request failed', message, 'error');
             },
             complete: function () {
                 disableFormSubmit(false, $('#editSettingSubmitBtn'));
+                disableFormSubmit(false, editSettingCancelBtn);
             }
         });
     },
@@ -381,7 +427,7 @@ const events = {
         } catch (e) {
             valueField.setCustomValidity('Invalid JSON format.');
             editSettingForm.addClass('was-validated');
-            displayToaster('Error', 'Invalid JSON: ' + e.message, 'error');
+            displayToaster('Request failed', 'Invalid JSON: ' + e.message, 'error');
         }
     },
 

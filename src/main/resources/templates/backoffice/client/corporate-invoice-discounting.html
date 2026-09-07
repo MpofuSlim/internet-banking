@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:sec="http://www.thymeleaf.org/thymeleaf-extras-springsecurity6"
       layout:decorate="~{layouts/layout}">
 <head>
     <title th:text="${client.name + ' - Invoice Discounting'}">Corporate Invoice Discounting</title>
@@ -12,7 +13,12 @@
         <div th:replace="~{fragments/corporate-client :: corporateClient (activeClientPage='invoice-discounting')}"></div>
 
         <div class="row justify-content-center">
-            <div class="col-lg-6">
+            <!-- col-lg-8, wider than the sibling client tabs (ZIMRA col-lg-7): this card carries seven
+                 label/control rows whose helper text explains BR-side consequences ("the save is rejected
+                 if that fails"). At col-lg-6 that guidance wrapped to three and four lines and read as
+                 noise, which is the last thing it should be on the screen that sets a lending limit.
+                 Below lg this collapses to full width exactly as before, so mobile is unchanged. -->
+            <div class="col-lg-8">
                 <div class="card">
                     <div class="card-header">
                         <h4 class="card-title">Invoice Discounting Configuration</h4>
@@ -22,6 +28,14 @@
                         </p>
                     </div>
                     <div class="card-body">
+                        <!-- Presence IS the authority check (same marker idiom as the RTGS holiday
+                             calendar): rendered only for holders of INVOICE_DISCOUNTING_LIMITS_MANAGE, which
+                             sizing a client's facility now needs — reviewing that client's invoices
+                             does not. The PUT is gated in SecurityConfig regardless; this only stops
+                             the screen inviting an edit it would then throw away. -->
+                        <div id="canManageInvoiceDiscountingLimits" class="d-none"
+                             sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_LIMITS_MANAGE')"></div>
+
                         <form id="invoiceDiscountingForm" class="needs-validation" novalidate>
 
                             <!-- Supplier toggle -->
@@ -82,6 +96,58 @@
                                 </div>
                             </div>
 
+                            <!-- Discount rate -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="discountingDiscountRate">
+                                    Discount Rate (% p.a.) <span class="text-danger">*</span>
+                                </label>
+                                <div class="col-sm-8">
+                                    <div class="input-group">
+                                        <input class="form-control" type="number" min="0" step="0.01"
+                                               id="discountingDiscountRate" placeholder="e.g. 12.00"
+                                               th:value="${client.discountingDiscountRate}">
+                                        <span class="input-group-text">% p.a.</span>
+                                    </div>
+                                    <div class="invalid-feedback" id="discountingDiscountRateError"></div>
+                                    <small class="form-text text-muted">
+                                        Annual rate used to price this supplier's invoices, pro-rated over each invoice's
+                                        tenor. Required when this corporate is enabled as a supplier.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <!-- Fee rate -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="discountingFeeRate">
+                                    Processing Fee (%) <span class="text-danger">*</span>
+                                </label>
+                                <div class="col-sm-8">
+                                    <div class="input-group">
+                                        <input class="form-control" type="number" min="0" step="0.01"
+                                               id="discountingFeeRate" placeholder="e.g. 2.50"
+                                               th:value="${client.discountingFeeRate}">
+                                        <span class="input-group-text">%</span>
+                                    </div>
+                                    <div class="invalid-feedback" id="discountingFeeRateError"></div>
+                                    <small class="form-text text-muted">
+                                        Flat fee charged on the invoice amount. Required when this corporate is enabled
+                                        as a supplier.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <div class="row mb-4">
+                                <div class="col-sm-8 offset-sm-4">
+                                    <small class="text-info d-block">
+                                        <i class="bi-info-circle-fill me-1"></i>
+                                        These two rates are what the supplier is quoted on the submission form, and they
+                                        are recorded on each invoice at submission — changing them later re-prices new
+                                        invoices only. The payout itself is the full approved amount; the discount and
+                                        fee are charged on the facility.
+                                    </small>
+                                </div>
+                            </div>
+
                             <!-- Bank client ID -->
                             <div class="row mb-4">
                                 <label class="col-sm-4 col-form-label form-label" for="bankClientId">
@@ -99,11 +165,11 @@
 
                             <!-- Bank overdraft ID / ref — populated by the bank once the facility is registered -->
                             <div class="row mb-4" th:if="${client.bankLimitId != null and !client.bankLimitId.isEmpty()}">
-                                <label class="col-sm-4 col-form-label form-label">
+                                <label class="col-sm-4 col-form-label form-label" for="bankLimitIdDisplay">
                                     Bank Overdraft ID
                                 </label>
                                 <div class="col-sm-8">
-                                    <input class="form-control-plaintext" type="text" readonly
+                                    <input class="form-control-plaintext" type="text" id="bankLimitIdDisplay" readonly
                                            th:value="${client.bankLimitId + (client.bankLimitRefNo != null and !client.bankLimitRefNo.isEmpty() ? ' (ref ' + client.bankLimitRefNo + ')' : '')}">
                                     <small class="form-text text-muted">
                                         The bank's ID for the overdraft facility. Tracked automatically for limit updates.
@@ -138,22 +204,33 @@
                             <!-- Debtor limit -->
                             <div class="row mb-4">
                                 <label class="col-sm-4 col-form-label form-label" for="discountingDebtorLimit">
-                                    Debtor Limit
+                                    Debtor Limit (USD)
                                 </label>
                                 <div class="col-sm-8">
-                                    <input class="form-control" type="number" min="0" step="0.01"
-                                           id="discountingDebtorLimit" placeholder="Leave blank for no limit"
-                                           th:value="${client.discountingDebtorLimit}">
+                                    <div class="input-group">
+                                        <span class="input-group-text">USD</span>
+                                        <input class="form-control" type="number" min="0" step="0.01"
+                                               id="discountingDebtorLimit" placeholder="Leave blank for no limit"
+                                               th:value="${client.discountingDebtorLimit}">
+                                    </div>
                                     <small class="form-text text-muted">
                                         Maximum the bank will be owed by this corporate as a debtor, across all suppliers. Leave blank for no limit.
                                     </small>
                                 </div>
                             </div>
 
-                            <div class="d-flex justify-content-end">
+                            <div class="d-flex justify-content-end"
+                                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_LIMITS_MANAGE')">
                                 <button type="submit" id="saveInvoiceDiscountingBtn" class="btn btn-primary">
                                     Save changes
                                 </button>
+                            </div>
+
+                            <div id="invoiceDiscountingReadOnlyNote" class="d-flex justify-content-end d-none">
+                                <span class="text-muted small">
+                                    <i class="bi-lock me-1"></i> View only — setting limits needs the
+                                    Invoice Discounting Limits Manage permission
+                                </span>
                             </div>
                         </form>
                     </div>
@@ -164,6 +241,8 @@
 </div>
 
 <section layout:fragment="optional">
+    <script th:src="@{/js/controllers/backoffice/onboarding/change-request-common.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/onboarding/client-change-banner.js}"></script>
     <script th:inline="javascript">
         var clientId = /*[[${client.id}]]*/ '';
     </script>

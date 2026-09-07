@@ -97,7 +97,7 @@ const events = {
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify(formData),
             success: function (response) {
-                displayToaster('Success', 'Client details updated successfully', 'success');
+                displayChangeOutcome(response, 'Client details updated successfully');
                 setTimeout(function () {
                     window.location.reload();
                 }, 1000);
@@ -105,19 +105,31 @@ const events = {
             error: function (xhr) {
                 if (xhr.status === 400 && xhr.responseJSON) {
                     const message = xhr.responseJSON.message || '';
+                    const hasFieldErrors = Array.isArray(xhr.responseJSON.errors)
+                            && xhr.responseJSON.errors.length > 0;
                     if (message.includes('No changes detected')) {
                         displayToaster('No Changes', 'No changes were made to the client details', 'warning');
-                    } else {
+                    } else if (hasFieldErrors) {
                         displayServerValidationErrors(xhr.responseJSON, fieldMap);
                         displayToaster('Validation Error', 'Please correct the highlighted fields', 'error');
+                    } else {
+                        // A 400 with a message and no field errors is the server REFUSING the change,
+                        // not a typo — dual control's "a change to this record is already waiting for
+                        // approval" arrives this way. Telling that operator to correct highlighted
+                        // fields (there are none) or to try again (it will fail identically every
+                        // time) hides the one sentence that explains what to do.
+                        displayToaster('Request failed', getSafeErrorMessage(xhr,
+                                'Failed to update client details. Please try again.'), 'error');
                     }
                 } else if (xhr.status === 404) {
                     displayToaster('Error', 'Client not found', 'error');
                 } else if (xhr.status === 403) {
                     displayToaster('Error', 'You do not have permission to perform this action', 'error');
                 } else {
-                    const message = xhr.responseJSON?.message || 'Failed to update client details. Please try again.';
-                    displayToaster('Error', message, 'error');
+                    // Plain-text 400s (the server refusing the change, dual control's "already awaiting
+                    // approval" among them) carry no responseJSON, so they land here: read the body.
+                    displayToaster('Error', getSafeErrorMessage(xhr,
+                            'Failed to update client details. Please try again.'), 'error');
                 }
             },
             complete: function () {
@@ -136,7 +148,7 @@ const events = {
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({ id: clientId, status: status }),
             success: function (response) {
-                displayToaster('Request processed', successNote, 'success');
+                displayChangeOutcome(response, successNote);
                 setTimeout(function () {
                     window.location.reload();
                 }, 1000);
@@ -160,12 +172,18 @@ const events = {
             type: 'POST',
             url: `/api/back-office/client/${clientId}/convert-to-individual`,
             contentType: 'application/json; charset=utf-8',
-            success: function () {
-                displayToaster('Request processed', 'Profile converted to an individual', 'success');
-                // The client is now an individual — send the operator to the individual profile page.
-                setTimeout(function () {
-                    window.location.href = `/back-office/clients/individuals/${clientId}`;
-                }, 1500);
+            success: function (response) {
+                // Only follow the client to its new home once it actually HAS one. While the
+                // conversion waits for a second officer the client is still a corporate, and the
+                // individual profile page would load with every panel erroring — which reads as the
+                // conversion having broken something, rather than as it simply not having happened.
+                if (displayChangeOutcome(response, 'Profile converted to an individual')) {
+                    setTimeout(function () {
+                        window.location.href = `/back-office/clients/individuals/${clientId}`;
+                    }, 1500);
+                    return;
+                }
+                reloadPage();
             },
             error: function (xhr) {
                 const message = getSafeErrorMessage(xhr, 'Failed to convert this profile. Please try again.');

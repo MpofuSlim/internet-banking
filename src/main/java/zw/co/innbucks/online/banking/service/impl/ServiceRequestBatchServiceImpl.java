@@ -20,6 +20,7 @@ import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.CashInstructionCsvLine;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.RequestType;
@@ -36,6 +37,7 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
@@ -86,6 +88,7 @@ public class ServiceRequestBatchServiceImpl extends AbstractJpaCrudService<Servi
 	protected final ApprovalDelegator             approvalDelegator;
 	protected final ClientFeatureService          clientFeatureService;
 	protected final AuditEventPublisher           auditEventPublisher;
+	protected final SystemSettingService          systemSettingService;
 
 	protected static final String AUDIT_RESOURCE_TYPE = "ServiceRequestBatch";
 
@@ -531,8 +534,9 @@ public class ServiceRequestBatchServiceImpl extends AbstractJpaCrudService<Servi
 				batch.getId());
 		var attachmentName = String.format("Batch-Cash-Requests-Confirmation-%s.pdf", LocalDateTime.now());
 
-		List<String> recipients = new ArrayList<>(serviceConfig.getServiceRequestNotificationRecipients());
-		List<String> ccRecipients = new ArrayList<>(serviceConfig.getServiceRequestNotificationCcRecipients());
+		var configured = systemSettingService.getRecipients(RecipientList.SERVICE_REQUEST_NOTIFICATION);
+		List<String> recipients = new ArrayList<>(configured.to());
+		List<String> ccRecipients = new ArrayList<>(configured.cc());
 
 		//optional custom recipients carried on the batch (whole-batch cc)
 		if (batch.getNotificationEmails() != null) {

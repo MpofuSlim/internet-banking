@@ -28,6 +28,9 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.domain.dto.NotificationRecipients;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -71,6 +74,7 @@ class ServiceRequestServiceImplTest {
 	@Mock private ClientFeatureService clientFeatureService;
 
 	@Mock private AuditEventPublisher auditEventPublisher;
+	@Mock private SystemSettingService systemSettingService;
 
 	private ServiceRequestServiceImpl service;
 
@@ -80,7 +84,7 @@ class ServiceRequestServiceImplTest {
 		service = new ServiceRequestServiceImpl(repository, serviceConfig, userService, actionService,
 				accountService, participantService, clientFeatureService, notificationService, authorizationService,
 				fileExportService, new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
-				auditEventPublisher);
+				auditEventPublisher, systemSettingService);
 		// Service requests are on for this client unless a test says otherwise — a bare mock would
 		// return false and trip the feature gate before any behaviour under test runs.
 		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.SERVICE_REQUESTS), any(Participant.class)))
@@ -189,8 +193,8 @@ class ServiceRequestServiceImplTest {
 			when(repository.saveAndFlush(any(ServiceRequest.class))).thenAnswer(i -> i.getArgument(0));
 			when(authorizationService.authorizeAction(any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
-			when(serviceConfig.getServiceRequestNotificationRecipients()).thenReturn(List.of());
-			when(serviceConfig.getServiceRequestNotificationCcRecipients()).thenReturn(List.of());
+			when(systemSettingService.getRecipients(RecipientList.SERVICE_REQUEST_NOTIFICATION))
+					.thenReturn(NotificationRecipients.NONE);
 			when(userService.get(TestFixtures.USER_ID)).thenReturn(Optional.empty());
 			when(fileExportService.generateServiceRequestConfirmation(anyString(), anyString()))
 					.thenReturn(new ByteArrayInputStream(new byte[0]));

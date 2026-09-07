@@ -16,6 +16,7 @@ import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.Set;
@@ -33,7 +34,8 @@ public class ClientPaymentController {
 	protected final ClientAccountRepository accountRepository;
 	protected final ParticipantService      participantService;
 	protected final ServiceConfig           serviceConfig;
-	protected final ClientFeatureService clientFeatureService;
+	protected final ClientFeatureService    clientFeatureService;
+	protected final SystemSettingService    systemSettingService;
 
 	@GetMapping(value = "airtime")
 	public ModelAndView getAirtime(RedirectAttributes redirectAttributes) {
@@ -162,7 +164,7 @@ public class ClientPaymentController {
 				.filter(a -> a.getCurrency() != null && allowedCurrencies.contains(a.getCurrency()))
 				.toList();
 		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
-		modelView.addObject("airtimeProducts", serviceConfig.getAirtimeProducts());
+		modelView.addObject("airtimeProducts", systemSettingService.getAirtimeProducts());
 
 		return modelView;
 	}

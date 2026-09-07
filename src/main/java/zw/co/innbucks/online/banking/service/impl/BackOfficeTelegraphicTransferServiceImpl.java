@@ -16,6 +16,7 @@ import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewActorType;
@@ -32,6 +33,7 @@ import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.BackOfficeTelegraphicTransferService;
 import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -80,6 +82,7 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 	private final AttachmentService       attachmentService;
 	private final FileExportService       fileExportService;
 	private final ServiceConfig           serviceConfig;
+	private final SystemSettingService    systemSettingService;
 
 	@Override
 	public Page<BackOfficeReview> findReviews(Collection<BackOfficeReviewStatus> statuses,
@@ -369,7 +372,7 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 
 	private void notifyClient(Transaction transaction, String subject, String content) {
 
-		if (!serviceConfig.isTelegraphicTransferNotificationsEnabled()) {
+		if (!systemSettingService.isTelegraphicTransferNotificationsEnabled()) {
 			log.warn("TT notifications disabled — client NOT emailed for {}", transaction.getId());
 			return;
 		}
@@ -385,16 +388,14 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 
 	private void notifyBackOffice(Transaction transaction, String subject, String content) {
 
-		if (!serviceConfig.isTelegraphicTransferNotificationsEnabled()
-				|| CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferNotificationRecipients())) {
+		var recipients = systemSettingService.getRecipients(RecipientList.TELEGRAPHIC_TRANSFER_NOTIFICATION);
+		if (!systemSettingService.isTelegraphicTransferNotificationsEnabled() || !recipients.hasTo()) {
 			log.warn("TT notifications disabled or no recipients configured — back office NOT emailed for {}",
 					transaction.getId());
 			return;
 		}
 
-		notificationService.sendEmail(
-				serviceConfig.getTelegraphicTransferNotificationRecipients().toArray(String[]::new),
-				serviceConfig.getTelegraphicTransferNotificationCcRecipients().toArray(String[]::new),
+		notificationService.sendEmail(recipients.toArray(), recipients.ccArray(),
 				subject, content, true);
 	}
 }

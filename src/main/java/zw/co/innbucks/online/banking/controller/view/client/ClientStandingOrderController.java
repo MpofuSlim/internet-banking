@@ -15,6 +15,7 @@ import zw.co.innbucks.online.banking.domain.mapper.StandingOrderMapper;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.Optional;
@@ -30,6 +31,7 @@ public class ClientStandingOrderController {
 	private final AuthProfileService   authProfileService;
 	private final ClientAccountService clientAccountService;
 	protected final ClientFeatureService clientFeatureService;
+	protected final SystemSettingService systemSettingService;
 
 	@GetMapping
 	public ModelAndView index(RedirectAttributes redirectAttributes) {
@@ -60,6 +62,9 @@ public class ClientStandingOrderController {
 
 		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
 		modelView.addObject("rtgsBanks", rtgsBanks);
+		// The mandate caps are runtime settings; the form's own limits must say the same as the server
+		modelView.addObject("maxOccurrences", systemSettingService.getStandingOrderMaxOccurrences());
+		modelView.addObject("maxMonths", systemSettingService.getStandingOrderMaxMonths());
 		// ZIPIT-eligible banks for ZIPIT standing orders — the form swaps the bank list by selected type.
 		modelView.addObject("zipitBanks", authProfileService.getBanksByTranType(Optional.of(BankTranType.ZIPIT)));
 

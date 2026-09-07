@@ -8,6 +8,7 @@ let approveBtn;
 let rejectForm, rejectModal, rejectSubmitBtn, rejectCancelBtn, rejectReasonInput;
 let holdForm, holdModal, holdSubmitBtn, holdCancelBtn, holdReasonInput;
 let releaseHoldBtn;
+let retryForm, retryModal, retrySubmitBtn, retryCancelBtn, retryReasonInput, verifiedAtBankInput;
 
 const setup = {
     bindUI: () => {
@@ -29,6 +30,14 @@ const setup = {
         holdCancelBtn = $('#holdCancelBtn');
         holdReasonInput = $('#holdReasonInput');
         releaseHoldBtn = $('#releaseHoldBtn');
+        retryForm = $('#retryForm');
+        retryModal = $('#retryModal');
+        retrySubmitBtn = $('#retrySubmitBtn');
+        retryCancelBtn = $('#retryCancelBtn');
+        retryReasonInput = $('#retryReasonInput');
+        // present only when the last attempt's outcome was unknown — its absence IS the signal
+        // that the failure was definitive and needs no attestation
+        verifiedAtBankInput = $('#verifiedAtBankInput');
     },
     bindEvents: () => {
         reviewForm.on('submit', function (e) {
@@ -45,8 +54,9 @@ const setup = {
 
         approveBtn.on('click', function () {
             const amountSuffix = approvedAmountDisplay ? ' of ' + approvedAmountDisplay : '';
-            confirmationPrompt(events.approveInvoice, 'Confirm Approval',
-                'This invoice was approved by a reviewer. Confirm to finalise the bank approval' + amountSuffix + '.');
+            confirmationPrompt(events.approveInvoice, 'Approve Invoice',
+                'This invoice has already been reviewed. Approving it now completes the bank approval'
+                + amountSuffix + '.');
         });
 
         rejectForm.on('submit', function (e) {
@@ -70,6 +80,15 @@ const setup = {
         releaseHoldBtn.on('click', function () {
             confirmationPrompt(events.releaseHoldInvoice, 'Release Hold',
                 'Release this invoice from hold? It will return to the review queue.');
+        });
+
+        retryForm.on('submit', function (e) {
+            e.preventDefault();
+            if (e.target.checkValidity()) {
+                events.retryDisbursement();
+            } else {
+                $(this).addClass('was-validated');
+            }
         });
 
         // Dynamic validation: require adjustment reason when amount differs
@@ -190,6 +209,39 @@ const events = {
         });
     },
 
+    retryDisbursement: () => {
+        const retryData = {
+            reason: retryReasonInput.val().trim(),
+            verifiedAtBank: verifiedAtBankInput.length > 0 && verifiedAtBankInput.is(':checked')
+        };
+
+        disableFormSubmit(true, retrySubmitBtn);
+        disableFormSubmit(true, retryCancelBtn);
+
+        $.ajax({
+            type: 'POST',
+            url: '/api/back-office/invoice-discounting/' + invoiceId + '/retry-disbursement',
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify(retryData),
+            success: function () {
+                retryModal.modal('hide');
+                displayToaster('Retry Queued',
+                    'The invoice is back in the disbursement queue and will be re-attempted shortly',
+                    'success');
+                reloadPage();
+            },
+            error: function (xhr) {
+                retryModal.modal('hide');
+                const message = getSafeErrorMessage(xhr, 'Failed to retry the disbursement');
+                displayToaster('Retry Failed', message, 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, retrySubmitBtn);
+                disableFormSubmit(false, retryCancelBtn);
+            }
+        });
+    },
+
     releaseHoldInvoice: () => {
         $.ajax({
             type: 'POST',
@@ -243,6 +295,79 @@ const helper = {
             adjustmentReasonInput.removeClass('is-invalid');
             adjustmentReasonInput.attr('placeholder', 'Optional — provide additional notes if needed');
         }
+    },
+
+    loadTimeline: () => {
+        $.ajax({
+            type: 'GET',
+            url: '/api/back-office/invoice-discounting/' + invoiceId + '/review',
+            success: function (review) {
+                // An invoice raised before the timeline was wired has no review row and the
+                // endpoint answers 200 with no body — that is an empty timeline, not a failure.
+                helper.renderTimeline(
+                    (!isNullOrUndefined(review) && review.reviewEvents) ? review.reviewEvents : []);
+            },
+            error: function (xhr) {
+                displayToaster('Request failed',
+                    getSafeErrorMessage(xhr, 'Failed to load the review timeline'), 'error');
+            }
+        });
+    },
+
+    renderTimeline: (timelineEvents) => {
+        var list = $('#invoiceTimelineList').empty();
+        if (!timelineEvents.length) {
+            toggleElementVisibility('invoiceTimelineEmptyDiv', true);
+            return;
+        }
+        toggleElementVisibility('invoiceTimelineEmptyDiv');
+
+        var labels = {
+            OPENED: 'Submitted for bank review',
+            PROCESSED: 'Reviewed',
+            APPROVED: 'Approved',
+            REJECTED: 'Rejected',
+            HELD: 'Put on hold',
+            HOLD_RELEASED: 'Released from hold',
+            DISBURSEMENT_FAILED: 'Disbursement failed',
+            DISBURSED: 'Disbursed',
+            RETRY_REQUESTED: 'Retry requested',
+            NOTE: 'Note'
+        };
+        var icons = {
+            OPENED: 'bi-flag text-primary',
+            PROCESSED: 'bi-check2-circle text-info',
+            APPROVED: 'bi-patch-check-fill text-info',
+            REJECTED: 'bi-x-circle-fill text-danger',
+            HELD: 'bi-pause-circle text-warning',
+            HOLD_RELEASED: 'bi-play-circle text-info',
+            DISBURSEMENT_FAILED: 'bi-exclamation-octagon-fill text-danger',
+            DISBURSED: 'bi-cash-coin text-success',
+            RETRY_REQUESTED: 'bi-arrow-clockwise text-warning',
+            NOTE: 'bi-journal-text text-muted'
+        };
+
+        // Newest first — the event the officer came for (the latest failure, the retry they just
+        // queued) reads at the top; history scrolls below inside the capped card.
+        timelineEvents.slice().reverse().forEach(function (e) {
+            var row = $('<div class="d-flex align-items-start py-2 border-bottom"/>');
+            row.append($('<div class="me-3 pt-1"/>').html(
+                '<i class="bi ' + (icons[e.eventType] || 'bi-circle text-muted') + '"></i>'));
+            var body = $('<div class="flex-grow-1"/>');
+            var header = $('<div/>')
+                .append($('<span class="fw-semibold"/>').text(
+                    labels[e.eventType] || e.eventType.replaceAll('_', ' ')))
+                .append($('<span class="text-muted"/>').text(' — ' + (e.actorName || 'System')));
+            body.append(header);
+            if (e.message) {
+                body.append($('<div class="text-dark"/>').text(e.message));
+            }
+            if (e.created) {
+                body.append($('<small class="text-muted"/>').text(formatDate(e.created)));
+            }
+            row.append(body);
+            list.append(row);
+        });
     },
 
     loadAttachments: () => {
@@ -315,4 +440,5 @@ $(document).ready(function () {
     setup.initializeComponents();
     initializeCsrf();
     helper.loadAttachments();
+    helper.loadTimeline();
 });

@@ -9,7 +9,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.core.exception.ValidationException;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
@@ -29,6 +28,7 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -56,7 +56,7 @@ class BeneficiaryServiceImplTest {
 	@Mock private BeneficiaryRepository repository;
 	@Mock private UserService userService;
 	@Mock private ActionService actionService;
-	@Mock private ServiceConfig serviceConfig;
+	@Mock private SystemSettingService systemSettingService;
 	@Mock private ParticipantService participantService;
 	@Mock private AuthProfileService authProfileService;
 	@Mock private NotificationService notificationService;
@@ -70,7 +70,7 @@ class BeneficiaryServiceImplTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new BeneficiaryServiceImpl(repository, userService, actionService, serviceConfig,
+		service = new BeneficiaryServiceImpl(repository, userService, actionService, systemSettingService,
 				participantService, authProfileService, notificationService, authorizationService,
 				transactionService, new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
 				clientFeatureService, auditEventPublisher);
@@ -92,7 +92,7 @@ class BeneficiaryServiceImplTest {
 
 			Participant p = TestFixtures.participant(AuthType.SIMPLE);
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(p));
-			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(systemSettingService.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
 			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
 					anyString(), anyString(), any(), any(), anyList())).thenReturn(false);
@@ -124,7 +124,7 @@ class BeneficiaryServiceImplTest {
 
 			Participant p = TestFixtures.participant(AuthType.BASIC);
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(p));
-			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(systemSettingService.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
 			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
 					anyString(), anyString(), any(), any(), anyList())).thenReturn(false);
@@ -161,7 +161,7 @@ class BeneficiaryServiceImplTest {
 
 			Participant p = TestFixtures.participant(AuthType.SIMPLE);
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(p));
-			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(systemSettingService.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
 			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
 					anyString(), anyString(), any(), any(), anyList())).thenReturn(false);
@@ -187,7 +187,7 @@ class BeneficiaryServiceImplTest {
 			input.setStatus(BeneficiaryStatus.INITIATED);
 			Participant p = TestFixtures.participant(AuthType.SIMPLE);
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(p));
-			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(systemSettingService.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
 			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
 					anyString(), anyString(), any(), any(), anyList())).thenReturn(false);
@@ -209,7 +209,7 @@ class BeneficiaryServiceImplTest {
 
 		@Test
 		void softValidationReturnsErrorDtoWhenLimitReached() {
-			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(systemSettingService.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(30L);
 
 			ActionResponseDto result = service.createFromTransaction(TestFixtures.internalBeneficiary());
@@ -221,7 +221,7 @@ class BeneficiaryServiceImplTest {
 
 		@Test
 		void softValidationReturnsErrorDtoOnDuplicate() {
-			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(systemSettingService.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
 			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
 					anyString(), anyString(), any(), any(), anyList())).thenReturn(true);
@@ -239,7 +239,7 @@ class BeneficiaryServiceImplTest {
 
 		@Test
 		void exceedingLimitThrowsValidationException() {
-			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(systemSettingService.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(30L);
 			when(participantService.get(anyString()))
 					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
@@ -251,7 +251,7 @@ class BeneficiaryServiceImplTest {
 
 		@Test
 		void duplicateBeneficiaryThrows() {
-			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(systemSettingService.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
 			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
 					anyString(), anyString(), any(), any(), anyList())).thenReturn(true);
@@ -268,7 +268,7 @@ class BeneficiaryServiceImplTest {
 			Beneficiary b = TestFixtures.rtgsBeneficiary();
 			b.setBankId(null);
 
-			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(systemSettingService.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
 			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
 					anyString(), anyString(), any(), any(), anyList())).thenReturn(false);
@@ -284,7 +284,7 @@ class BeneficiaryServiceImplTest {
 		void internalAccountInquiryFailureThrows() {
 			Beneficiary b = TestFixtures.internalBeneficiary();
 
-			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(systemSettingService.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
 			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
 					anyString(), anyString(), any(), any(), anyList())).thenReturn(false);

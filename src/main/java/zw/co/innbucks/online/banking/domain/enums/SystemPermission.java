@@ -63,6 +63,12 @@ public enum SystemPermission {
 	INVOICE_DISCOUNTING_VIEW("View the invoice discounting queue, suppliers and debtors", BACK_OFFICE, "Invoice discounting"),
 	INVOICE_DISCOUNTING_PROCESS("Review, hold and release client-submitted invoices", BACK_OFFICE, "Invoice discounting"),
 	INVOICE_DISCOUNTING_APPROVE("Approve or reject reviewed invoices", BACK_OFFICE, "Invoice discounting"),
+	INVOICE_DISCOUNTING_EXPORT("Export the invoice discounting list to CSV", BACK_OFFICE, "Invoice discounting"),
+	// Setting a client's facility is a DIFFERENT job from reviewing what they discount against it
+	// (credit team, UAT round 1: "there is need for specific rights within the credit team"). Split
+	// out of PROCESS so the people who decide how much a client may borrow are not the same people
+	// who review that client's individual invoices.
+	INVOICE_DISCOUNTING_LIMITS_MANAGE("Set client discounting limits and facility expiry", BACK_OFFICE, "Invoice discounting"),
 
 	// ----- back office: STP messages (the MT103 traffic exchanged with TrustLink) -----
 	// Each mutation arrives as its own maker-checker permission pair, never by widening VIEW.
@@ -102,6 +108,20 @@ public enum SystemPermission {
 	// ----- back office: approval tiers -----
 	APPROVAL_TIERS_VIEW("View approval tiers and their audit log", BACK_OFFICE, "Approval tiers"),
 	APPROVAL_TIERS_MANAGE("Create and update approval tiers", BACK_OFFICE, "Approval tiers"),
+
+	// ----- back office: onboarding and client maintenance (dual control) -----
+	// Two pairs, not one: an admin must be able to hand out the right to CAPTURE onboarding without
+	// also handing out the right to change a live client's users, mandates or details.
+	//
+	// The read permission is not decoration. This queue is the record of who captured a change to a
+	// client and who approved it — exactly the evidence an auditor or a reviewer asks for — so it has
+	// to be readable by somebody who may act on none of it.
+	ONBOARDING_VIEW("View captured client changes and who approved them", BACK_OFFICE, "Onboarding"),
+	ONBOARDING_INITIATE("Capture client onboarding (users, accounts, tiers)", BACK_OFFICE, "Onboarding"),
+	ONBOARDING_APPROVE("Verify and approve or reject client onboarding", BACK_OFFICE, "Onboarding"),
+	CLIENT_MAINTAIN_INITIATE("Capture changes to a client's users or details", BACK_OFFICE, "Onboarding"),
+	CLIENT_MAINTAIN_APPROVE("Verify and approve or reject changes to a client's users or details",
+			BACK_OFFICE, "Onboarding"),
 
 	// ----- back office: administration -----
 	SYSTEM_SETTINGS_VIEW("View system settings", BACK_OFFICE, "System settings"),

@@ -19,8 +19,11 @@ import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 import zw.co.innbucks.online.banking.repository.InvoiceRepository;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
+import zw.co.innbucks.core.exception.ValidationException;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,10 +32,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -42,6 +49,9 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 	@Mock private InvoiceDiscountingService service;
 	@Mock private InvoiceRepository invoiceRepository;
 	@Mock private InvoiceMapper mapper;
+	@Mock private SystemSettingService systemSettingService;
+	@Mock private zw.co.innbucks.online.banking.service.BackOfficeReviewService backOfficeReviewService;
+	@Mock private zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper reviewMapper;
 
 	private MockMvc mockMvc;
 	private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
@@ -51,7 +61,8 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 	@BeforeEach
 	void setUp() {
 		BackOfficeInvoiceDiscountingApiController controller =
-				new BackOfficeInvoiceDiscountingApiController(service, invoiceRepository, mapper);
+				new BackOfficeInvoiceDiscountingApiController(service, invoiceRepository, mapper,
+						systemSettingService, backOfficeReviewService, reviewMapper);
 		mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 	}
 
@@ -60,9 +71,10 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 	class List_ {
 
 		@Test
-		void unfilteredDelegatesToGetAll() throws Exception {
+		void unfilteredPassesNoFilters() throws Exception {
 			Invoice invoice = new Invoice();
-			when(service.getAllInvoices(isNull(), any())).thenReturn(new PageImpl<>(List.of(invoice)));
+			when(service.getInvoicesByStatus(isNull(), isNull(), isNull(), isNull(), any()))
+					.thenReturn(new PageImpl<>(List.of(invoice)));
 			when(mapper.mapFromDomainList(List.of(invoice))).thenReturn(List.of(new InvoiceDto()));
 
 			mockMvc.perform(get(BASE).param("draw", "1").param("start", "0").param("length", "10"))
@@ -73,7 +85,7 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 
 		@Test
 		void validStatusRoutesToStatusQuery() throws Exception {
-			when(service.getInvoicesByStatus(eq(InvoiceStatus.APPROVED), eq("acme"), any()))
+			when(service.getInvoicesByStatus(eq(InvoiceStatus.APPROVED), eq("acme"), isNull(), isNull(), any()))
 					.thenReturn(new PageImpl<>(List.of()));
 			when(mapper.mapFromDomainList(List.of())).thenReturn(List.of());
 
@@ -81,19 +93,89 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 							.param("search", "acme").param("status", "APPROVED"))
 					.andExpect(status().isOk());
 
-			verify(service).getInvoicesByStatus(eq(InvoiceStatus.APPROVED), eq("acme"), any());
+			verify(service).getInvoicesByStatus(eq(InvoiceStatus.APPROVED), eq("acme"), isNull(), isNull(), any());
 		}
 
 		@Test
-		void invalidStatusFallsBackToGetAll() throws Exception {
-			when(service.getAllInvoices(isNull(), any())).thenReturn(new PageImpl<>(List.of()));
+		void invalidStatusFallsBackToUnfiltered() throws Exception {
+			when(service.getInvoicesByStatus(isNull(), isNull(), isNull(), isNull(), any()))
+					.thenReturn(new PageImpl<>(List.of()));
 			when(mapper.mapFromDomainList(List.of())).thenReturn(List.of());
 
 			mockMvc.perform(get(BASE).param("draw", "3").param("start", "0").param("length", "10")
 							.param("status", "NOT_A_STATUS"))
 					.andExpect(status().isOk());
 
-			verify(service).getAllInvoices(isNull(), any());
+			verify(service).getInvoicesByStatus(isNull(), isNull(), isNull(), isNull(), any());
+		}
+
+		@Test
+		void dateWindowReachesTheQuery() throws Exception {
+			when(systemSettingService.getInvoiceDiscountingExportMaxRangeDays()).thenReturn(31);
+			when(service.getInvoicesByStatus(isNull(), isNull(),
+					eq(LocalDate.of(2026, 8, 1)), eq(LocalDate.of(2026, 8, 20)), any()))
+					.thenReturn(new PageImpl<>(List.of()));
+			when(mapper.mapFromDomainList(List.of())).thenReturn(List.of());
+
+			mockMvc.perform(get(BASE).param("draw", "4").param("start", "0").param("length", "10")
+							.param("from", "2026-08-01").param("to", "2026-08-20"))
+					.andExpect(status().isOk());
+
+			verify(service).getInvoicesByStatus(isNull(), isNull(),
+					eq(LocalDate.of(2026, 8, 1)), eq(LocalDate.of(2026, 8, 20)), any());
+		}
+	}
+
+	@Nested
+	@DisplayName("GET /export")
+	class Export {
+
+		@Test
+		void streamsCsvWithTheScreenFilters() throws Exception {
+			when(systemSettingService.getInvoiceDiscountingExportMaxRangeDays()).thenReturn(31);
+			when(service.exportCsv(eq(InvoiceStatus.ERROR), eq("acme"),
+					eq(LocalDate.of(2026, 8, 1)), eq(LocalDate.of(2026, 8, 20))))
+					.thenReturn("created,invoice_number\n".getBytes());
+
+			mockMvc.perform(get(BASE + "/export")
+							.param("from", "2026-08-01").param("to", "2026-08-20")
+							.param("status", "ERROR").param("search", "acme"))
+					.andExpect(status().isOk())
+					.andExpect(header().string("Content-Disposition",
+							"attachment; filename=invoices-2026-08-01-to-2026-08-20.csv"));
+
+			// The screen's filters must reach the file — a download under a filename that names a
+			// window while carrying every invoice is the worst of both.
+			verify(service).exportCsv(eq(InvoiceStatus.ERROR), eq("acme"),
+					eq(LocalDate.of(2026, 8, 1)), eq(LocalDate.of(2026, 8, 20)));
+		}
+
+		@Test
+		void refusesARangeWiderThanTheCeiling() throws Exception {
+			when(systemSettingService.getInvoiceDiscountingExportMaxRangeDays()).thenReturn(31);
+
+			assertThatThrownBy(() -> mockMvc.perform(get(BASE + "/export")
+					.param("from", "2026-01-01").param("to", "2026-06-30")))
+					.hasRootCauseInstanceOf(ValidationException.class)
+					.rootCause().hasMessageContaining("cannot exceed 31 days");
+
+			verify(service, never()).exportCsv(any(), any(), any(), any());
+		}
+
+		@Test
+		void refusesAnInvertedRange() throws Exception {
+			assertThatThrownBy(() -> mockMvc.perform(get(BASE + "/export")
+					.param("from", "2026-08-20").param("to", "2026-08-01")))
+					.hasRootCauseInstanceOf(ValidationException.class)
+					.rootCause().hasMessageContaining("cannot be after");
+
+			verify(service, never()).exportCsv(any(), any(), any(), any());
+		}
+
+		@Test
+		void requiresBothDates() throws Exception {
+			mockMvc.perform(get(BASE + "/export").param("from", "2026-08-01"))
+					.andExpect(status().isBadRequest());
 		}
 	}
 
@@ -221,6 +303,69 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 
 			mockMvc.perform(post(BASE + "/inv-1/release-hold")).andExpect(status().isOk());
 			verify(service).boReleaseHold("inv-1");
+		}
+	}
+
+	@Nested
+	@DisplayName("POST /{id}/retry-disbursement")
+	class RetryDisbursement {
+
+		@Test
+		void passesReasonAndAttestation() throws Exception {
+			Invoice invoice = new Invoice();
+			when(service.retryDisbursement("inv-1", "BR outage resolved", true)).thenReturn(invoice);
+			when(mapper.mapFromDomain(invoice)).thenReturn(new InvoiceDto());
+
+			mockMvc.perform(post(BASE + "/inv-1/retry-disbursement")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(objectMapper.writeValueAsString(
+									Map.of("reason", "BR outage resolved", "verifiedAtBank", true))))
+					.andExpect(status().isOk());
+
+			// The attestation must survive the wire intact — the service is where it decides whether
+			// a retry is a re-drive or a double payment.
+			verify(service).retryDisbursement("inv-1", "BR outage resolved", true);
+		}
+
+		@Test
+		void defaultsAttestationToFalse() throws Exception {
+			Invoice invoice = new Invoice();
+			when(service.retryDisbursement("inv-1", "retrying", false)).thenReturn(invoice);
+			when(mapper.mapFromDomain(invoice)).thenReturn(new InvoiceDto());
+
+			mockMvc.perform(post(BASE + "/inv-1/retry-disbursement")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(objectMapper.writeValueAsString(Map.of("reason", "retrying"))))
+					.andExpect(status().isOk());
+
+			// An omitted flag is NOT an attestation — it must never read as one.
+			verify(service).retryDisbursement("inv-1", "retrying", false);
+		}
+
+		@Test
+		void rejectsMissingReason() throws Exception {
+			mockMvc.perform(post(BASE + "/inv-1/retry-disbursement")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{}"))
+					.andExpect(status().isBadRequest());
+		}
+	}
+
+	@Nested
+	@DisplayName("GET /needs-attention/count")
+	class NeedsAttention {
+
+		@Test
+		void countsInvoicesInError() throws Exception {
+			when(invoiceRepository.countByStatus(InvoiceStatus.ERROR)).thenReturn(4L);
+
+			mockMvc.perform(get(BASE + "/needs-attention/count"))
+					.andExpect(status().isOk())
+					.andExpect(content().string("4"));
+
+			// The badge and the ERROR tab it opens must answer to the SAME predicate — a count that
+			// disagrees with its own list is worse than no count, because it is trusted.
+			verify(invoiceRepository).countByStatus(InvoiceStatus.ERROR);
 		}
 	}
 }

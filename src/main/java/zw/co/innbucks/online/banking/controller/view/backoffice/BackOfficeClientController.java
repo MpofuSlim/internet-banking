@@ -132,6 +132,14 @@ public class BackOfficeClientController {
 		return modelView;
 	}
 
+	@GetMapping(value = "corporates/{corporateId}/invoice-discounting")
+	public ModelAndView getCorporateInvoiceDiscounting(@PathVariable String corporateId) {
+
+		var modelView = new ModelAndView("backoffice/client/corporate-invoice-discounting");
+		mapClient(corporateId, modelView);
+		return modelView;
+	}
+
 	@GetMapping(value = "corporates/{corporateId}/zimra")
 	public ModelAndView getCorporateZimra(@PathVariable String corporateId) {
 

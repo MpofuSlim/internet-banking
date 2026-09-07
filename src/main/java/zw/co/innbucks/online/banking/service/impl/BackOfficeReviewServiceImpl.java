@@ -248,6 +248,28 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 	 * PROCESS vs _APPROVE), and the event TYPE already records the capacity (PROCESSED = maker,
 	 * APPROVED = checker), so this only flags the ROLE_ADMIN break-glass path for the trail.
 	 */
+	@Override
+	public void recordEvent(ReviewResourceType resourceType, String resourceId, ReviewEventType eventType,
+			String message, ReviewVisibility visibility) {
+
+		var reviewOptional = findByResource(resourceType, resourceId);
+
+		if (reviewOptional.isEmpty()) {
+			// Nothing to append to. Deliberately quiet at debug: resources that predate their
+			// feature being wired to this service have no review row, and every one of them would
+			// otherwise log a warning on every state change for the rest of its life.
+			log.debug("No review for {} resource {} — timeline event {} not recorded",
+					resourceType, resourceId, eventType);
+			return;
+		}
+
+		var review = reviewOptional.get();
+		// BACK_OFFICE, not a new SYSTEM actor: actorType records WHICH SIDE acted, and a scheduled
+		// bank job is the bank acting. appendEvent already names an unauthenticated actor "System".
+		appendEvent(review, eventType, ReviewActorType.BACK_OFFICE, visibility, message, actingRole());
+		reviewRepository.saveAndFlush(review);
+	}
+
 	private String actingRole() {
 		return WebUtil.hasPermission(SystemPermission.ROLE_ADMIN.name())
 				? SystemPermission.ROLE_ADMIN.name() : null;

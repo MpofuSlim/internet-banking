@@ -21,10 +21,19 @@ class SecurityConfigCoverageTest {
 
 	private static String source;
 
+	/**
+	 * {@link #source} with every run of whitespace collapsed to a single space. Pinning a whole rule
+	 * — matcher AND authorities together — is the only way to catch an authority being swapped on an
+	 * existing matcher, but a literal multi-line snippet would then fail on indentation or on whether
+	 * this checkout landed CRLF or LF. Assert against this instead.
+	 */
+	private static String flatSource;
+
 	@BeforeAll
 	static void readSource() throws Exception {
 		source = Files.readString(Path.of(
 				"src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java"));
+		flatSource = source.replaceAll("\\s+", " ");
 	}
 
 	private static int positionOf(String snippet) {
@@ -68,6 +77,22 @@ class SecurityConfigCoverageTest {
 		assertRule("\"/back-office/invoice-discounting/**\"", "INVOICE_DISCOUNTING_VIEW");
 		assertRule("\"/api/back-office/invoice-discounting/*/approve\"", "INVOICE_DISCOUNTING_APPROVE");
 		assertRule(".requestMatchers(\"/api/back-office/invoice-discounting/**\")", "INVOICE_DISCOUNTING_PROCESS");
+
+		// Reject is open to EITHER authority, mirroring telegraphic transfers: dual control stops one
+		// person paying money out, not one person refusing. Pinned as the whole rule — assertRule only
+		// searches FORWARD, so it would happily pass on an authority belonging to a later rule.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.POST, \"/api/back-office/invoice-discounting/*/reject\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"INVOICE_DISCOUNTING_PROCESS\", "
+						+ "\"INVOICE_DISCOUNTING_APPROVE\")");
+
+		// The CSV export is matched by the invoice-discounting GET view pattern too, so its own rule
+		// must sit ABOVE the view rule — that ordering is the only thing keeping a viewer from taking
+		// a copy of client names and settlement accounts out of the bank.
+		assertRule("HttpMethod.GET, \"/api/back-office/invoice-discounting/export\"",
+				"INVOICE_DISCOUNTING_EXPORT");
+		assertThat(positionOf("HttpMethod.GET, \"/api/back-office/invoice-discounting/export\""))
+				.isLessThan(positionOf("\"/api/back-office/invoice-discounting/**\""));
 	}
 
 	@Test
@@ -146,6 +171,151 @@ class SecurityConfigCoverageTest {
 
 	}
 
+	/**
+	 * Capturing a client change and deciding one must never be satisfiable by the same permission, or
+	 * the four-eyes rule collapses back into two for anybody holding it. The onboarding controller
+	 * carries NO method annotations — these matchers ARE the maker/checker gate, so removing or
+	 * reordering one takes the gate with it and nothing else in the app complains.
+	 */
+	@Test
+	void clientChangeCapturesAreSplitFromTheirApprovals() {
+
+		// makers: onboarding captures behind the capture authority
+		// Pinned as whole rule text: both capture paths and their authority together, so neither the
+		// account path being dropped nor the authority being swapped can pass. Approval tiers and
+		// individual onboarding are captured on their own screens' existing endpoints, so there is
+		// deliberately no capture route for either here.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.POST, \"/api/back-office/onboarding/client/*/user\", "
+						+ "\"/api/back-office/onboarding/client/*/account\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ONBOARDING_INITIATE\")");
+
+		// checkers: the decision endpoints take EITHER approve authority — the queue mixes both
+		// families and the service routes each request to its own action's permission
+		assertRule("\"/api/back-office/onboarding/requests/initiate/approval\"", "ONBOARDING_APPROVE");
+		assertRule("\"/api/back-office/onboarding/requests/approve\"", "CLIENT_MAINTAIN_APPROVE");
+
+		// The decision rule must NOT admit a capture authority. Pinned as whole rule text because
+		// assertRule only searches forward and would happily pass on a later rule's authority.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.POST, \"/api/back-office/onboarding/requests/initiate/approval\", "
+						+ "\"/api/back-office/onboarding/requests/approve\", "
+						+ "\"/api/back-office/onboarding/requests/reject\", "
+						+ "\"/api/back-office/onboarding/requests/resend-token\", "
+						+ "\"/api/back-office/onboarding/requests/resendToken/alternateChannel\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ONBOARDING_APPROVE\", \"CLIENT_MAINTAIN_APPROVE\")");
+
+		// cancel is the MAKER withdrawing their own capture, so it takes the capture authorities
+		assertRule("HttpMethod.POST, \"/api/back-office/onboarding/requests/*/cancel\"", "ONBOARDING_INITIATE");
+		assertRule("HttpMethod.POST, \"/api/back-office/onboarding/requests/*/cancel\"", "CLIENT_MAINTAIN_INITIATE");
+
+		// the GET rule must stay BELOW every decision rule, and must never become verb-less — a
+		// verb-less variant of it would hand approve and reject to anyone who can read the queue
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/onboarding/requests/initiate/approval\""))
+				.isLessThan(positionOf("\"/api/back-office/onboarding/requests/**\""));
+		assertThat(source).doesNotContain(".requestMatchers(\"/api/back-office/onboarding/**\")",
+				".requestMatchers(\"/api/back-office/onboarding/requests/**\")");
+
+		// The request DETAILS page is where a decision is actually taken, and it is the address the
+		// approvers' notification links to. Drop this path and every one of those links lands on a
+		// login redirect for a user who is already signed in and entitled to be there.
+		assertRule("\"/back-office/onboarding/approvals/*\"", "ONBOARDING_APPROVE");
+		assertRule("\"/back-office/onboarding/approvals/*\"", "CLIENT_MAINTAIN_APPROVE");
+		assertRule("\"/back-office/onboarding/approvals/*\"", "ONBOARDING_VIEW");
+
+		// The whole READ rule, pinned as one string. It is the only gate on every onboarding GET —
+		// the queue, one request, the header counts, and the per-client banner feed
+		// (/requests/for-client/*), which is covered by the requests/** pattern rather than by a rule
+		// of its own. Narrow that pattern, or drop an authority from it, and a read silently either
+		// falls through to the back office backstop or shuts out the makers it is meant to serve.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.GET, \"/back-office/onboarding/approvals\", "
+						+ "\"/back-office/onboarding/approvals/*\", "
+						+ "\"/api/back-office/onboarding/requests/**\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ONBOARDING_VIEW\", \"ONBOARDING_APPROVE\", "
+						+ "\"CLIENT_MAINTAIN_APPROVE\", \"ONBOARDING_INITIATE\", \"CLIENT_MAINTAIN_INITIATE\")");
+	}
+
+	/**
+	 * The rerouted mutations now demand the capture authority instead of the screen's old manage
+	 * permission, and each rule must sit ABOVE the per-screen catch-all that would otherwise claim it.
+	 * Lose the ordering and a plain manage holder applies a client change with no second officer.
+	 */
+	@Test
+	void rerouteMutationsDemandTheCaptureAuthority() {
+
+		assertRule("HttpMethod.PUT, \"/api/back-office/client/*/approval-tiers\")", "ONBOARDING_INITIATE");
+		assertRule("HttpMethod.POST, \"/api/back-office/client/*/user/*/profile-access\")", "CLIENT_MAINTAIN_INITIATE");
+		assertRule("HttpMethod.PUT, \"/api/back-office/client/*/user/status\"", "CLIENT_MAINTAIN_INITIATE");
+		assertRule("HttpMethod.DELETE, \"/api/back-office/client/*/user/*/delete\"", "CLIENT_MAINTAIN_INITIATE");
+		assertRule("HttpMethod.PUT, \"/api/back-office/client/*/details\"", "CLIENT_MAINTAIN_INITIATE");
+		assertRule("HttpMethod.POST, \"/api/back-office/client/*/convert-to-individual\"", "CLIENT_MAINTAIN_INITIATE");
+		assertRule("HttpMethod.DELETE, \"/api/back-office/accounts/client/*/account/*\"", "CLIENT_MAINTAIN_INITIATE");
+		assertRule("HttpMethod.POST, \"/api/back-office/individual\")", "ONBOARDING_INITIATE");
+		assertRule("HttpMethod.DELETE, \"/api/back-office/individual/*\")", "CLIENT_MAINTAIN_INITIATE");
+
+		// The four rules below each carry MORE THAN ONE path, and assertRule only searches FORWARD
+		// from the first path it finds — so it would still pass on a later rule's authority after a
+		// path was quietly dropped from the list. Pinned as whole rule text instead: the matcher,
+		// every path in it and the authority together.
+
+		// Individual maintenance. All three paths share one rule, and each is the only gate on its
+		// screen's mutation — the profile's details, whether the profile is active, and whether its
+		// single login is. Drop /user/status from the list and deactivating that login falls through
+		// to the INDIVIDUALS_MANAGE catch-all below, which is the very permission this reroute took
+		// it off: one officer would suspend somebody's access with nobody checking.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.PUT, \"/api/back-office/individual/*/details\", "
+						+ "\"/api/back-office/individual/*/status\", "
+						+ "\"/api/back-office/individual/*/user/status\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"CLIENT_MAINTAIN_INITIATE\")");
+
+		// Profile access: re-mandating and suspending a link. A link is what lets somebody act — and
+		// move money — at a company they do not belong to, so both must demand the capture authority
+		// rather than the PROFILE_ACCESS_MANAGE that the verb-less rule further down still grants.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.PUT, "
+						+ "\"/api/back-office/client/*/user/*/profile-access/*/permissions\", "
+						+ "\"/api/back-office/client/*/user/*/profile-access/*/status\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"CLIENT_MAINTAIN_INITIATE\")");
+
+		// ...and revoking one.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.DELETE, \"/api/back-office/client/*/user/*/profile-access/*\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"CLIENT_MAINTAIN_INITIATE\")");
+
+		// The corporate client mutations. /client/status names the client in the BODY, not the path,
+		// so no narrower rule can key on it — this matcher is the whole of what stands between a
+		// plain CORPORATE_DETAILS_MANAGE holder and deactivating a company single-handed.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.PUT, \"/api/back-office/client/*/details\", "
+						+ "\"/api/back-office/client/status\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"CLIENT_MAINTAIN_INITIATE\")");
+
+		// each capture rule precedes the per-screen rule that would otherwise swallow it
+		assertThat(positionOf("HttpMethod.PUT, \"/api/back-office/client/*/user/status\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/*/user/**\")"));
+		assertThat(positionOf("HttpMethod.PUT, \"/api/back-office/client/*/approval-tiers\")"))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/*/approval-tiers/**\")"));
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/client/*/user/*/profile-access\")"))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/*/user/*/profile-access\","));
+		assertThat(positionOf("HttpMethod.DELETE, \"/api/back-office/accounts/client/*/account/*\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/accounts/**\")"));
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/individual\")"))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/individual/**\")"));
+		// individual maintenance ahead of the INDIVIDUALS_MANAGE catch-all it was taken off
+		assertThat(positionOf("HttpMethod.PUT, \"/api/back-office/individual/*/details\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/individual/**\")"));
+		// both profile-access mutation rules ahead of the verb-less PROFILE_ACCESS_MANAGE rule
+		assertThat(positionOf("HttpMethod.PUT, \"/api/back-office/client/*/user/*/profile-access/*/permissions\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/*/user/*/profile-access\","));
+		assertThat(positionOf("HttpMethod.DELETE, \"/api/back-office/client/*/user/*/profile-access/*\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/*/user/*/profile-access\","));
+		// and the client details/status rule ahead of the CORPORATE_DETAILS_MANAGE catch-all
+		assertThat(positionOf("HttpMethod.PUT, \"/api/back-office/client/*/details\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/**\")"));
+	}
+
 	@Test
 	void telegraphicTransferReviewSplitsViewProcessApprove() {
 		assertRule("HttpMethod.GET, \"/back-office/transactions/telegraphic-transfer/**\"", "TELEGRAPHIC_TRANSFER_VIEW");
@@ -176,6 +346,18 @@ class SecurityConfigCoverageTest {
 		assertRule("corporates/*/details\"", "CORPORATE_DETAILS_VIEW");
 		assertRule("corporates/*/zimra\"", "CORPORATE_ZIMRA_VIEW");
 		assertRule("corporates/*/invoice-discounting\"", "INVOICE_DISCOUNTING_VIEW");
+	}
+
+	/**
+	 * The credit-team separation (UAT round 1, J1): sizing a client's facility and reviewing the
+	 * invoices drawn against it are different people. This one matcher IS the separation — pinned as
+	 * whole rule text so a "tidy" back to INVOICE_DISCOUNTING_PROCESS cannot pass silently.
+	 */
+	@Test
+	void invoiceDiscountingLimitsAreSeparatedFromInvoiceReview() {
+		assertThat(flatSource).contains(
+				".requestMatchers(\"/api/back-office/client/*/invoice-discounting\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"INVOICE_DISCOUNTING_LIMITS_MANAGE\")");
 	}
 
 	@Test

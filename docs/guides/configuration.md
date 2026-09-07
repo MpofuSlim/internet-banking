@@ -131,8 +131,8 @@ service-config:
 **Key Settings:**
 - **user-max-concurrent-sessions:** Maximum number of concurrent sessions per user (default: 1)
 - **two-factor-auth-enabled:** Enable/disable 2FA (default: true)
-- **max-user-pending-actions:** Maximum pending approval actions per user (default: 5)
-- **max-statement-days:** Maximum statement date range (default: 365 days)
+- **max-user-pending-actions:** Maximum pending approval actions per user (default: 5) — **fallback only**; the live value is the `MAX_USER_PENDING_ACTIONS` System Setting when one exists (see [Runtime business rules](#runtime-business-rules))
+- **max-statement-days:** Maximum statement date range (default: 365 days) — **fallback only**; the live value is the `MAX_STATEMENT_DAYS` System Setting when one exists
 
 **Location:** `ServiceConfig.java`
 
@@ -145,6 +145,7 @@ service-config:
 | `log-clear-token` | `false` | Logs 2FA tokens in clear. Dev only — **never in production.** |
 | `behind-cloud-flare` | **`true`** | Trusts `CF-Connecting-IP` when resolving the client IP. |
 | `behind-reverse-proxy` | **`true`** | Uses the rightmost `X-Forwarded-For` IP. Both default true; wrong values put the wrong IP on every audit record and every login trace. |
+| `onboarding-maker-checker-enabled` | `false` | Client dual control: back-office onboarding and client-maintenance captures queue on **Client Approvals** for a second officer instead of applying immediately, and a new user's credentials email is sent only on approval. **Ships OFF** — a release with no entry must not change how the onboarding team works before ops has named the checkers; set `true` per environment once the approver roles are staffed. It is also the rollback: `false` restores immediate application with a restart, no new version. ⚠️ The `ONBOARDING_*` / `CLIENT_MAINTAIN_*` permission rules apply **regardless** of this flag — run `docs/db/client-dual-control-role-grants.sql` at the upgrade or the capture screens go dark for current `*_MANAGE` holders. Deliberately a config flag, NOT a `SystemSetting` (a one-person flip with no maker-checker) and NOT a `ClientFeature` (it changes how bank staff work, not what a client can do). |
 
 #### Processing & polling
 
@@ -178,13 +179,15 @@ service-config:
 
 ```yaml
 service-config:
-  max-beneficiaries-per-client: 30
+  # ⚠️ The five values marked (fallback) are read from Admin → System Settings when a row exists —
+  # see "Runtime business rules" below. The config-server value only applies while there is no row.
+  max-beneficiaries-per-client: 30        # (fallback) MAX_BENEFICIARIES_PER_CLIENT
   payment-allowed-currencies: ["USD"]
   multi-source-batch-currencies: ["USD", "ZWG"]
-  show-approver-names-to-initiator: true
-  department-segregation-enabled: true   # back office approvers see/approve only their own department's work
-  rtgs-notifications-enabled: true
-  telegraphic-transfer-notifications-enabled: true
+  show-approver-names-to-initiator: true  # (fallback) SHOW_APPROVER_NAMES_TO_INITIATOR
+  department-segregation-enabled: true    # (fallback) DEPARTMENT_SEGREGATION_ENABLED — approvers decide only their own department's work
+  rtgs-notifications-enabled: true        # (fallback) RTGS_NOTIFICATIONS_ENABLED
+  telegraphic-transfer-notifications-enabled: true  # (fallback) TELEGRAPHIC_TRANSFER_NOTIFICATIONS_ENABLED
   telegraphic-transfer-supported-currencies: ["USD", "GBP", "EUR", "ZAR"]
   telegraphic-transfer-purpose-codes: []  # empty hides the purpose-code dropdown
 ```
@@ -350,16 +353,35 @@ app:
 ```
 Property override on the `@Scheduled` cron in `StandingOrderProcessor`. 07:00 start gives ~2h cushion before Trustlink's 09:00 RTGS dispatch window. Leave this off in test profiles where the cron is unwanted by adding `${app.job.schedule.standing-orders:-}` (a hyphen disables the schedule).
 
+**Invoice Disbursement Processor:**
+```yaml
+app:
+  job:
+    schedule:
+      invoice-disbursement-delay: 300000   # ms between runs; 24/7, nights and weekends included
+```
+Property override on the `@Scheduled` **fixedDelay** in `InvoiceDisbursementProcessor`. ⚠️ **The old
+key `app.job.schedule.invoice-disbursement` is dead — delete it from config server.** It carried a
+banking-hours CRON expression; the job is now a fixedDelay poller (credit's UAT answer to I7 was
+"anytime upon approval", and the bank integration is always available). Nothing reads the old key
+any more, so a leftover entry is inert — the hazard is COPYING its cron value onto the new `-delay`
+key, which must be a plain number of milliseconds: a cron string on a `fixedDelayString` key stops
+the application from starting. ⚠️ Because payouts now fail out of
+hours too, set `service-config.invoice-review-notification-recipients` — unset, the terminal-failure
+email goes nowhere and the only surfaces left are the invoices attention chip and the back-office
+dashboard card. See [scheduled-jobs.md](scheduled-jobs.md) §10.
+
 **Standing Order business rules:**
 ```yaml
 service-config:
   standing-order-max-retries: 2          # retries within one occurrence
   standing-order-auto-pause-threshold: 3 # consecutive failed occurrences before auto-pause
-  standing-order-max-occurrences: 12     # cap on totalOccurrences at creation
-  standing-order-max-months: 12          # cap on (endDate − startDate) in months
+  standing-order-max-occurrences: 12     # (fallback) STANDING_ORDER_MAX_OCCURRENCES — cap on totalOccurrences at creation
+  standing-order-max-months: 12          # (fallback) STANDING_ORDER_MAX_MONTHS — cap on (endDate − startDate) in months
   standing-order-execution-day-cap: 28   # cap day-of-month for monthly cadence
 ```
-Override per env if regulators or business adjust mandate length / retry policy.
+Retry policy is config-server only. The two mandate caps are read from Admin → System Settings when a
+row exists (no restart); the config-server value is the fallback.
 
 **Location:** `ServiceConfig.java`, `StandingOrderProcessor.java`
 
@@ -433,11 +455,71 @@ Admin → System Settings to change a ceiling; it bites on the next page load, n
 | `STP_MESSAGES_MAX_RANGE_DAYS` | STP messages list + its CSV export | 31 |
 | `RTGS_REVIEW_MAX_RANGE_DAYS` | RTGS review queue + its CSV download | 31 |
 | `TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS` | Telegraphic transfer queue + its CSV report | 92 (the ceiling the screen shipped with) |
+| `INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS` | Invoice discounting list + its CSV export | 31 |
 
 A non-positive or non-numeric value is treated as misconfiguration and falls back to the default —
-a zero ceiling would brick the screen, not tighten it. (The invoice-discounting risk/pricing keys in
-`SystemSettingServiceImpl` follow the same read-live pattern; the audit trail's 30-day window and the
-client statement's `service-config` cap are deliberately NOT here — see their own guides.)
+a zero ceiling would brick the screen, not tighten it. (The invoice-discounting risk keys in
+`SystemSettingServiceImpl` follow the same read-live pattern; the audit trail's 30-day window is
+deliberately NOT here — see its own guide.)
+
+### Runtime business rules
+
+Same table, same screen. Each of these is a rule the business tunes on its own timescale — a
+beneficiary limit raised, a mandate cap changed by a regulator, a provider re-pricing airtime — and a
+config-server edit plus restart was the wrong lever for that. **A missing, disabled or blank row falls
+back to the matching `service-config` value**, so an environment with no row behaves exactly as it
+did before; where config-server already overrides the code default (live runs the beneficiary cap at
+40), that override keeps winning until an admin creates the row. Create the row in Admin → System
+Settings; it bites on the next request, no restart.
+
+| Key | Controls | Value | Fallback |
+|-----|----------|-------|----------|
+| `MAX_BENEFICIARIES_PER_CLIENT` | Active (non-archived) beneficiaries one client may hold | whole number ≥ 1 | `max-beneficiaries-per-client` |
+| `MAX_STATEMENT_DAYS` | Widest statement window a client may request, in days | whole number ≥ 1 | `max-statement-days` |
+| `MAX_USER_PENDING_ACTIONS` | Pending approval requests one user may have open at once | whole number ≥ 1 | `max-user-pending-actions` |
+| `STANDING_ORDER_MAX_MONTHS` | Longest standing-order mandate, in months from start date | whole number ≥ 1 | `standing-order-max-months` |
+| `STANDING_ORDER_MAX_OCCURRENCES` | Most occurrences a standing order may schedule | whole number ≥ 1 | `standing-order-max-occurrences` |
+| `DEPARTMENT_SEGREGATION_ENABLED` | Back-office approvers may only decide their own department's work. **This is the emergency cross-department switch** — set `false` to let any approver decide without unassigning departments | `true` / `false` | `department-segregation-enabled` |
+| `RTGS_NOTIFICATIONS_ENABLED` | A completed RTGS transfer queues a client notification | `true` / `false` | `rtgs-notifications-enabled` |
+| `TELEGRAPHIC_TRANSFER_NOTIFICATIONS_ENABLED` | Telegraphic transfers email the client and International Banking | `true` / `false` | `telegraphic-transfer-notifications-enabled` |
+| `SHOW_APPROVER_NAMES_TO_INITIATOR` | The initiator's transaction page names the approvers still to act | `true` / `false` | `show-approver-names-to-initiator` |
+| `<LIST>_RECIPIENTS` / `<LIST>_CC_RECIPIENTS` | The To / Cc addresses for one notification family. `<LIST>` is one of `PAYROLL_REPORT`, `TRANSACTIONS_REPORT`, `RTGS_REPORT`, `PRIVATE_BANKING_ACTIVITY_REPORT`, `TRANSACTION_SUMMARY_REPORT`, `SERVICE_REQUEST_NOTIFICATION`, `RTGS_REVIEW_NOTIFICATION`, `INVOICE_REVIEW_NOTIFICATION`, `TELEGRAPHIC_TRANSFER_NOTIFICATION` (`RecipientList`) | comma-separated addresses, e.g. `ops@innbucks.co.zw, recon@innbucks.co.zw` — plain `mailbox@domain.tld` only, no display names; semicolons and line breaks are tolerated | the matching `*-recipients` / `*-cc-recipients` list |
+| `AIRTIME_PRODUCTS` | Airtime product catalogue per provider; a provider with products makes the client pick one instead of typing an amount | JSON object, same shape as `airtime-products` (tick **JSON value**): `{"NetOne":[{"displayName":"$1 bundle","name":"BUNDLE_1","price":100}]}`, price in cents | `airtime-products` |
+
+**Values are validated when saved.** The screen is generic, so `SystemSettingServiceImpl` checks every
+known key's value on create and update — a non-number, a zero, a boolean typo like `ture`, or a
+catalogue with a missing name or zero price is refused with a message naming the key, instead of
+being accepted, audited and silently falling back at read time. The pre-existing numeric keys (the
+range-day ceilings, `INVOICE_DISCOUNTING_MIN_TENOR_DAYS`, `_MAX_INVOICE_AGE_DAYS`,
+`_MAX_INVOICE_AMOUNT`) get the same check. **Every recipient list is checked address by address** — a
+typo, a bare domain (`finance@innbucks`) or a display-name form (`Recon <recon@…>`) is refused naming the
+address, so whoever edits the list finds out on the screen and not weeks later when a report has quietly
+stopped arriving. (An address that reaches a row anyway is skipped with a loud log at send time rather
+than being allowed to abort the whole email, which is what the mail sender does with an unparseable
+address.) A blank value is always accepted and means "no override".
+Booleans are the literal text `true`/`false` — the row's own *enabled* flag means "this override is
+active", exactly as for the numeric settings, so disabling a row falls back rather than reading as OFF
+(`AUDIT_ENABLED`, whose enabled flag IS the switch, predates this convention).
+
+**What deliberately stays on config-server:** security posture (2FA, token expiry and attempt caps,
+concurrent sessions, proxy/CloudFlare trust, clear-token logging, the QA back doors), money routing
+(suspense accounts, participant ids, reversal codes and caps), anything bound at boot (cron schedules,
+thread pools, poller limits). A System Setting is a single-person edit with an audit record and no
+maker-checker; those values need the change control a config-server release gives them.
+
+⚠️ **Invoice discounting PRICING is not a system setting.** A supplier's discount rate and processing
+fee live on the supplier itself (`Participant.discountingDiscountRate` / `discountingFeeRate`), set by
+credit on the corporate's Invoice Discounting tab alongside the limit and expiry, and required whenever
+a corporate is enabled as a supplier. The old global keys
+`INVOICE_DISCOUNTING_DEFAULT_DISCOUNT_RATE` / `INVOICE_DISCOUNTING_DEFAULT_FEE_RATE` were **removed**
+(UAT round 1, I5/J3 — credit prices each supplier); `docs/db/invoice-discounting-per-supplier-rates.sql`
+carries the old values onto existing suppliers. Retiring the now-dead rows is a **separate, deferred**
+script (`invoice-discounting-retire-global-rate-settings.sql`) — deleting them at deploy time would
+make a JAR rollback show every supplier no pricing at all, and disabling them from the System Settings
+screen achieves the same tidy-up reversibly. Do **not** reintroduce a global
+rate: it would silently re-price every supplier nobody had priced individually. Note the settings that
+remain (`INVOICE_DISCOUNTING_MAX_INVOICE_AMOUNT`, `_MAX_INVOICE_AGE_DAYS`, `_MIN_TENOR_DAYS`,
+`_RECOURSE_TERMS`) are risk/eligibility rules, which are bank-wide — pricing is per customer.
 
 ## Client Feature Matrix
 

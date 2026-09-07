@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:sec="http://www.thymeleaf.org/thymeleaf-extras-springsecurity6"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Change Request</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link"
+                                   th:href="@{/back-office/onboarding/approvals}">Client Approvals</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">Change request</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">
+                        <span id="requestTitle">Change request</span>
+                        <span class="badge bg-soft-secondary text-secondary ms-2" id="requestStatusBadge"></span>
+                    </h1>
+                    <p class="page-header-text" id="requestSubtitle"></p>
+                </div>
+                <div class="col-sm-auto">
+                    <!-- Opening the client is an ACTION a checker takes before deciding — "what else
+                         is on this record, who else is a user there" — so it sits with the other
+                         navigation rather than as a quiet link inside the record list, where it was
+                         easy to miss on the one screen whose job is an informed decision. Hidden
+                         until the JS knows which client and which kind: an individual onboarding has
+                         no client to open until it is approved. -->
+                    <a class="btn btn-sm btn-soft-secondary me-2 d-none" id="backToClientLink" href="#">
+                        <i class="bi-building me-1"></i> <span id="backToClientText">View client</span>
+                    </a>
+                    <a class="btn btn-sm btn-soft-primary" th:href="@{/back-office/onboarding/approvals}">
+                        <i class="bi-arrow-left me-1"></i> Back to Client Approvals
+                    </a>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <div id="requestLoading" class="text-center py-6">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+
+        <div id="requestBody" class="d-none">
+            <div class="row">
+                <!-- The decision itself. First column on desktop, first card on a phone: the checker
+                     came here to decide, not to read metadata. -->
+                <div class="col-lg-8 mb-3 mb-lg-0">
+                    <div class="card mb-3">
+                        <div class="card-header">
+                            <h4 class="card-header-title" id="requestChangesTitle">Submitted details</h4>
+                        </div>
+                        <div class="card-body">
+                            <div class="table-responsive">
+                                <table class="table table-sm table-borderless table-thead-bordered mb-0 change-diff">
+                                    <thead class="thead-light">
+                                    <tr>
+                                        <th>Field</th>
+                                        <th id="requestBeforeHeading" class="d-none">Currently</th>
+                                        <th>Submitted</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody id="requestChangesBody"></tbody>
+                                    <!-- The unchanged rows ride in the same table so the columns line
+                                         up; a second tbody gives the toggle ONE id to show or hide. -->
+                                    <tbody id="requestUnchangedBody" class="d-none"></tbody>
+                                </table>
+                            </div>
+                            <p id="requestNoChanges" class="text-muted mb-0 mt-2 d-none">
+                                This request carries no submitted values — it acts on the record named
+                                beside it.</p>
+                            <!-- The fields this edit does NOT move. Kept, because "nothing else
+                                 changed" is the assertion the checker is signing; collapsed, because
+                                 it is not what they came to read. -->
+                            <button type="button" class="btn btn-sm btn-soft-primary mt-2 d-none"
+                                    id="unchangedToggle"></button>
+                        </div>
+                    </div>
+
+                    <!-- Only ever shown on a decided request, so the reason a maker came looking for
+                         survives the decision that produced it. -->
+                    <div id="requestOutcome" class="alert alert-soft-secondary d-none" role="alert">
+                        <span id="requestOutcomeText"></span>
+                    </div>
+                </div>
+
+                <!-- The four-eyes record. Who initiated it, who has to decide it, and when each
+                     happened — the part an auditor comes to this page for. -->
+                <div class="col-lg-4">
+                    <div class="card">
+                        <div class="card-header">
+                            <h4 class="card-header-title">Who and when</h4>
+                        </div>
+                        <div class="card-body">
+                            <dl class="row mb-0" id="requestSummary"></dl>
+                        </div>
+                        <div class="card-footer">
+                            <small class="text-muted d-none" id="ownRequestNotice">
+                                You initiated this — another user approves it.
+                            </small>
+                            <div class="d-flex flex-wrap gap-2 confirm-actions">
+                                <button type="button" class="btn btn-soft-warning d-none" id="cancelRequestBtn">
+                                    <i class="bi-arrow-counterclockwise me-1"></i> Cancel request
+                                </button>
+                                <button type="button" class="btn btn-soft-danger d-none" id="rejectRequestBtn"
+                                        sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ONBOARDING_APPROVE', 'CLIENT_MAINTAIN_APPROVE')"
+                                        data-bs-toggle="modal" data-bs-target="#rejectRequestModal">
+                                    <i class="bi-x-lg me-1"></i> Reject
+                                </button>
+                                <button type="button" class="btn btn-soft-success d-none" id="approveRequestBtn"
+                                        sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ONBOARDING_APPROVE', 'CLIENT_MAINTAIN_APPROVE')">
+                                    <i class="bi-check2-circle me-1"></i> Approve
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reject. The reason is required both here and on the server: a maker told only "rejected"
+         captures the same request again unchanged. -->
+    <div class="modal fade" id="rejectRequestModal" tabindex="-1" role="dialog" aria-hidden="true"
+         aria-labelledby="rejectRequestTitle">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <form id="rejectRequestForm" novalidate>
+                    <div class="modal-header">
+                        <h4 class="modal-title" id="rejectRequestTitle">Reject this change</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-1">
+                            <label class="form-label" for="rejectReasonInput">Reason</label>
+                            <textarea class="form-control" id="rejectReasonInput" rows="3" required
+                                      maxlength="300"
+                                      placeholder="Why is this being rejected?"></textarea>
+                            <div class="invalid-feedback">A reason is required.</div>
+                            <!-- Under the field, where it is read as the reason is written. That a
+                                 named colleague receives these words changes how somebody chooses
+                                 them; that rejecting does not apply the change is obvious from the
+                                 title and the button, and was cut. -->
+                            <div class="form-text">The user who initiated this is emailed your reason.</div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" id="rejectCloseBtn" data-bs-dismiss="modal">
+                            Close
+                        </button>
+                        <button type="submit" class="btn btn-soft-danger" id="rejectSubmitBtn">
+                            <i class="bi-x-lg me-1"></i> Reject
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- The two-factor step for the approval itself. Same anatomy as the other approval modals so a
+         checker sees one screen across every flow they decide. -->
+    <div class="modal fade" id="approvalModal" tabindex="-1" role="dialog" aria-hidden="true"
+         aria-labelledby="approvalTitle" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <!-- novalidate: the code boxes carry required, and with two-factor off they are hidden —
+                     native validation would block the submit on fields the user can never fill. -->
+                <form id="approveForm" novalidate>
+                    <div class="modal-header">
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body text-center">
+                        <div class="mb-2">
+                            <img class="avatar avatar-xxl avatar-4x3"
+                                 th:src="@{/svg/illustrations/oc-unlock.svg}"
+                                 alt="" data-hs-theme-appearance="default">
+                            <img class="avatar avatar-xxl avatar-4x3"
+                                 th:src="@{/svg/illustrations-light/oc-unlock.svg}"
+                                 alt="" data-hs-theme-appearance="dark">
+                        </div>
+                        <div class="mb-2">
+                            <h3 class="display-5" id="approvalTitle">Approve change</h3>
+                            <div id="authReferenceDisplayDiv" class="d-none">
+                                <p class="mb-0">We sent a verification code to your email
+                                    with reference <span class="h4" id="verificationCodeSpan"></span>
+                                </p>
+                                <p>Enter the code below</p>
+                            </div>
+                            <!-- Approver has two-factor switched off — there is no code to wait for. -->
+                            <div class="d-none" id="noAuthDisplayDiv">
+                                <p class="mb-0">
+                                    Almost there! Tap Authorize to apply this change
+                                </p>
+                            </div>
+                        </div>
+                        <div id="authInputDisplayDiv" class="d-none">
+                            <div th:replace="~{fragments/otp-input :: otpRow}"></div>
+                            <input type="hidden" name="authCodeInput" id="authCodeInput">
+                            <div class="text-center">
+                                <h5>Haven't received it?</h5>
+                                <div class="row gx-3">
+                                    <div class="col-sm mb-2 mb-sm-0">
+                                        <div class="d-grid">
+                                            <button type="button" id="resendTokenBtn"
+                                                    class="btn btn-sm btn-ghost-primary">
+                                                Resend a new code
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="col-sm">
+                                        <div class="d-grid">
+                                            <button type="button" id="resendTokenAltBtn"
+                                                    class="btn btn-sm btn-ghost-primary">
+                                                Receive the code another way
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <input type="hidden" id="approvalActionIdInput">
+                        <input type="hidden" id="approvalReferenceInput">
+                        <div class="d-flex justify-content-center gap-3 mt-4 confirm-actions">
+                            <button type="button" class="btn btn-white" id="approveCloseBtn" data-bs-dismiss="modal">
+                                <i class="bi-chevron-left"></i> Close
+                            </button>
+                            <button type="submit" class="btn btn-soft-success" id="approveSubmitBtn">
+                                <i class="bi-check2-circle me-1"></i> Authorize
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Confirmation Dialog — cancel request rides confirmationPrompt(), like every other irreversible
+         action in the back office. Inside the content fragment, at its foot, with the other modals. -->
+    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
+</div>
+
+<section layout:fragment="optional">
+    <!-- moment is NOT global: every page that formats a date loads it itself. -->
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/onboarding/change-request-common.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/onboarding/approval-details.js}"></script>
+</section>
+</body>
+</html>

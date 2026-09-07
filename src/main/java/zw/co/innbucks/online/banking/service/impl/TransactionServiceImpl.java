@@ -43,6 +43,7 @@ import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -345,8 +346,39 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
-	public void updateTransactionAsync(Transaction transaction) {
-		put(transaction);
+	public void updateTransactionAsync(Transaction snapshot, TranStatus expectedCurrentStatus) {
+
+		// Lock, then compare, then overlay — all in this one transaction. The lock makes a concurrent
+		// bulk UPDATE (claim, cancel, approval sync) wait for the save rather than land between the
+		// check and the write. put() re-reads the row inside the same persistence context, so it
+		// overlays onto the locked instance.
+		var current = repository.lockById(snapshot.getId());
+
+		if (current.isEmpty()) {
+			log.error("Dropping queued save of transaction {}: row no longer exists", snapshot.getId());
+			return;
+		}
+
+		if (current.get().getStatus() != expectedCurrentStatus) {
+			// The row moved on while this save sat in the queue. Its newer state wins; writing the
+			// snapshot would regress it (the stuck-batch incident: PROCESSING written back over a
+			// completed, bank-answered child). WARN, not ERROR: under a queue backlog the verification
+			// poller legitimately re-verifies a row before its first save lands, and every duplicate
+			// is correctly dropped here — noise, not a fault. The line still names both states so a
+			// genuine regression attempt is recognisable.
+			log.warn("Dropping queued save of transaction {} (batch {}): row is {} but the caller last saw {}; "
+							+ "snapshot wanted {} / {}",
+					snapshot.getId(), snapshot.getBatchId(), current.get().getStatus(), expectedCurrentStatus,
+					snapshot.getStatus(), snapshot.getResponseCode());
+			return;
+		}
+
+		put(snapshot);
+	}
+
+	@Override
+	public int settleAnsweredProcessingChildren(String batchId) {
+		return repository.settleAnsweredProcessingChildren(batchId);
 	}
 
 	@Override
@@ -620,7 +652,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				List<User> approvers;
 				if (isBackOfficeInitiated) {
 					String initiatorGroupId = transaction.getGroupId();
-					if (serviceConfig.isDepartmentSegregationEnabled() && initiatorGroupId != null) {
+					if (systemSettingService.isDepartmentSegregationEnabled() && initiatorGroupId != null) {
 						approvers = userService.getClientUsersByPermissionAndGroup(
 								WebUtil.getParticipantId(), SystemPermission.TRANSFER_APPROVE, initiatorGroupId);
 					} else {
@@ -1098,8 +1130,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	/** TT Email #1 — fires once the request lands in the back-office review queue. */
 	private void notifyBackOfficeOfTelegraphicTransfer(Transaction transaction, String participantName) {
 
-		if (!serviceConfig.isTelegraphicTransferNotificationsEnabled()
-				|| CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferNotificationRecipients())) {
+		var recipients = systemSettingService.getRecipients(RecipientList.TELEGRAPHIC_TRANSFER_NOTIFICATION);
+		if (!systemSettingService.isTelegraphicTransferNotificationsEnabled() || !recipients.hasTo()) {
 			log.warn("TT notifications disabled or no recipients configured — back office NOT emailed for {}",
 					transaction.getId());
 			return;
@@ -1108,10 +1140,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var subject = String.format("New Telegraphic Transfer Request - %s", transaction.getReference());
 		var content = getTelegraphicTransferRequestSubmittedEmailNotification(transaction, participantName);
 		try {
-			notificationService.sendEmail(
-					serviceConfig.getTelegraphicTransferNotificationRecipients().toArray(String[]::new),
-					serviceConfig.getTelegraphicTransferNotificationCcRecipients().toArray(String[]::new),
-					subject, content, true);
+			notificationService.sendEmail(recipients.toArray(), recipients.ccArray(), subject, content, true);
 		} catch (Exception e) {
 			// The review is already committed and queued — a mail outage must not surface as a
 			// failed approval to the client. Back office still sees the request in their list.
@@ -1162,7 +1191,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		transaction.setNarration(String.format("Airtime purchase for %s", normalizedMsisdn));
 
 		// Validate provider product for providers with fixed product catalogues
-		var products = serviceConfig.getAirtimeProducts().get(provider);
+		var products = systemSettingService.getAirtimeProducts().get(provider);
 		if (products != null && !products.isEmpty()) {
 			var selectedProduct = products.stream()
 					.filter(p -> p.getName().equals(transaction.getProviderProduct()))
@@ -1650,11 +1679,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					}
 
 				} else if (ExtendedTypeDto.INTERNAL == tranRequest.getExtendedType()) {
+					// Sent as-is: TRANSFER + INTERNAL is the standard spelling of a wallet-to-wallet
+					// transfer and veengu routes it to the same handler the old PAYMENT + NONE remap
+					// reached — on its integration rail only. With that rail off veengu answers 006
+					// instead of attempting its legacy path, which never worked for online banking
+					// anyway (it needs a per-user profile session this channel does not hold).
 					if (isWalletTransaction(tranRequest.getSourceAccount(), tranRequest.getCurrency())) {
-						var request = SerializationUtils.clone(tranRequest);
-						request.setTransactionType(TransactionTypeDto.PAYMENT);
-						request.setExtendedType(ExtendedTypeDto.NONE);
-						return walletClient.postTransaction(request);
+						return walletClient.postTransaction(tranRequest);
 					}
 
 					if (persistedTransOptional.isPresent()) {
@@ -2050,6 +2081,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				});
 			}
 
+			// Read BEFORE the bank call. This is a database read now (a System Setting with a config
+			// fallback), and anything that can throw between the bank's success and the save below lands
+			// in the catch that marks the row ERROR — a debited RTGS with a record that says it failed and
+			// no MT103 ever queued. Failing here instead means nothing has moved yet.
+			var rtgsNotificationsEnabled = RTGS == tran.getExtendedType()
+					&& systemSettingService.isRtgsNotificationsEnabled();
+
 			var tranResponse = processRequest(tranRequest, Optional.of(tran));
 
 			// ZIPIT is orchestrated by zimswitch-integration across two legs, so its response
@@ -2067,7 +2105,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			if (isSuccessful(tranResponse)) {
 
-				if (RTGS == tran.getExtendedType() && serviceConfig.isRtgsNotificationsEnabled()) {
+				if (rtgsNotificationsEnabled) {
 					tran.setNotificationStatus(NotificationStatus.PENDING);
 				} else {
 					tran.setNotificationStatus(NotificationStatus.NOT_REQUIRED);

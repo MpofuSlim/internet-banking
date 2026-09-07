@@ -22,6 +22,7 @@ import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
@@ -44,6 +45,8 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	// Repository (not ApprovalTierService) on purpose: the service would close a constructor
 	// cycle — ApprovalTierServiceImpl -> UserService -> ParticipantService.
 	final ApprovalTierRepository approvalTierRepository;
+	// Repository (not UserService) for the same reason: UserService -> ParticipantService.
+	final UserRepository userRepository;
 	final AuditEventPublisher auditEventPublisher;
 
 	// @Lazy on the overdraft service: it drags in the BankersRealm Feign client, whose creation
@@ -53,11 +56,13 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	public ParticipantServiceImpl(ParticipantRepository repository,
 	                              @Lazy OverdraftFacilityService overdraftFacilityService,
 	                              ApprovalTierRepository approvalTierRepository,
+	                              UserRepository userRepository,
 	                              AuditEventPublisher auditEventPublisher) {
 
 		this.repository = repository;
 		this.overdraftFacilityService = overdraftFacilityService;
 		this.approvalTierRepository = approvalTierRepository;
+		this.userRepository = userRepository;
 		this.auditEventPublisher = auditEventPublisher;
 	}
 
@@ -184,6 +189,20 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		if (!Objects.equals(participant.getEmail(), request.getEmail())) {
 			changes.add(String.format("email: '%s' -> '%s'", participant.getEmail(), request.getEmail()));
 			participant.setEmail(request.getEmail());
+
+			// An individual profile has exactly one login user and one human behind both records, but
+			// password-reset links and 2FA codes are sent to the USER's email, not the participant's.
+			// Without this sync a corrected email is cosmetic: every security email keeps going to the
+			// old address while this screen shows the new one. Corporate users keep their own personal
+			// emails, so the sync is individual-only.
+			if (ParticipantType.INDIVIDUAL == participant.getParticipantType()) {
+				userRepository.findAllByParticipantId(clientId).forEach(user -> {
+					changes.add(String.format("user email: '%s' -> '%s'",
+							user.getEmail(), request.getEmail()));
+					user.setEmail(request.getEmail());
+					userRepository.saveAndFlush(user);
+				});
+			}
 		}
 
 		// Check and track authType change
@@ -280,6 +299,31 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 			participant.setDiscountingSupplierLimitExpiry(requestedSupplierExpiry);
 		}
 
+		// Rate changes MUST go through this same diff, not just a setter: an empty `changes` list is
+		// rejected as "No changes detected" below, so a rate-only save would be refused outright — and
+		// the audit record is built from this list, so a silent setter is also a silent audit gap.
+		var existingDiscountRate = participant.getDiscountingDiscountRate();
+		var requestedDiscountRate = request.getDiscountingDiscountRate();
+		boolean discountRateChanged = (existingDiscountRate == null) != (requestedDiscountRate == null)
+				|| (existingDiscountRate != null && requestedDiscountRate != null
+						&& existingDiscountRate.compareTo(requestedDiscountRate) != 0);
+		if (discountRateChanged) {
+			changes.add(String.format("discountingDiscountRate: '%s' -> '%s'",
+					existingDiscountRate, requestedDiscountRate));
+			participant.setDiscountingDiscountRate(requestedDiscountRate);
+		}
+
+		var existingFeeRate = participant.getDiscountingFeeRate();
+		var requestedFeeRate = request.getDiscountingFeeRate();
+		boolean feeRateChanged = (existingFeeRate == null) != (requestedFeeRate == null)
+				|| (existingFeeRate != null && requestedFeeRate != null
+						&& existingFeeRate.compareTo(requestedFeeRate) != 0);
+		if (feeRateChanged) {
+			changes.add(String.format("discountingFeeRate: '%s' -> '%s'",
+					existingFeeRate, requestedFeeRate));
+			participant.setDiscountingFeeRate(requestedFeeRate);
+		}
+
 		var existingDebtorLimit = participant.getDiscountingDebtorLimit();
 		var requestedDebtorLimit = request.getDiscountingDebtorLimit();
 		boolean debtorLimitChanged = (existingDebtorLimit == null) != (requestedDebtorLimit == null)
@@ -312,9 +356,27 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 			throw new ValidationException("Supplier limit expiry is required when enabled as a supplier");
 		}
 
+		// A supplier facility must also carry pricing. There is NO global rate fallback any more
+		// (UAT round 1, I5/J3 — credit sets the rate when it sets the limit), so a supplier without
+		// rates is a supplier whose invoices cannot be priced: the client's pricing panel would simply
+		// vanish and the invoice would record no rate at all. Refuse it here rather than let it ship a
+		// blank quote. Checked on the RESULTING state, like the expiry guard above — so an already
+		// enabled supplier must be given rates on its next config save.
+		if (participant.isInvoiceDiscountingSupplierEnabled()
+				&& (participant.getDiscountingDiscountRate() == null
+						|| participant.getDiscountingFeeRate() == null)) {
+			throw new ValidationException(
+					"Discount rate and fee rate are required when enabled as a supplier");
+		}
+
 		// BR-first limit sync: the supplier facility lives in BankersRealm, so the bank's books
 		// update BEFORE anything persists locally. A BR failure throws and rolls the whole save
 		// back — the local limit and the BR facility can never drift.
+		// ⚠️ The rate changes are deliberately NOT in this trigger: BR is not sent a rate today (the
+		// pricing is OB-side indicative record-and-display, and whether p_AddRDLimitClients even takes
+		// one is open question 1.3/2.5 with Dickson). The day it does, `|| discountRateChanged ||
+		// feeRateChanged` MUST join this condition, or a rate-only save leaves the two books disagreeing
+		// — exactly what BR-first exists to prevent.
 		if (participant.isInvoiceDiscountingSupplierEnabled()
 				&& participant.getDiscountingSupplierLimit() != null
 				&& (supplierLimitChanged || bankClientIdChanged || supplierExpiryChanged

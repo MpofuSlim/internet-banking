@@ -3,7 +3,13 @@
 What each back-office role can see and reach. Use this as the single reference when reviewing RBAC.
 
 **Last verified:** July 2026 (re-derived from `SecurityConfig`, `SeededRole`, `sidebar.html` and
-`corporate-client.html` after the permissions/roles migration)
+`corporate-client.html` after the permissions/roles migration), **partially refreshed 2026-08-28** for
+invoice discounting and **2026-09-06** for client dual control: the Roles list, the sidebar rows, the
+URL-guard rules and the in-page guards for both are current.
+
+> ⚠️ **Still stale, flagged rather than silently left:** the ✓/✗ column tables below (sidebar, per-corporate
+> tabs) predate the credit roles and have **no C / CS columns**. Read the Roles table and the URL guards —
+> both current — as authoritative until someone rebuilds the column tables.
 
 > **Read this first.** Back-office access is **permission-based**, not role-name-based. Every URL rule and
 > every sidebar expression checks a **granular authority** (`hasAnyAuthority("ROLE_ADMIN", "BATCH_VIEW")`).
@@ -12,9 +18,21 @@ What each back-office role can see and reach. Use this as the single reference w
 > sidebar expressions. A user's access is exactly the union of the permissions in their assigned roles.
 > Reason about access by **permission**; the role columns below are just the seeded bundles.
 >
-> **Invoice Discounting is NOT in this build.** It ships on `feature/invoice-discounting` — there are no
-> `CREDIT_*` permissions in `SystemPermission`, no IDC URL rules, no IDC sidebar entry and no IDC corporate
-> tab. Rows for it have been removed rather than kept as speculation.
+> **Client dual control IS in this build** (added 2026-09-06). Back-office onboarding and client
+> maintenance — creating a client user, linking or unlinking an account, rewriting approval tiers,
+> editing details or status, granting profile access, onboarding or deleting an individual — are
+> **captured** and applied only after a second officer approves. Its permissions are `ONBOARDING_VIEW` /
+> `ONBOARDING_INITIATE` / `ONBOARDING_APPROVE` and `CLIENT_MAINTAIN_INITIATE` / `CLIENT_MAINTAIN_APPROVE`;
+> it has URL rules, a sidebar entry (**Client Approvals**) and in-page guards. The kill switch
+> `service-config.onboarding-maker-checker-enabled` (**default false**) decides only whether a capture
+> queues or applies immediately — **the permission rules apply either way**.
+>
+> **Invoice Discounting IS in this build** (corrected 2026-08-28 — the note that used to sit here said the
+> opposite and was years out of date). Its permissions are `INVOICE_DISCOUNTING_VIEW` / `_PROCESS` /
+> `_APPROVE` / `_EXPORT` / `_LIMITS` — note the prefix is `INVOICE_DISCOUNTING_*`, never `CREDIT_*` — and it
+> has URL rules, a sidebar entry and a per-corporate tab. The client-facing half is additionally gated by
+> `ClientFeature.INVOICE_DISCOUNTING`, which is a **feature** switch, not an access one: it decides whether
+> a client may submit, never who in the bank may act.
 
 ---
 
@@ -26,15 +44,15 @@ When any of these change, the matrix below needs to be re-checked:
 |---|---|---|
 | **URL guards** (server-side, 403 if denied) | `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java` | Hard access control. Authoritative. Locked by `SecurityConfigCoverageTest`. |
 | **Permission catalog** | `src/main/java/zw/co/innbucks/online/banking/domain/enums/SystemPermission.java` | Every authority that exists, its scope (SYSTEM / BACK_OFFICE / CLIENT / LEGACY) and its domain label. |
-| **Seeded roles** | `src/main/java/zw/co/innbucks/online/banking/domain/enums/SeededRole.java` | The nine bundles inserted at startup. Ops may edit their permission sets at runtime; names are locked. |
+| **Seeded roles** | `src/main/java/zw/co/innbucks/online/banking/domain/enums/SeededRole.java` | The eleven bundles inserted at startup. Ops may edit their permission sets at runtime; names are locked. ⚠️ Seeding uses `postIfNotFound`: a **new** role seeds complete on the next boot, an **existing** role's permission set is never repaired — widening one needs a `docs/db/` grant. |
 | **Sidebar visibility** | `src/main/resources/templates/fragments/sidebar.html` | What appears in the left nav. All `hasAnyAuthority`. |
-| **In-page guards** | `src/main/resources/templates/fragments/corporate-client.html` (per-corporate tabs) and individual page templates | Buttons / tabs / sections inside a page. |
+| **In-page guards** | `src/main/resources/templates/fragments/corporate-client.html` (per-corporate tabs), `fragments/client-change-banner.html` (outstanding-change badges on every client header) and individual page templates | Buttons / tabs / sections inside a page. |
 
 ---
 
 ## Roles
 
-The nine roles seeded by `SeededRole` at startup, with the short codes used in the tables below.
+The eleven roles seeded by `SeededRole` at startup, with the short codes used in the tables below.
 Roles are **data** — a custom role granting the same permissions gets the same access.
 
 | Code | Seeded role | Permissions granted |
@@ -44,18 +62,39 @@ Roles are **data** — a custom role granting the same permissions gets the same
 | **TS** | Teller Supervisor | Teller **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE` |
 | **O** | Operations Officer | `CORPORATES_VIEW`, `TRANSFER_VIEW`, `TRANSFER_INITIATE`, `RTGS_VIEW`, `BATCH_VIEW`, `BATCH_INITIATE` (no ZIMRA), `STP_MESSAGES_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGE_RESUBMIT_INITIATE`, `STP_MESSAGE_REPROCESS_INITIATE`, `STP_MESSAGE_REPAIR_INITIATE` (all three maker halves — repair's INITIATE moved here by ops decision 2026-08-19; every APPROVE half sits with Operations Supervisor) |
 | **OS** | Operations Supervisor | Operations Officer **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE`, `STP_MESSAGE_RESUBMIT_APPROVE`, `STP_MESSAGE_REPROCESS_APPROVE`, `STP_MESSAGE_REPAIR_APPROVE`, `STP_MESSAGES_EXPORT` (maker ≠ checker holds on every verb — nobody approves their own request; the CSV export sits at supervisor — the file carries client account numbers and names out of the system) |
+| **C** | Credit Officer | `INVOICE_DISCOUNTING_VIEW`, `INVOICE_DISCOUNTING_PROCESS`, `CORPORATES_VIEW` — reviews, holds and releases client-submitted invoices. **No `INVOICE_DISCOUNTING_LIMITS_MANAGE`**: reviewing invoices does not carry the right to size the facility they are drawn against |
+| **CS** | Credit Supervisor | Credit Officer **+** `INVOICE_DISCOUNTING_APPROVE`, `INVOICE_DISCOUNTING_EXPORT` (the CSV carries client names and settlement accounts out of the bank, so export sits at supervisor — same split as rules 10 and 13k). Also **no** `_LIMITS_MANAGE` |
 | **IB** | International Banking Officer | `TELEGRAPHIC_TRANSFER_VIEW`, `TELEGRAPHIC_TRANSFER_PROCESS` — telegraphic transfers only |
 | **IBS** | International Banking Supervisor | IB **+** `TELEGRAPHIC_TRANSFER_APPROVE` |
-| **SS** | System Support | **every** back-office `_VIEW` **+** `CORPORATE_USERS_MANAGE`, `PROFILE_ACCESS_MANAGE`, `CORPORATE_DETAILS_MANAGE`, `CORPORATE_ACCOUNTS_MANAGE`, `USERS_MANAGE`, `ZIMRA_PROCESS` |
-| **SSS** | System Support Supervisor | System Support **+** `SYSTEM_SETTINGS_MANAGE`, `APPROVAL_TIERS_MANAGE`, `ROLES_MANAGE`, `DEPARTMENTS_MANAGE`, `RTGS_HOLIDAYS_MANAGE` |
+| **SS** | System Support | **every** back-office `_VIEW` **+** `CORPORATE_USERS_MANAGE`, `PROFILE_ACCESS_MANAGE`, `CORPORATE_DETAILS_MANAGE`, `CORPORATE_ACCOUNTS_MANAGE`, `INDIVIDUALS_MANAGE`, `USERS_MANAGE`, `ZIMRA_PROCESS`, `ONBOARDING_INITIATE`, `CLIENT_MAINTAIN_INITIATE` (the maker half of client dual control rides with the manage permissions it now sits in front of — the same people still capture onboarding and client changes, they simply no longer apply them alone) |
+| **SSS** | System Support Supervisor | System Support **+** `SYSTEM_SETTINGS_MANAGE`, `APPROVAL_TIERS_MANAGE`, `ROLES_MANAGE`, `DEPARTMENTS_MANAGE`, `RTGS_HOLIDAYS_MANAGE`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE` (the checker half, mirroring the STP split — officer captures, supervisor decides. Maker ≠ checker still holds: a supervisor cannot approve their own capture) |
 | **AU** | Auditor | **every** back-office `_VIEW`, and nothing else (read-only everywhere) |
 
 "Every back-office `_VIEW`" = `CORPORATES_VIEW`, `CORPORATE_ACCOUNTS_VIEW`, `CORPORATE_TRANSACTIONS_VIEW`,
 `CORPORATE_AUTHORIZATIONS_VIEW`, `CORPORATE_USERS_VIEW`, `CORPORATE_BENEFICIARIES_VIEW`,
 `CORPORATE_STANDING_ORDERS_VIEW`, `CORPORATE_ZIMRA_VIEW`, `CORPORATE_DETAILS_VIEW`, `PROFILE_ACCESS_VIEW`,
-`TRANSFER_VIEW`, `RTGS_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW`, `BATCH_VIEW`, `ZIMRA_VIEW`, `APPROVAL_TIERS_VIEW`,
+`ONBOARDING_VIEW`, `TRANSFER_VIEW`, `RTGS_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW`, `BATCH_VIEW`, `ZIMRA_VIEW`, `APPROVAL_TIERS_VIEW`,
 `USERS_VIEW`, `ROLES_VIEW`, `DEPARTMENTS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGES_VIEW`, `SYSTEM_SETTINGS_VIEW`,
 `AUDIT_VIEW`.
+
+⚠️ `INVOICE_DISCOUNTING_LIMITS_MANAGE` is held by **no seeded role either** — by request (2026-08-28),
+because the credit team is still confirming who sizes facilities, and a seeded role would have pre-empted
+that by handing the capability to whoever already held the role's name. Grant it per person from
+Admin → Roles; `SeededRoleTest.DELIBERATELY_ADMIN_ONLY` records the decision so the gap reads as
+deliberate rather than as an oversight. Note the consequence: **until it is granted, only `ROLE_ADMIN`
+can set a discounting limit.**
+
+⚠️ **The client dual-control permissions seed only on a FRESH environment.** Seeding never repairs a role
+that already exists, so on a live environment `ONBOARDING_INITIATE` / `CLIENT_MAINTAIN_INITIATE` (makers),
+`ONBOARDING_APPROVE` / `CLIENT_MAINTAIN_APPROVE` (checkers) and `ONBOARDING_VIEW` (watchers) arrive only
+through `docs/db/client-dual-control-role-grants.sql`, which must run **in the deploy window**: the rerouted
+matchers (13g–13j, 39a–39g) stop answering to `CORPORATE_USERS_MANAGE`, `CORPORATE_ACCOUNTS_MANAGE`,
+`CORPORATE_DETAILS_MANAGE`, `PROFILE_ACCESS_MANAGE`, `INDIVIDUALS_MANAGE` and `APPROVAL_TIERS_MANAGE` the
+moment the build starts, so until the grants run those screens answer **Access denied** to everyone but
+`ROLE_ADMIN`. The script grants the maker half to every role already holding one of those manage
+permissions, the checker half to **System Support Supervisor** (edit the role name to match the
+environment — it must not be a role whose members also capture), and `ONBOARDING_VIEW` to Auditor, System
+Support and System Support Supervisor.
 
 ⚠️ `AUDIT_EXPORT` does **not** end in `_VIEW`, so **no seeded role holds it** — not even Auditor. Only
 `ROLE_ADMIN` can export the trail until someone composes a custom role granting it. That is deliberate:
@@ -69,8 +108,9 @@ reading the trail on screen and walking out with a copy of it are different deci
 
 | Menu entry | Path | Guard (besides `ROLE_ADMIN`) | T | TS | O | OS | IB | IBS | SS | SSS | AU |
 |---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **Back Office** (section heading) | — | any of `CORPORATES_VIEW`, `INDIVIDUALS_VIEW`, `TRANSFER_INITIATE`, `TRANSFER_VIEW`, `BATCH_VIEW`, `RTGS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGES_VIEW`, `ZIMRA_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **Back Office** (section heading) | — | any of `CORPORATES_VIEW`, `INDIVIDUALS_VIEW`, `TRANSFER_INITIATE`, `TRANSFER_VIEW`, `BATCH_VIEW`, `RTGS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGES_VIEW`, `ZIMRA_VIEW`, `INVOICE_DISCOUNTING_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW`, `ONBOARDING_VIEW`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE`, `ONBOARDING_INITIATE`, `CLIENT_MAINTAIN_INITIATE` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Corporates | `/back-office/clients/corporates` | `CORPORATES_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
+| Client Approvals | `/back-office/onboarding/approvals` | any of `ONBOARDING_VIEW`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE`, `ONBOARDING_INITIATE`, `CLIENT_MAINTAIN_INITIATE` — capturers see it too: a maker needs somewhere to see what became of their own captures |   |   |   |   |   |   | ✓ | ✓ | ✓ |
 | Transfers → RTGS Transfer | `/back-office/transfer/rtgs` | `TRANSFER_INITIATE` | ✓ | ✓ | ✓ | ✓ |   |   |   |   |   |
 | Transactions | `/back-office/transactions` | `TRANSFER_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | Batch Payments | `/back-office/batch-payments` | `BATCH_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
@@ -119,6 +159,18 @@ the Corporates **list** in the sidebar and can open it — but clicking through 
 bare landing renders the Accounts tab and needs `CORPORATE_ACCOUNTS_VIEW`. That is intended (the list is what
 they need to look a client up), but it is a rough edge worth knowing before someone reports it as a bug.
 
+Client dual control adds three in-page guards and **no new tab** — the tab strip is unchanged.
+
+| Guard | Where | Authority (besides `ROLE_ADMIN`) | T | TS | O | OS | IB | IBS | SS | SSS | AU |
+|---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Outstanding-change badges in the client header line ("N awaiting approval" / "not applied") | `fragments/client-change-banner.html`, included by **both** `corporate-client.html` and `individual-client.html`, so it shows on every tab | any of `ONBOARDING_VIEW`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE`, `ONBOARDING_INITIATE`, `CLIENT_MAINTAIN_INITIATE` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| **Client approvals** dashboard card | `backoffice/index.html` | the same five |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| **Approve** / **Reject** buttons on a request | `backoffice/onboarding/approval-details.html` | `ONBOARDING_APPROVE` **or** `CLIENT_MAINTAIN_APPROVE` |   |   |   |   |   |   |   | ✓ |   |
+
+A watcher (`ONBOARDING_VIEW` only) or a maker opens a request and sees no decision buttons; **Cancel
+request** is revealed by the page's script to the maker who captured it. Hiding is the courtesy — rule 13h
+is the control.
+
 ---
 
 ## URL guards — server-side (authoritative)
@@ -149,8 +201,17 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 13d | POST | `/api/back-office/stp/message-actions/initiate/approval`, `.../approve`, `.../reject`, `.../resend-token`, `.../resendToken/alternateChannel` | any of `STP_MESSAGE_RESUBMIT_APPROVE` / `STP_MESSAGE_REPAIR_APPROVE` / `STP_MESSAGE_REPROCESS_APPROVE` — the checker halves share the decision endpoints; the service routes each request to ITS action's permission. The two resend-token routes issue the checker's own 2FA code, so they share the checker authorities |
 | 13e | POST | `/api/back-office/stp/message-actions/*/cancel` | any of the three `STP_MESSAGE_*_INITIATE` — a maker withdrawing their own request (service enforces maker-only) |
 | 13f | GET | `/api/back-office/stp/message-actions/**` | `STP_MESSAGES_VIEW` (pending-action panel, row badges, work-queue tiles) |
-| 13g | GET | `/api/back-office/stp/messages/export` | `STP_MESSAGES_EXPORT` — **must precede 13h**, or an `STP_MESSAGES_VIEW` holder could walk out with the file (same split as rule 10) |
-| 13h | GET | `/back-office/stp/messages`, `/back-office/stp/messages/**` (standalone message details), `/api/back-office/stp/messages/**` | `STP_MESSAGES_VIEW` — **GET only**: every mutation above carries its own explicit rule; non-GET falls through to the back-office backstop |
+| 13g | POST | `/api/back-office/onboarding/client/*/user`, `.../onboarding/client/*/account` | `ONBOARDING_INITIATE` — a maker capturing a new client user or an account link. `BackOfficeOnboardingApiController` carries **no** `@PreAuthorize`: these matchers **are** the maker/checker gate, and `SecurityConfigCoverageTest` pins them as whole rule text |
+| 13h | POST | `/api/back-office/onboarding/requests/initiate/approval`, `.../approve`, `.../reject`, `.../resend-token`, `.../resendToken/alternateChannel` | `ONBOARDING_APPROVE` **or** `CLIENT_MAINTAIN_APPROVE` — the queue mixes both families, so the decision endpoints take either and the service routes each request to its own action's permission (same shape as 13d). The two resend-token routes issue the checker's own 2FA code |
+| 13i | POST | `/api/back-office/onboarding/requests/*/cancel` | `ONBOARDING_INITIATE` **or** `CLIENT_MAINTAIN_INITIATE` — a maker withdrawing their own capture (service enforces maker-only) |
+| 13j | GET | `/back-office/onboarding/approvals`, `/back-office/onboarding/approvals/*` (the request page the approver emails link to), `/api/back-office/onboarding/requests/**` (queue, one request, header counts, per-client badges) | any of `ONBOARDING_VIEW`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE`, `ONBOARDING_INITIATE`, `CLIENT_MAINTAIN_INITIATE` — capturers read it too: a maker needs to see what became of their own captures. **GET only**, and it must stay **below** 13h — a verb-less variant would hand approve and reject to anyone who can read the queue |
+| 13k | GET | `/api/back-office/stp/messages/export` | `STP_MESSAGES_EXPORT` — **must precede 13l**, or an `STP_MESSAGES_VIEW` holder could walk out with the file (same split as rule 10) |
+| 13l | GET | `/back-office/stp/messages`, `/back-office/stp/messages/**` (standalone message details), `/api/back-office/stp/messages/**` | `STP_MESSAGES_VIEW` — **GET only**: every mutation above carries its own explicit rule; non-GET falls through to the back-office backstop |
+| 13m | GET | `/api/back-office/invoice-discounting/export` | `INVOICE_DISCOUNTING_EXPORT` — **must precede 13n**, or a viewer could walk out with client names and settlement accounts (same split as rules 10 and 13k) |
+| 13n | GET | `/back-office/invoice-discounting/**` + API, `/back-office/suppliers/**` + API, `/back-office/debtors/**` + API | `INVOICE_DISCOUNTING_VIEW` — **GET only**, and wider than its name suggests: it opens the whole supplier and debtor book, not just the invoice queue |
+| 13o | POST | `/api/back-office/invoice-discounting/*/approve` | `INVOICE_DISCOUNTING_APPROVE` — the bank-side decision, dual control (the reviewer may not also approve) |
+| 13p | POST | `/api/back-office/invoice-discounting/*/reject` | `INVOICE_DISCOUNTING_PROCESS` **or** `INVOICE_DISCOUNTING_APPROVE` — mirrors rule 16. Dual control exists to stop one person paying money **out**, not to stop one person refusing |
+| 13q | any | `/api/back-office/invoice-discounting/**` | `INVOICE_DISCOUNTING_PROCESS` (review / hold / release / retry disbursement) |
 | 14 | GET | `/back-office/transactions/telegraphic-transfer/**` + API | `TELEGRAPHIC_TRANSFER_VIEW` |
 | 15 | POST | `/api/back-office/transactions/telegraphic-transfer/*/approve` | `TELEGRAPHIC_TRANSFER_APPROVE` |
 | 16 | POST | `/api/back-office/transactions/telegraphic-transfer/*/reject` | `TELEGRAPHIC_TRANSFER_PROCESS` **or** `TELEGRAPHIC_TRANSFER_APPROVE` |
@@ -177,19 +238,27 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 37 | GET | `/back-office/clients/corporates/*/zimra` | `CORPORATE_ZIMRA_VIEW` |
 | 38 | GET | `/back-office/clients/corporates/*/accounts`, `/back-office/clients/corporates/*` | `CORPORATE_ACCOUNTS_VIEW` (the bare landing renders the accounts tab) |
 | 39 | GET | `/back-office/clients/**` | `CORPORATES_VIEW` (the corporates + individuals lists) |
+| 39a | PUT | `/api/back-office/client/*/approval-tiers` | `ONBOARDING_INITIATE` — **was `APPROVAL_TIERS_MANAGE`** (rule 41). Capturing and deciding must be separately grantable, so a capture never answers to the screen's old manage permission. ⚠️ With the kill switch OFF `submit()` additionally demands the operation's ORIGINAL permission (`BackOfficeOperation.legacyPermission` — here `APPROVAL_TIERS_MANAGE`), so a System Support officer holding only the capture authority is still refused, exactly as on 1.2.8 |
+| 39b | POST / PUT / DELETE | `/api/back-office/client/*/user/*/profile-access`, `.../profile-access/*/permissions`, `.../profile-access/*/status`, `.../profile-access/*` | `CLIENT_MAINTAIN_INITIATE` — **was `PROFILE_ACCESS_MANAGE`** (rule 43). The read rule 42 is unchanged |
+| 39c | PUT / DELETE | `/api/back-office/client/*/user/status`, `.../user/*/details`, `.../user/*/permissions`, `.../user/*/delete` | `CLIENT_MAINTAIN_INITIATE` — **was `CORPORATE_USERS_MANAGE`** (rule 45); creating a client user moved to 13g |
+| 39d | PUT / POST | `/api/back-office/client/*/details`, `/api/back-office/client/status`, `/api/back-office/client/*/convert-to-individual` | `CLIENT_MAINTAIN_INITIATE` — **was `CORPORATE_DETAILS_MANAGE`** (rule 49), and `INDIVIDUALS_MANAGE` for the conversion |
+| 39e | DELETE | `/api/back-office/accounts/client/*/account/*` | `CLIENT_MAINTAIN_INITIATE` — unlinking an account; **was `CORPORATE_ACCOUNTS_MANAGE`** (rule 52). Linking one is 13g |
+| 39f | POST | `/api/back-office/individual` | `ONBOARDING_INITIATE` — creating an individual issues that person login credentials in the same call, so it is a capture like any other onboarding step, not individual administration |
+| 39g | PUT / DELETE | `/api/back-office/individual/*/details`, `.../individual/*/status`, `.../individual/*/user/status`, `/api/back-office/individual/*` | `CLIENT_MAINTAIN_INITIATE` — **was `INDIVIDUALS_MANAGE`** |
 | 40 | GET | `/api/back-office/client/*/approval-tiers/**` | `APPROVAL_TIERS_VIEW` |
-| 41 | any | `/api/back-office/client/*/approval-tiers/**` | `APPROVAL_TIERS_MANAGE` |
+| 41 | any | `/api/back-office/client/*/approval-tiers/**` | `APPROVAL_TIERS_MANAGE` — the tier save is captured by 39a, so nothing non-GET reaches this today |
 | 42 | GET | `/api/back-office/client/*/user/*/profile-access`, `.../profile-access/**` | `PROFILE_ACCESS_VIEW` — must precede the generic user rules; granting a second profile is a bigger deal than editing details |
-| 43 | any | `/api/back-office/client/*/user/*/profile-access`, `.../profile-access/**` | `PROFILE_ACCESS_MANAGE` |
+| 43 | any | `/api/back-office/client/*/user/*/profile-access`, `.../profile-access/**` | `PROFILE_ACCESS_MANAGE` — every profile-access mutation is captured by 39b, so this matches no live endpoint today |
 | 44 | GET | `/api/back-office/client/*/user/**` | `CORPORATE_USERS_VIEW` |
-| 45 | any | `/api/back-office/client/*/user/**` | `CORPORATE_USERS_MANAGE` |
+| 45 | any | `/api/back-office/client/*/user/**` | `CORPORATE_USERS_MANAGE` — after 39c this is the password reset only, which is deliberately **not** captured |
 | 46 | GET | `/api/back-office/client/*/beneficiary/**` | `CORPORATE_BENEFICIARIES_VIEW` |
 | 47 | GET | `/api/back-office/client/*/standing-order/**` | `CORPORATE_STANDING_ORDERS_VIEW` |
+| 47a | any | `/api/back-office/client/*/invoice-discounting` | `INVOICE_DISCOUNTING_LIMITS_MANAGE` — PUT-only controller, so this gates the write and nothing else; the tab's own GET is rule 13n's sibling at `/back-office/clients/corporates/*/invoice-discounting` on `INVOICE_DISCOUNTING_VIEW`. **This one matcher IS the credit-team separation** (see role **CL**), pinned by `SecurityConfigCoverageTest` |
 | 48 | GET | `/api/back-office/client/**` | `CORPORATES_VIEW` |
-| 49 | any | `/api/back-office/client/**` | `CORPORATE_DETAILS_MANAGE` (corporate details + status updates) |
+| 49 | any | `/api/back-office/client/**` | `CORPORATE_DETAILS_MANAGE` — details and status updates are captured by 39d, so this is now the catch-all for anything else appearing under `/api/back-office/client/**` |
 | 50 | GET | `/api/back-office/accounts/*/details` | `TRANSFER_INITIATE` **or** `CORPORATE_ACCOUNTS_VIEW` (account inquiry also serves the transfer capture form) |
 | 51 | GET | `/api/back-office/accounts/**` | `CORPORATE_ACCOUNTS_VIEW` |
-| 52 | any | `/api/back-office/accounts/**` | `CORPORATE_ACCOUNTS_MANAGE` |
+| 52 | any | `/api/back-office/accounts/**` | `CORPORATE_ACCOUNTS_MANAGE` — the unlink is captured by 39e and the link moved to 13g, so this matches no live endpoint today |
 | 53 | any | `/back-office/**`, `/api/back-office/**` | **Back-office backstop** — any back-office `_VIEW` authority (built from the enum, so new domains are covered automatically). Every back-office role grants at least one, so this admits exactly the back-office population and excludes client users. |
 | 54 | any | `/admin/**`, `/api/admin/**` | **Admin backstop** — a `_VIEW` from the admin-section domains only (`Back office users`, `Roles`, `Departments`, `System settings`). Deliberately **tighter** than the back-office backstop: an unmatched future `/admin` endpoint must not be reachable by, say, a Teller. |
 | 55 | any | `/accounts/**`, `/batch-payments/**`, `/service-request-batches/**`, `/transactions/**`, `/transfer/**`, `/beneficiaries/**`, `/payment/**`, `/profiles/**`, `/api/client/**` | `hasRole("CLIENT")` |
@@ -226,7 +295,18 @@ fall through to rule 56 (authenticated).
    processor — a check inside the service, not in `SecurityConfig`. Holding both
    `TELEGRAPHIC_TRANSFER_PROCESS` and `_APPROVE` does not let one person do both legs on the same transfer.
 
-6. **`ROLE_ADMIN` ≠ `ROLE_BACK_OFFICE_ADMIN`.** `ROLE_ADMIN` is the hardcoded break-glass authority in every
+6. **The dual-control kill switch does not gate the permissions — but OFF re-imposes the old ones.**
+   `service-config.onboarding-maker-checker-enabled` (default **false**, ships dark) decides only whether a
+   capture queues for a second officer or applies immediately. With it OFF there is no checker, so `submit()`
+   also requires the permission the screen demanded before dual control (`BackOfficeOperation.legacyPermission`,
+   type-aware: an individual's record answers to `INDIVIDUALS_MANAGE`) — the grant script hands the capture
+   authority to every role that held ANY of the six old manage permissions, and without this rule a single
+   officer could apply every client change on day one. Rules 13g–13j and 39a–39g demand the capture
+   and approve authorities **either way**, so the grant script runs at every deploy, flag on or off, and a
+   maker holding only the old `*_MANAGE` permission is denied whether or not dual control is switched on.
+   Maker ≠ checker is enforced in the service (as with telegraphic transfer, quirk 5), not in `SecurityConfig`.
+
+7. **`ROLE_ADMIN` ≠ `ROLE_BACK_OFFICE_ADMIN`.** `ROLE_ADMIN` is the hardcoded break-glass authority in every
    rule. `ROLE_BACK_OFFICE_ADMIN` is a legacy bundle that nothing checks (see quirk 4) — granting it confers
    nothing.
 

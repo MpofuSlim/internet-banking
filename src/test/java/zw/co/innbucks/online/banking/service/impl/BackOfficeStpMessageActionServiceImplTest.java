@@ -20,7 +20,6 @@ import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
@@ -78,7 +77,6 @@ class BackOfficeStpMessageActionServiceImplTest {
 	@Mock private AuditEventPublisher               auditEventPublisher;
 	@Mock private NotificationService               notificationService;
 	@Mock private UserService                       userService;
-	@Mock private ServiceConfig                     serviceConfig;
 	@Mock private SystemSettingService              systemSettingService;
 
 	@Captor private ArgumentCaptor<QueuedAction>                 queuedActionCaptor;
@@ -95,7 +93,7 @@ class BackOfficeStpMessageActionServiceImplTest {
 		var approvalDelegator = new ApprovalDelegator(actionService, authorizationService, auditEventPublisher);
 		service = new BackOfficeStpMessageActionServiceImpl(repository, trustlinkClient, actionService,
 				authorizationService, approvalDelegator, auditEventPublisher, notificationService,
-				userService, serviceConfig, systemSettingService, new ObjectMapper());
+				userService, systemSettingService, new ObjectMapper());
 
 		// The crud base's put() re-reads by id before merging, so findById must hand back whatever
 		// was last saved - a stand-in for the row the database would hold.
@@ -206,7 +204,7 @@ class BackOfficeStpMessageActionServiceImplTest {
 			when(repository.findFirstBySwiftMessageIdAndStatus(any(), any())).thenReturn(Optional.empty());
 			when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode(ResponseCodes.SUCCESS).build());
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 			when(userService.getClientUsersByPermissionAndGroup(any(),
 					eq(SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE), eq("ops-team"))).thenReturn(List.of());
 
@@ -938,7 +936,7 @@ class BackOfficeStpMessageActionServiceImplTest {
 		@BeforeEach
 		void approverInOperations() {
 
-			lenient().when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			lenient().when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 		}
 
 		@Test
@@ -964,7 +962,7 @@ class BackOfficeStpMessageActionServiceImplTest {
 		@DisplayName("does not scope when segregation is switched off")
 		void noScopingWhenSegregationOff() {
 
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(false);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(false);
 			MockSecurityContext.setUserWithIdPermissionsAndGroup(CHECKER_ID, "group-ops",
 					SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE);
 			when(repository.findAllByStatusOrderByCreatedAsc(any())).thenReturn(List.of());

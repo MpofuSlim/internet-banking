@@ -47,6 +47,7 @@ import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -99,6 +100,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	final TransactionTemplate        transactionTemplate;
 	final ApprovalDelegator          approvalDelegator;
 	final AuditEventPublisher        auditEventPublisher;
+	final SystemSettingService       systemSettingService;
 
 	// REQUIRES_NEW template so the direct-execution transaction commits before it is dispatched (see
 	// executeOrderLocked). Built lazily from the injected template's manager rather than a @Bean /
@@ -597,14 +599,14 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			throw new ValidationException("End date must be on or after start date");
 		}
 
-		int maxMonths = serviceConfig.getStandingOrderMaxMonths();
+		int maxMonths = systemSettingService.getStandingOrderMaxMonths();
 		if (order.getEndDate() != null
 				&& order.getEndDate().isAfter(order.getStartDate().plusMonths(maxMonths))) {
-			throw new ValidationException(
-					String.format("End date cannot exceed %d months from start date", maxMonths));
+			throw new ValidationException(String.format("End date cannot exceed %d %s from start date",
+					maxMonths, maxMonths == 1 ? "month" : "months"));
 		}
 
-		int maxOccurrences = serviceConfig.getStandingOrderMaxOccurrences();
+		int maxOccurrences = systemSettingService.getStandingOrderMaxOccurrences();
 		if (order.getTotalOccurrences() != null && order.getTotalOccurrences() > maxOccurrences) {
 			throw new ValidationException(
 					String.format("Maximum %d occurrences allowed", maxOccurrences));

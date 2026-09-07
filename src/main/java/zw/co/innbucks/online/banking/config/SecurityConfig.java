@@ -145,6 +145,39 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.GET, "/api/back-office/stp/message-actions/**")
 							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGES_VIEW")
 
+						// ---- client change requests (dual control over onboarding and client maintenance).
+						// Capturing a change and deciding it are different authorities and must never be
+						// satisfiable by the same permission, or four eyes collapses back into two.
+						// BackOfficeOnboardingApiController carries NO method annotations — these matchers
+						// ARE the maker/checker gate, so deleting or reordering one silently removes it.
+						//
+						// The onboarding captures sit behind ONBOARDING_INITIATE; the maintenance captures
+						// keep their own screens' rules further down (a maintenance capture is posted to the
+						// endpoint it always was), and the decision endpoints below accept EITHER approve
+						// authority because the queue mixes both families — the service still routes each
+						// request to its own action's permission. Cancel is the MAKER withdrawing their own
+						// capture, so the capture authorities gate it.
+						// ROLE_ADMIN rides every rule as the house break-glass; the authorization service
+						// honours it too, so the URL gate and the service gate agree. ----
+						.requestMatchers(HttpMethod.POST, "/api/back-office/onboarding/client/*/user",
+								"/api/back-office/onboarding/client/*/account")
+							.hasAnyAuthority("ROLE_ADMIN", "ONBOARDING_INITIATE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/onboarding/requests/initiate/approval",
+								"/api/back-office/onboarding/requests/approve",
+								"/api/back-office/onboarding/requests/reject",
+								"/api/back-office/onboarding/requests/resend-token",
+								"/api/back-office/onboarding/requests/resendToken/alternateChannel")
+							.hasAnyAuthority("ROLE_ADMIN", "ONBOARDING_APPROVE", "CLIENT_MAINTAIN_APPROVE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/onboarding/requests/*/cancel")
+							.hasAnyAuthority("ROLE_ADMIN", "ONBOARDING_INITIATE", "CLIENT_MAINTAIN_INITIATE")
+						// Reading the queue is open to capturers as well as approvers: a maker needs to see
+						// what became of their own captures, and the queue is the only place that says so.
+						.requestMatchers(HttpMethod.GET, "/back-office/onboarding/approvals",
+								"/back-office/onboarding/approvals/*",
+								"/api/back-office/onboarding/requests/**")
+							.hasAnyAuthority("ROLE_ADMIN", "ONBOARDING_VIEW", "ONBOARDING_APPROVE",
+									"CLIENT_MAINTAIN_APPROVE", "ONBOARDING_INITIATE", "CLIENT_MAINTAIN_INITIATE")
+
 						// ---- STP messages portal (read view of the MT103 traffic, proxied to
 						// trustlink-integration). GET only on purpose: the non-GET methods deliberately
 						// fall through to the back office backstop rather than being handed to a VIEW
@@ -160,14 +193,23 @@ public class SecurityConfig {
 						// ---- invoice discounting review queue (client-submitted). Lists, suppliers
 						// and debtors are read; review/hold/release are maker actions; approve/reject
 						// are the supervisor decision. ----
+						// ABOVE the view rule on purpose — first match wins, and taking a copy of
+						// client names and settlement accounts out of the bank is its own permission.
+						.requestMatchers(HttpMethod.GET, "/api/back-office/invoice-discounting/export")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_EXPORT")
 						.requestMatchers(HttpMethod.GET,
 								"/back-office/invoice-discounting/**", "/api/back-office/invoice-discounting/**",
 								"/back-office/suppliers/**", "/api/back-office/suppliers/**",
 								"/back-office/debtors/**", "/api/back-office/debtors/**")
 							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_VIEW")
-						.requestMatchers(HttpMethod.POST,
-								"/api/back-office/invoice-discounting/*/approve", "/api/back-office/invoice-discounting/*/reject")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/invoice-discounting/*/approve")
 							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_APPROVE")
+						// Reject stays open to EITHER, mirroring telegraphic transfers below: dual control
+						// exists to stop one person paying money OUT, not to stop one person refusing. An
+						// officer who may hold an invoice may also turn it down outright — and before this,
+						// the Reject button rendered for officers and answered them with Access denied.
+						.requestMatchers(HttpMethod.POST, "/api/back-office/invoice-discounting/*/reject")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_PROCESS", "INVOICE_DISCOUNTING_APPROVE")
 						.requestMatchers("/api/back-office/invoice-discounting/**")
 							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_PROCESS")
 
@@ -255,6 +297,50 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.GET, "/back-office/clients/**")
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATES_VIEW")
 
+						// ---- client mutations that now CAPTURE a change instead of applying one. Each needs
+						// the capture authority rather than the screen's old manage permission, because
+						// capturing and deciding must be separately grantable — if one permission satisfied
+						// both, four eyes would collapse back into two for anyone holding it. These rules
+						// sit ABOVE the per-screen rules below, which still gate everything else on those
+						// screens (reads, and the password reset that is deliberately not captured).
+						//
+						// The old manage permissions no longer reach these paths, so the people who hold
+						// them need the capture authority granted before this deploys, or the screens they
+						// use every day answer Access denied. See
+						// docs/db/client-dual-control-role-grants.sql. ----
+						.requestMatchers(HttpMethod.PUT, "/api/back-office/client/*/approval-tiers")
+							.hasAnyAuthority("ROLE_ADMIN", "ONBOARDING_INITIATE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/client/*/user/*/profile-access")
+							.hasAnyAuthority("ROLE_ADMIN", "CLIENT_MAINTAIN_INITIATE")
+						.requestMatchers(HttpMethod.PUT, "/api/back-office/client/*/user/*/profile-access/*/permissions",
+								"/api/back-office/client/*/user/*/profile-access/*/status")
+							.hasAnyAuthority("ROLE_ADMIN", "CLIENT_MAINTAIN_INITIATE")
+						.requestMatchers(HttpMethod.DELETE, "/api/back-office/client/*/user/*/profile-access/*")
+							.hasAnyAuthority("ROLE_ADMIN", "CLIENT_MAINTAIN_INITIATE")
+						.requestMatchers(HttpMethod.PUT, "/api/back-office/client/*/user/status",
+								"/api/back-office/client/*/user/*/details",
+								"/api/back-office/client/*/user/*/permissions")
+							.hasAnyAuthority("ROLE_ADMIN", "CLIENT_MAINTAIN_INITIATE")
+						.requestMatchers(HttpMethod.DELETE, "/api/back-office/client/*/user/*/delete")
+							.hasAnyAuthority("ROLE_ADMIN", "CLIENT_MAINTAIN_INITIATE")
+						.requestMatchers(HttpMethod.PUT, "/api/back-office/client/*/details",
+								"/api/back-office/client/status")
+							.hasAnyAuthority("ROLE_ADMIN", "CLIENT_MAINTAIN_INITIATE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/client/*/convert-to-individual")
+							.hasAnyAuthority("ROLE_ADMIN", "CLIENT_MAINTAIN_INITIATE")
+						.requestMatchers(HttpMethod.DELETE, "/api/back-office/accounts/client/*/account/*")
+							.hasAnyAuthority("ROLE_ADMIN", "CLIENT_MAINTAIN_INITIATE")
+						// Creating an individual issues that person login credentials in the same call, so
+						// it is a capture like any other onboarding step, not an individual-admin action.
+						.requestMatchers(HttpMethod.POST, "/api/back-office/individual")
+							.hasAnyAuthority("ROLE_ADMIN", "ONBOARDING_INITIATE")
+						.requestMatchers(HttpMethod.PUT, "/api/back-office/individual/*/details",
+								"/api/back-office/individual/*/status",
+								"/api/back-office/individual/*/user/status")
+							.hasAnyAuthority("ROLE_ADMIN", "CLIENT_MAINTAIN_INITIATE")
+						.requestMatchers(HttpMethod.DELETE, "/api/back-office/individual/*")
+							.hasAnyAuthority("ROLE_ADMIN", "CLIENT_MAINTAIN_INITIATE")
+
 						// ---- corporates: APIs (per-resource before the generic client API catch-alls) ----
 						.requestMatchers(HttpMethod.GET, "/api/back-office/client/*/approval-tiers/**")
 							.hasAnyAuthority("ROLE_ADMIN", "APPROVAL_TIERS_VIEW")
@@ -277,9 +363,13 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_BENEFICIARIES_VIEW")
 						.requestMatchers(HttpMethod.GET, "/api/back-office/client/*/standing-order/**")
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_STANDING_ORDERS_VIEW")
-						// corporate invoice discounting config update (maker action)
+						// Corporate invoice discounting config update (limit, expiry, bank client id). PUT-only
+						// controller, so this matcher gates the write and nothing else — the tab's own GET is
+						// matched above on INVOICE_DISCOUNTING_VIEW and is unaffected. LIMITS rather than
+						// PROCESS is the whole credit-team separation: sizing a facility and reviewing the
+						// invoices drawn against it are different people.
 						.requestMatchers("/api/back-office/client/*/invoice-discounting")
-							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_PROCESS")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_LIMITS_MANAGE")
 						// ---- individuals (retail): APIs. The list reuses the type-parameterised client API, so
 						// its INDIVIDUAL path must precede the CORPORATES_VIEW catch-all below. Onboarding and
 						// individual administration live on their own /back-office/individual endpoints — the
@@ -290,12 +380,6 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.GET, "/api/back-office/individual/**")
 							.hasAnyAuthority("ROLE_ADMIN", "INDIVIDUALS_VIEW")
 						.requestMatchers("/api/back-office/individual/**")
-							.hasAnyAuthority("ROLE_ADMIN", "INDIVIDUALS_MANAGE")
-
-						// ---- convert a corporate to an individual: gated on the individual-management
-						// permission, since the outcome is an individual profile. Must precede the corporate
-						// client catch-alls below, which would otherwise claim it for CORPORATE_DETAILS_MANAGE ----
-						.requestMatchers(HttpMethod.POST, "/api/back-office/client/*/convert-to-individual")
 							.hasAnyAuthority("ROLE_ADMIN", "INDIVIDUALS_MANAGE")
 
 						.requestMatchers(HttpMethod.GET, "/api/back-office/client/**")

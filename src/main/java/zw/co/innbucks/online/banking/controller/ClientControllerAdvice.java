@@ -71,6 +71,22 @@ public class ClientControllerAdvice {
 		return clientAccountService.hasCashRequestAccounts(user.getParticipantId());
 	}
 
+	// Whether this client is enabled as a discounting supplier. Gates the Invoice Discounting nav entry,
+	// which sits behind BOTH this and ClientFeature.INVOICE_DISCOUNTING — the same two layers the page
+	// guard applies, so a visible link and a reachable page can never disagree. Read from the participant
+	// rather than the principal on purpose: the principal is built at login, and the credit team enabling
+	// a supplier mid-session must not leave that client staring at a menu with no way in until they next
+	// sign out. Hiding is presentation only; ClientInvoiceDiscountingController refuses regardless.
+	@ModelAttribute("isInvoiceDiscountingSupplier")
+	public boolean isInvoiceDiscountingSupplier() {
+		var auth = SecurityContextHolder.getContext().getAuthentication();
+		if (auth == null || !(auth.getPrincipal() instanceof AuthenticatedUser user)) return false;
+		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))) return false;
+		return participantRepository.findById(user.getParticipantId())
+				.map(zw.co.innbucks.online.banking.domain.model.Participant::isInvoiceDiscountingSupplierEnabled)
+				.orElse(false);
+	}
+
 	@ModelAttribute("hasZimraAccounts")
 	public boolean hasZimraAccounts() {
 		var auth = SecurityContextHolder.getContext().getAuthentication();

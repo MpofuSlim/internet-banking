@@ -378,7 +378,7 @@ class ServiceUtilsTest {
 			request.setReason("<a href='http://evil.example'>Approve here</a>");
 
 			String body = ServiceUtils.getStpMessageActionApprovalRequiredEmailNotification(
-					request, "Jane <b>Maker</b>", BASE_URL);
+					request, "Jane <b>Maker</b>");
 
 			assertThat(body).doesNotContain("<a href='http://evil.example'>");
 			assertThat(body).contains("&lt;a href=&#39;http://evil.example&#39;&gt;");
@@ -391,34 +391,27 @@ class ServiceUtilsTest {
 			request.setFailureMessage("<script>alert(1)</script> wrong beneficiary");
 
 			String body = ServiceUtils.getStpMessageActionRejectedEmailNotification(
-					request, "Sam <i>Checker</i>", BASE_URL);
+					request, "Sam <i>Checker</i>");
 
 			assertThat(body).doesNotContain("<script>alert(1)</script>");
 			assertThat(body).contains("&lt;script&gt;alert(1)&lt;/script&gt;");
 			assertThat(body).doesNotContain("Sam <i>Checker</i>");
 		}
 
-		// The deep link is CLICKED, so a hardcoded host would walk a UAT approver into production.
+		// Back-office staff are trained never to follow a link in an email that asks them to sign in,
+		// so the notice names where to look and prints the site address as plain text — no anchor.
+		// (These two carried deep links until 2026-09-07, the only emails in the app that did.)
 		@Test
-		void deepLinksUseTheConfiguredBaseUrl() {
+		void carriesNoClickableLink() {
 			String approval = ServiceUtils.getStpMessageActionApprovalRequiredEmailNotification(
-					actionRequest(), "Jane Maker", BASE_URL);
+					actionRequest(), "Jane Maker");
 			String rejected = ServiceUtils.getStpMessageActionRejectedEmailNotification(
-					actionRequest(), "Sam Checker", BASE_URL);
+					actionRequest(), "Sam Checker");
 
-			assertThat(approval).contains("https://uat.example.co.zw/back-office/stp/messages/msg-1");
-			assertThat(rejected).contains("https://uat.example.co.zw/back-office/stp/messages/msg-1");
-			assertThat(approval).doesNotContain("https://banking.innbucks.co.zw/back-office");
-			assertThat(rejected).doesNotContain("https://banking.innbucks.co.zw/back-office");
-		}
-
-		@Test
-		void deepLinkToleratesABaseUrlWithoutATrailingSlash() {
-			String body = ServiceUtils.getStpMessageActionApprovalRequiredEmailNotification(
-					actionRequest(), "Jane Maker", "https://uat.example.co.zw");
-
-			assertThat(body).contains("https://uat.example.co.zw/back-office/stp/messages/msg-1");
-			assertThat(body).doesNotContain("co.zwback-office");
+			assertThat(approval).doesNotContain("<a href");
+			assertThat(rejected).doesNotContain("<a href");
+			assertThat(approval).contains("login to the back office portal").contains("<p>https://banking.innbucks.co.zw</p>");
+			assertThat(rejected).contains("login to the back office portal").contains("<p>https://banking.innbucks.co.zw</p>");
 		}
 	}
 }

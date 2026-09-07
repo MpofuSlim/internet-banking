@@ -16,8 +16,11 @@ import zw.co.innbucks.core.dto.trustlink.HolidayDto;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.dto.NotificationRecipients;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.service.BackOfficeStpHolidayService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
@@ -48,11 +51,13 @@ class ReportsProcessorTest {
 	@Mock private TransactionService transactionService;
 	@Mock private ServiceConfig serviceConfig;
 	@Mock private BackOfficeStpHolidayService holidayService;
+	@Mock private SystemSettingService systemSettingService;
 
 	private ReportsProcessor processor;
 
 	private ReportsProcessor newProcessor() {
-		return new ReportsProcessor(notificationService, transactionService, serviceConfig, holidayService);
+		return new ReportsProcessor(notificationService, transactionService, serviceConfig, holidayService,
+				systemSettingService);
 	}
 
 	@Nested
@@ -157,8 +162,8 @@ class ReportsProcessorTest {
 					.thenReturn(Collections.emptyList());
 			when(transactionService.getTransactions(any(), any(), any(), any()))
 					.thenReturn(Collections.emptyList());
-			when(serviceConfig.getRtgsReportRecipients()).thenReturn(List.of("ops@innbucks.co.zw"));
-			when(serviceConfig.getRtgsReportCcRecipients()).thenReturn(Collections.emptyList());
+			when(systemSettingService.getRecipients(RecipientList.RTGS_REPORT))
+					.thenReturn(new NotificationRecipients(List.of("ops@innbucks.co.zw"), Collections.emptyList()));
 
 			processor.morningRtgsReport();
 
@@ -177,8 +182,8 @@ class ReportsProcessorTest {
 					.thenReturn(Collections.emptyList());
 			when(transactionService.getTransactions(any(), any(), any(), any()))
 					.thenReturn(Collections.emptyList());
-			when(serviceConfig.getRtgsReportRecipients()).thenReturn(List.of("ops@innbucks.co.zw"));
-			when(serviceConfig.getRtgsReportCcRecipients()).thenReturn(Collections.emptyList());
+			when(systemSettingService.getRecipients(RecipientList.RTGS_REPORT))
+					.thenReturn(new NotificationRecipients(List.of("ops@innbucks.co.zw"), Collections.emptyList()));
 
 			processor.morningRtgsReport();
 
@@ -205,8 +210,8 @@ class ReportsProcessorTest {
 
 			when(transactionService.getPayrollTransactions(any(LocalDateTime.class), any(LocalDateTime.class)))
 					.thenReturn(Collections.emptyList());
-			when(serviceConfig.getPayrollReportRecipients()).thenReturn(List.of("ops@innbucks.co.zw"));
-			when(serviceConfig.getPayrollReportCcRecipients()).thenReturn(Collections.emptyList());
+			when(systemSettingService.getRecipients(RecipientList.PAYROLL_REPORT))
+					.thenReturn(new NotificationRecipients(List.of("ops@innbucks.co.zw"), Collections.emptyList()));
 
 			processor.monthlyPayrollReportExtract();
 
@@ -265,8 +270,8 @@ class ReportsProcessorTest {
 
 			when(transactionService.getProcessedTransactions(any(), any()))
 					.thenReturn(List.of(child, standalone, walletTransfer));
-			when(serviceConfig.getTransactionsReportRecipients()).thenReturn(List.of("recon@innbucks.co.zw"));
-			when(serviceConfig.getTransactionsReportCcRecipients()).thenReturn(Collections.emptyList());
+			when(systemSettingService.getRecipients(RecipientList.TRANSACTIONS_REPORT))
+					.thenReturn(new NotificationRecipients(List.of("recon@innbucks.co.zw"), Collections.emptyList()));
 
 			processor.dailyTransactionsExtract();
 

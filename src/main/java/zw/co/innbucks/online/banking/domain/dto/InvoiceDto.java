@@ -62,6 +62,11 @@ public class InvoiceDto extends BaseDto {
 
 	// --- Status & Workflow ---
 	private InvoiceStatus status;
+	// What the CLIENT is told the status is — derived in InvoiceMapper, never persisted. ERROR is
+	// the bank's internal recovery state and splits, for the customer, into PROCESSING_PAYOUT
+	// (bank-approved, payout being re-driven) vs SUBMISSION_FAILED (the approval action never
+	// queued — resubmitting is the fix); every other status passes through unchanged.
+	private String clientDisplayStatus;
 	private String reference;
 
 	// --- Client Approval ---
@@ -88,7 +93,13 @@ public class InvoiceDto extends BaseDto {
 	// --- External integration (loan / discounting reference returned by the integrated system) ---
 	private String externalReference;
 	private String externalStatus;
+	/** BR overdraft/loan account opened by the application stage — the disbursement transfer source. */
+	private String loanAccount;
+	private int disbursementAttempts;
+	/** The last attempt may already have paid the supplier — a retry needs explicit BR verification. */
+	private boolean disbursementOutcomeUnknown;
 	private BigDecimal discountRate;
+	private BigDecimal feeRate;
 	private BigDecimal discountAmount;
 	private BigDecimal netAmount;
 	private BigDecimal feeAmount;

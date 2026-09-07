@@ -21,7 +21,8 @@ maturity is what clears the overdraft.
 INITIATED → PARTIALLY_APPROVED → APPROVED → PENDING_BANK_APPROVAL → BANK_APPROVED
                                   (ON_HOLD ⇄ from any BO review state)
 BANK_APPROVED → SUBMITTED → DISBURSED            (disbursement job)
-SUBMITTED   → ERROR                            (after max attempts)
+SUBMITTED   → ERROR                            (after max attempts, or an unknown outcome)
+ERROR       → SUBMITTED                        (back-office retry — ERROR is RECOVERABLE)
 
 Terminal: REJECTED, CANCELLED, COMPLETED, ERROR — terminal-status invoice numbers can be
 reused (resubmit flow). MATURED / OVERDUE / COMPLETED transitions are phase 2 (repayment
@@ -103,7 +104,8 @@ instantly — no BR call on the click path.
 
 ## Disbursement (automatic — InvoiceDisbursementProcessor)
 
-See `docs/guides/scheduled-jobs.md` §10. Every ~5 min (business hours) the job sends ONE
+See `docs/guides/scheduled-jobs.md` §10. Every ~5 min (**24/7** — nights, weekends and public
+holidays included, per credit's UAT answer to I7 "anytime upon approval") the job sends ONE
 request per eligible invoice through the existing `BankersRealmClient.postTransaction`
 envelope (`LOAN`/`DISBURSEMENT` + `INVOICE_DISCOUNTING_DETAILS`). bankers-realm-integration
 runs the chain server-side: `p_AddEditRDApplication` (amount = min(approvedAmount, amount))
@@ -113,15 +115,79 @@ invoice due date. Retries resume at the first incomplete BR stage via persisted 
 (default 5) then `ERROR`. Success → `DISBURSED` + initiator email restating recourse
 liability.
 
+### When it fails
+
+`ERROR` is **not a dead end** — it is the back office's work queue. Two shapes reach it, and
+they are told apart by a real column, `disbursementOutcomeUnknown`, never by message text:
+
+| Shape | `disbursementOutcomeUnknown` | Meaning | Retry needs |
+|---|---|---|---|
+| Attempt cap spent | `false` | BR answered and said no — it is the authority that no funds moved | a reason |
+| Parked | `true` | BR gave NO answer; the transfer may already have paid the supplier | a reason **and** the officer's attestation that they checked BR |
+
+On either terminal outcome the credit team is emailed (`invoiceReviewNotificationRecipients`,
+deep link off `serviceConfig.appBaseUrl`) and the invoice appears on the **Needs Attention**
+tab. Intermediate retryable attempts are deliberately silent — the job retries on its own and
+an inbox of "attempt 2 of 5 failed" is an inbox nobody reads on the day the terminal one lands.
+
+### Retry (back office)
+
+`POST /api/back-office/invoice-discounting/{id}/retry-disbursement` — gated on
+`INVOICE_DISCOUNTING_PROCESS`. **Not maker-checker:** the invoice was already dual-controlled
+twice (client approvers, then bank reviewer ≠ bank approver), and a retry re-drives that same
+authorised payment rather than authorising a new one.
+
+Resets to `SUBMITTED` with `disbursementAttempts = 0`, clears `disbursementOutcomeUnknown`, and
+writes `"Retry requested by <name>: <reason>"` into `responseDescription`. ⚠️ That last part is
+load-bearing: `processDisbursement` reads `SUBMITTED` + a BLANK `responseDescription` as an
+attempt that died mid-call and re-parks it instantly — a retry that leaves it blank looks, to
+the very next poll, exactly like the failure it was meant to undo. The reference is NOT rotated.
+
+## Review timeline
+
+Every bank-side step appends to the invoice's `BackOfficeReview` row (`ReviewResourceType.
+INVOICE_DISCOUNTING`), opened when the client's final approver signs off. Read at
+`GET /api/back-office/invoice-discounting/{id}/review`; rendered on the details page. Events:
+`OPENED`, `PROCESSED`, `APPROVED`, `REJECTED`, `HELD`, `HOLD_RELEASED`, `DISBURSEMENT_FAILED`
+(one per attempt), `DISBURSED`, `RETRY_REQUESTED`. All `INTERNAL` — the client pages do not
+render it.
+
+⚠️ For an invoice the review row is a **timeline container only**: its own `status` is NOT
+authoritative (the Invoice's is), and every event is appended with `recordEvent` rather than by
+driving the review state machine. Driving it would run a second maker-checker check over the
+same two people this service already checks, and an invoice reviewed before the timeline existed
+would then be refused at approval. Timeline writes are wrapped and swallowed — a missing
+timeline must never fail the money path.
+
+Invoices raised before the timeline was wired have no review row; the endpoint answers 200 with
+an empty body and the page shows the empty state.
+
+## Back-office list, filters and export
+
+Tabs (status) + search + an optional date window compose into ONE null-tolerant query
+(`InvoiceRepository.searchBackOffice`). The **Needs Attention** tab is `status=ERROR`, and its
+badge is driven by the same predicate as the list it opens (`countByStatus(ERROR)`).
+
+`GET /api/back-office/invoice-discounting/export?from&to[&status&search]` returns the same
+result set as CSV. The date window is REQUIRED and capped by
+`INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS` (default 31); row cap 50 000 with a `#TRUNCATED`
+comment row in the file. Gated on `INVOICE_DISCOUNTING_EXPORT` — supervisor-only, because the
+file carries client names and settlement accounts out of the system. Every export is audited.
+
 ## Configuration
 
 | Where | Keys |
 |---|---|
-| SystemSettings (runtime, BO UI) | `INVOICE_DISCOUNTING_MIN_TENOR_DAYS`, `_DEFAULT_DISCOUNT_RATE`, `_DEFAULT_FEE_RATE`, `_MAX_INVOICE_AMOUNT`, `_MAX_INVOICE_AGE_DAYS`, `_RECOURSE_TERMS` |
-| online-banking `service-config` | `invoiceReviewNotificationRecipients`/`Cc`, `invoiceDisbursementMaxAttempts`, `invoiceDiscountingLimitCurrency`, `app.job.schedule.invoice-disbursement` |
+| SystemSettings (runtime, BO UI) | `INVOICE_DISCOUNTING_MIN_TENOR_DAYS`, `_MAX_INVOICE_AMOUNT`, `_MAX_INVOICE_AGE_DAYS`, `_RECOURSE_TERMS`, `INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS` (default 31). ⚠️ **Pricing is NOT here** — `_DEFAULT_DISCOUNT_RATE` / `_DEFAULT_FEE_RATE` were removed with no fallback; rates are per supplier on `Participant.discountingDiscountRate` / `discountingFeeRate`, set by credit beside the limit. A global default would silently re-price every supplier nobody had priced. Each of these rows can also be DISABLED rather than deleted — `readEnabledValue` treats disabled, missing and blank identically, so turning a limit off is an ops toggle, not a script. |
+| online-banking `service-config` | `invoiceReviewNotificationRecipients`/`Cc`, `invoiceDisbursementMaxAttempts`, `invoiceDiscountingLimitCurrency`, `app.job.schedule.invoice-disbursement-delay` (ms between disbursement runs, 24/7 — the old banking-hours cron key `app.job.schedule.invoice-disbursement` is dead and must be removed from config server) |
 | bankers-realm-integration `service-config` | `invoiceDiscountingProductId` (OD001), `PurposeCodeId`, `BusinessLineId`, `CreditOfficerId`, `LimitTypeId` (R), `DpDefinitionId` (L), `AppStatusId` (APPL), `EffectiveRate`, `TransferTranCode` (073), `DefaultExpiryYears` |
 
 ## Deploy
+
+Run `docs/db/invoice-discounting-export-role-grant.sql` once per environment AFTER the build
+has booted once — role seeding creates a missing role complete but NEVER updates one that
+already exists, so an environment whose Credit Supervisor role predates the export permission
+never receives it and the Export CSV button 403s for exactly the role it was built for.
 
 Run `docs/db/invoice-discounting-constraints.sql` once per environment BEFORE traffic
 (enum CHECK constraints, partial unique indexes, column pre-creates). Grant the credit

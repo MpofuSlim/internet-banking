@@ -4,6 +4,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ReviewActorType;
+import zw.co.innbucks.online.banking.domain.enums.ReviewEventType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
@@ -63,6 +64,17 @@ public interface BackOfficeReviewService {
 
 	/** Appends a NOTE event; no state change. Either role. */
 	void addNote(String reviewId, String message, ReviewVisibility visibility);
+
+	/**
+	 * Appends a TYPED event to a resource's timeline without touching review state — the shape the
+	 * legs that happen AFTER approval need (a disbursement outcome, an officer's retry). Addressed
+	 * by resource rather than review id so a caller that never holds one does not have to look it
+	 * up, and a resource with NO review row (anything created before its feature was wired to this
+	 * service) is a silent no-op rather than an error: a missing timeline must never fail the
+	 * business step that was trying to write to it.
+	 */
+	void recordEvent(ReviewResourceType resourceType, String resourceId, ReviewEventType eventType,
+			String message, ReviewVisibility visibility);
 
 	Optional<BackOfficeReview> findByResource(ReviewResourceType resourceType, String resourceId);
 

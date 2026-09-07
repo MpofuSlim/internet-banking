@@ -45,6 +45,7 @@ import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SafTransactionService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
@@ -89,6 +90,7 @@ class TransactionProcessorTest {
 	@Mock private HazelcastInstance hazelcastInstance;
 	@Mock private AuditEventPublisher auditEventPublisher;
 	@Mock private BackOfficeStpHolidayService holidayService;
+	@Mock private SystemSettingService systemSettingService;
 
 	private TransactionProcessor processor;
 
@@ -97,7 +99,7 @@ class TransactionProcessorTest {
 		processor = new TransactionProcessor(batchService, serviceConfig, trustlinkClient, transactionService,
 				authProfileService, bankersRealmClient, safTransactionService, participantService,
 				backOfficeRtgsService, notificationService, hazelcastInstance, auditEventPublisher,
-				holidayService);
+				holidayService, systemSettingService);
 
 		// Skip @PostConstruct — wire a direct-execution pool for deterministic tests
 		ExecutorService direct = Executors.newSingleThreadExecutor();
@@ -157,7 +159,7 @@ class TransactionProcessorTest {
 			processor.processPendingBatchTransactions();
 
 			verify(transactionService, never()).processApprovedTransaction(any());
-			verify(transactionService, never()).updateTransactionAsync(any());
+			verify(transactionService, never()).updateTransactionAsync(any(), any());
 			verify(lock).unlock();   // the lock is always released, even on an empty cycle
 		}
 
@@ -176,7 +178,7 @@ class TransactionProcessorTest {
 			// Lost the row to another node: don't dispatch, and don't write our stale copy back over it.
 			verify(transactionService).claimForProcessing(tx.getId());
 			verify(transactionService, never()).processApprovedTransaction(any());
-			verify(transactionService, never()).updateTransactionAsync(any());
+			verify(transactionService, never()).updateTransactionAsync(any(), any());
 		}
 
 		@Test
@@ -195,7 +197,9 @@ class TransactionProcessorTest {
 			processor.processPendingBatchTransactions();
 
 			verify(transactionService, never()).processApprovedTransaction(any());
-			verify(transactionService).updateTransactionAsync(tx); // persist the invalid-bank outcome
+			// persist the invalid-bank outcome — guarded on the claimed state, so a row that moved on
+			// while the save was queued is left alone rather than overlaid
+			verify(transactionService).updateTransactionAsync(tx, TranStatus.PROCESSING);
 			assertThat(tx.getStatus()).isEqualTo(TranStatus.COMPLETED);
 		}
 
@@ -525,7 +529,7 @@ class TransactionProcessorTest {
 
 			assertThat(tx.getStatus()).isEqualTo(TranStatus.ERROR);
 			assertThat(tx.getResponseCode()).isEqualTo(ResponseCodes.TRAN_PROCESSING_ERROR);
-			verify(transactionService).updateTransactionAsync(tx);
+			verify(transactionService).updateTransactionAsync(tx, TranStatus.PROCESSING);
 		}
 	}
 
@@ -546,6 +550,88 @@ class TransactionProcessorTest {
 					eq(List.of(TranStatus.PENDING_VERIFICATION)),
 					eq(Arrays.asList(ExtendedType.INTERNAL, ExtendedType.BANK_TO_WALLET,
 							ExtendedType.WALLET_TO_BANK, ExtendedType.RTGS, ExtendedType.ZIPIT)));
+		}
+
+		// The verified row is saved guarded on the state it was LOADED in. This save is queued and can
+		// run after the initiator has cancelled the batch; the guard is what stops it writing INITIATED
+		// straight back over the CANCELLED row.
+		@Test
+		void savesTheVerifiedRowGuardedOnPendingVerification() {
+			Batch batch = TestFixtures.batch();
+			batch.setEntryValidationMode(BatchEntryValidationMode.NO_VALIDATION);
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.PENDING_VERIFICATION);
+			tx.setBatchId(batch.getId());
+			tx.setSourceAccountName("Acme Corp");   // skip source-name resolution
+			when(serviceConfig.getTranPollerLimit()).thenReturn(25);
+			when(transactionService.getPendingBatchTransactions(eq(25), any(), any())).thenReturn(List.of(tx));
+			when(batchService.get(batch.getId())).thenReturn(Optional.of(batch));
+
+			processor.processPendingVerificationBatchTransactions();
+
+			assertThat(tx.getStatus()).isEqualTo(TranStatus.INITIATED);
+			verify(transactionService).updateTransactionAsync(tx, TranStatus.PENDING_VERIFICATION);
+		}
+	}
+
+	// The failed-transaction sweeper's ONLY output is a SAF row. It must never re-save the transaction:
+	// it selects on the debit/credit codes, which are persisted a beat BEFORE the terminal status, so it
+	// can pick a row up mid-dispatch — and the queued re-save of that snapshot is what wrote PROCESSING
+	// back over a completed child and stuck its batch (prod, 2026-08-28).
+	@Nested
+	@DisplayName("processFailedTransactions()")
+	class FailedTransactions {
+
+		@Test
+		void writesTheSafRowOnItsOwnAndNeverReSavesTheTransaction() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setDebitMode(DebitMode.BULK);
+			tx.setBatchId("batch-1");
+			tx.setStatus(TranStatus.COMPLETED);
+			tx.setCreditResponseCode("004");
+			when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(List.of("004"));
+			when(transactionService.getFailedTransactions(any())).thenReturn(List.of(tx));
+
+			processor.processFailedTransactions();
+
+			var saf = ArgumentCaptor.forClass(SafTransaction.class);
+			verify(safTransactionService).post(saf.capture());
+			assertThat(saf.getValue().getTransaction()).isSameAs(tx);
+			assertThat(saf.getValue().getType()).isEqualTo(SafType.BULK_DEBIT_REVERSAL);
+			assertThat(saf.getValue().getStatus()).isEqualTo(TranStatus.ABORTED);   // bulk reversals are disabled
+			verify(transactionService, never()).updateTransactionAsync(any(), any());
+		}
+
+		@Test
+		void individualDebitGetsAPendingDebitReversal() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setCreditResponseCode("004");
+			when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(List.of("004"));
+			when(transactionService.getFailedTransactions(any())).thenReturn(List.of(tx));
+
+			processor.processFailedTransactions();
+
+			var saf = ArgumentCaptor.forClass(SafTransaction.class);
+			verify(safTransactionService).post(saf.capture());
+			assertThat(saf.getValue().getType()).isEqualTo(SafType.DEBIT_REVERSAL);
+			assertThat(saf.getValue().getStatus()).isEqualTo(TranStatus.PENDING);
+		}
+
+		@Test
+		void aCodeInNeitherReversalListWritesNothingAtAll() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setCreditResponseCode("006");
+			when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(List.of("004"));
+			when(serviceConfig.getReverseCreditResponseCodes()).thenReturn(List.of("051"));
+			when(transactionService.getFailedTransactions(any())).thenReturn(List.of(tx));
+
+			processor.processFailedTransactions();
+
+			verify(safTransactionService, never()).post(any());
+			verify(transactionService, never()).updateTransactionAsync(any(), any());
 		}
 	}
 
@@ -633,6 +719,9 @@ class TransactionProcessorTest {
 
 			verify(bankersRealmClient, times(1)).postTransaction(any());
 			verify(safTransactionService, times(1)).put(saf);
+			// The original transaction is never re-saved from here: nothing in the reversal changes it,
+			// and the copy on the SAF is a snapshot from whenever the SAF page was loaded.
+			verify(transactionService, never()).updateTransactionAsync(any(), any());
 		}
 	}
 
@@ -709,6 +798,9 @@ class TransactionProcessorTest {
 			processor.processBatchReporter();
 
 			verify(transactionService).syncBatchApproval(batch);
+			// ...and settles any child whose dispatch finished but whose terminal write was lost, or
+			// the batch can never reach successful + failed == total.
+			verify(transactionService).settleAnsweredProcessingChildren(batch.getId());
 		}
 
 		@Test
@@ -722,6 +814,9 @@ class TransactionProcessorTest {
 			processor.processBatchReporter();
 
 			verify(transactionService).syncBatchApproval(batch);
+			// ...and settles any child whose dispatch finished but whose terminal write was lost, or
+			// the batch can never reach successful + failed == total.
+			verify(transactionService).settleAnsweredProcessingChildren(batch.getId());
 		}
 
 		@Test
@@ -735,6 +830,7 @@ class TransactionProcessorTest {
 			processor.processBatchReporter();
 
 			verify(transactionService, never()).syncBatchApproval(any());
+			verify(transactionService, never()).settleAnsweredProcessingChildren(any());
 		}
 
 		private BatchTransactionSummary emptySummary() {

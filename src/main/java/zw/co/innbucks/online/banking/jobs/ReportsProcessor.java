@@ -10,6 +10,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
+import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.ActivityReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.PayrollReportCsvHeader;
@@ -22,6 +23,7 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.service.BackOfficeStpHolidayService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
 import java.io.ByteArrayInputStream;
@@ -49,6 +51,7 @@ public class ReportsProcessor {
 	private final TransactionService  transactionService;
 	private final ServiceConfig       serviceConfig;
 	private final BackOfficeStpHolidayService holidayService;
+	private final SystemSettingService systemSettingService;
 
 	/** The intra-day cut-off anchoring every RTGS report window. */
 	private static final LocalTime RTGS_CUTOFF = LocalTime.of(12, 10);
@@ -176,8 +179,8 @@ public class ReportsProcessor {
 				var subject = String.format("Online Banking Payroll Transactions - %s", yesterdayDate);
 				var attachmentName = String.format("Payroll-%s-Transactions-Extract.csv", yesterdayDate);
 				var emailText = "Please find the attached report";
-				notificationService.sendEmail(serviceConfig.getPayrollReportRecipients().toArray(new String[0]),
-						serviceConfig.getPayrollReportCcRecipients().toArray(new String[0]),
+				var recipients = systemSettingService.getRecipients(RecipientList.PAYROLL_REPORT);
+				notificationService.sendEmail(recipients.toArray(), recipients.ccArray(),
 						new String[]{}, subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
@@ -233,8 +236,8 @@ public class ReportsProcessor {
 				var subject = String.format("Online Banking Monthly Payroll Transactions - %s", monthYear);
 				var attachmentName = String.format("Payroll-Monthly-%s-Transactions-Extract.csv", monthYear);
 				var emailText = "Please find the attached monthly payroll report";
-				notificationService.sendEmail(serviceConfig.getPayrollReportRecipients().toArray(new String[0]),
-						serviceConfig.getPayrollReportCcRecipients().toArray(new String[0]),
+				var recipients = systemSettingService.getRecipients(RecipientList.PAYROLL_REPORT);
+				notificationService.sendEmail(recipients.toArray(), recipients.ccArray(),
 						new String[]{}, subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
@@ -308,8 +311,8 @@ public class ReportsProcessor {
 				var subject = String.format("Online Banking Transactions - %s", yesterdayDate);
 				var attachmentName = String.format("%s-Transactions-Extract.csv", yesterdayDate);
 				var emailText = "Please find the attached report";
-				notificationService.sendEmail(serviceConfig.getTransactionsReportRecipients().toArray(new String[0]),
-						serviceConfig.getTransactionsReportCcRecipients().toArray(new String[0]),
+				var recipients = systemSettingService.getRecipients(RecipientList.TRANSACTIONS_REPORT);
+				notificationService.sendEmail(recipients.toArray(), recipients.ccArray(),
 						new String[]{}, subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
@@ -356,8 +359,8 @@ public class ReportsProcessor {
 			var attachmentName = String.format("RTGS-%s-Transactions-Extract-%s.csv", currency.name(),
 					LocalDate.now());
 			var emailText = "Please find the attached report";
-			notificationService.sendEmail(serviceConfig.getRtgsReportRecipients().toArray(new String[0]),
-					serviceConfig.getRtgsReportCcRecipients().toArray(new String[0]),
+			var recipients = systemSettingService.getRecipients(RecipientList.RTGS_REPORT);
+			notificationService.sendEmail(recipients.toArray(), recipients.ccArray(),
 					new String[]{}, subject, emailText, exportData, attachmentName);
 
 		} catch (Exception e) {
@@ -439,8 +442,8 @@ public class ReportsProcessor {
 				var subject = String.format("Online Banking %s Activity - %s", accountType, LocalDate.now());
 				var attachmentName = String.format("Online-Banking-%s-Activity-%s.csv", accountType, LocalDate.now());
 				var emailText = "Please find the attached report";
-				notificationService.sendEmail(serviceConfig.getPrivateBankingActivityReportRecipients().toArray(new String[0]),
-						serviceConfig.getPrivateBankingActivityReportCcRecipients().toArray(new String[0]),
+				var recipients = systemSettingService.getRecipients(RecipientList.PRIVATE_BANKING_ACTIVITY_REPORT);
+				notificationService.sendEmail(recipients.toArray(), recipients.ccArray(),
 						new String[]{},
 						subject, emailText, exportData, attachmentName);
 
@@ -491,8 +494,8 @@ public class ReportsProcessor {
 				var subject = String.format("Online Banking Transaction Summary - %s", monthYear);
 				var attachmentName = String.format("Transaction-Summary-%s.csv", monthYear);
 				var emailText = "Please find the attached monthly transaction summary report";
-				notificationService.sendEmail(serviceConfig.getTransactionSummaryReportRecipients().toArray(new String[0]),
-						serviceConfig.getTransactionSummaryReportCcRecipients().toArray(new String[0]),
+				var recipients = systemSettingService.getRecipients(RecipientList.TRANSACTION_SUMMARY_REPORT);
+				notificationService.sendEmail(recipients.toArray(), recipients.ccArray(),
 						new String[]{},
 						subject, emailText, exportData, attachmentName);
 

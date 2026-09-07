@@ -14,14 +14,17 @@ import zw.co.innbucks.online.banking.domain.dto.UpdateInvoiceDiscountingDto;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
+import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +41,7 @@ class ParticipantServiceImplTest {
 	@Mock private ParticipantRepository repository;
 	@Mock private OverdraftFacilityService overdraftFacilityService;
 	@Mock private ApprovalTierRepository approvalTierRepository;
+	@Mock private UserRepository userRepository;
 	@Mock private zw.co.innbucks.online.banking.audit.AuditEventPublisher auditEventPublisher;
 
 	@InjectMocks
@@ -49,6 +53,19 @@ class ParticipantServiceImplTest {
 		participant.setName("ABC Holdings");
 		participant.setActive(true);
 		return participant;
+	}
+
+	/**
+	 * A supplier config request carrying the pricing every enabled supplier must have. There is no
+	 * global rate fallback any more, so a request that enables a supplier without rates is refused —
+	 * building requests through here keeps that requirement in one place instead of in every test.
+	 */
+	private static UpdateInvoiceDiscountingDto supplierRequest() {
+		var request = new UpdateInvoiceDiscountingDto();
+		request.setInvoiceDiscountingSupplierEnabled(true);
+		request.setDiscountingDiscountRate(new BigDecimal("12.00"));
+		request.setDiscountingFeeRate(new BigDecimal("2.50"));
+		return request;
 	}
 
 	private static UpdateClientDetailsDto detailsRequest(Participant current, AuthType authType) {
@@ -71,8 +88,7 @@ class ParticipantServiceImplTest {
 			var participant = supplier();
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 
-			var request = new UpdateInvoiceDiscountingDto();
-			request.setInvoiceDiscountingSupplierEnabled(true);
+			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 
@@ -93,8 +109,7 @@ class ParticipantServiceImplTest {
 			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
 					.thenThrow(new RuntimeException("BR unreachable"));
 
-			var request = new UpdateInvoiceDiscountingDto();
-			request.setInvoiceDiscountingSupplierEnabled(true);
+			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 
@@ -120,8 +135,7 @@ class ParticipantServiceImplTest {
 			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
 					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("123").limitRefNo("9").build());
 
-			var request = new UpdateInvoiceDiscountingDto();
-			request.setInvoiceDiscountingSupplierEnabled(true);
+			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 
@@ -152,8 +166,7 @@ class ParticipantServiceImplTest {
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
 
-			var request = new UpdateInvoiceDiscountingDto();
-			request.setInvoiceDiscountingSupplierEnabled(true);
+			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000")); // unchanged
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31)); // unchanged
 			request.setBankClientId("012216");                               // unchanged
@@ -176,8 +189,7 @@ class ParticipantServiceImplTest {
 			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
 					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("55").limitRefNo("1").build());
 
-			var request = new UpdateInvoiceDiscountingDto();
-			request.setInvoiceDiscountingSupplierEnabled(true);
+			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 			request.setBankClientId("012216"); // newly captured — facility must now register in BR
@@ -201,8 +213,7 @@ class ParticipantServiceImplTest {
 			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
 					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("123").build());
 
-			var request = new UpdateInvoiceDiscountingDto();
-			request.setInvoiceDiscountingSupplierEnabled(true);
+			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000")); // unchanged
 			request.setBankClientId("012216");                             // unchanged
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2026, 12, 31)); // the only change
@@ -233,6 +244,120 @@ class ParticipantServiceImplTest {
 			// validation precedes the bank sync — nothing reaches BR and nothing persists
 			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
 			verify(repository, never()).saveAndFlush(any(Participant.class));
+		}
+
+		@Test
+		void enablingSupplierWithoutRatesIsRejected() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+
+			// deliberately NOT supplierRequest() — this is the case that factory exists to prevent
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			// no rates supplied, and there is no global fallback to cover for them
+
+			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Discount rate and fee rate are required");
+
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
+			verify(repository, never()).saveAndFlush(any(Participant.class));
+		}
+
+		@Test
+		void feeRateAloneIsNotEnough() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			request.setDiscountingFeeRate(new BigDecimal("2.50")); // one of the two — still unpriceable
+
+			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Discount rate and fee rate are required");
+		}
+
+		/**
+		 * The "No changes detected" trap. The method builds its own per-field change list and refuses an
+		 * empty one, so a rate that is set but never diffed would make a rate-only save fail outright —
+		 * and, because the audit details are built from that same list, would leave no record either.
+		 */
+		@Test
+		void rateOnlyChangeIsAppliedAndAudited() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			participant.setInvoiceDiscountingSupplierEnabled(true);
+			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			participant.setDiscountingDiscountRate(new BigDecimal("12.00"));
+			participant.setDiscountingFeeRate(new BigDecimal("2.50"));
+			participant.setBankLimitId("123"); // facility already registered
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			var request = supplierRequest();
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));         // unchanged
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31)); // unchanged
+			request.setBankClientId("012216");                                     // unchanged
+			request.setDiscountingDiscountRate(new BigDecimal("15.00"));           // the only change
+
+			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
+
+			assertThat(saved.getDiscountingDiscountRate()).isEqualByComparingTo("15.00");
+			assertThat(saved.getDiscountingFeeRate()).isEqualByComparingTo("2.50");
+
+			// re-pricing a supplier is a credit decision — it must leave a record naming the change
+			var details = org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+			verify(auditEventPublisher).publishSuccess(
+					org.mockito.ArgumentMatchers.eq(
+							zw.co.innbucks.online.banking.domain.enums.AuditAction.INVOICE_DISCOUNTING_CONFIG_CHANGED),
+					org.mockito.ArgumentMatchers.eq("Participant"),
+					org.mockito.ArgumentMatchers.eq("client-1"),
+					details.capture());
+			assertThat(String.valueOf(details.getValue().get("changes")))
+					.contains("discountingDiscountRate")
+					.contains("12.00")
+					.contains("15.00");
+		}
+
+		/**
+		 * Pins a DELIBERATE gap, not an accident: BR is not sent a rate today, so a rate change must not
+		 * re-drive the limit sync. When BR starts accepting one (open question with the bank), this test
+		 * is the thing that forces the change to be made consciously — update it and the trigger together.
+		 */
+		@Test
+		void rateOnlyChangeDoesNotResyncBr() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			participant.setInvoiceDiscountingSupplierEnabled(true);
+			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			participant.setDiscountingDiscountRate(new BigDecimal("12.00"));
+			participant.setDiscountingFeeRate(new BigDecimal("2.50"));
+			participant.setBankLimitId("123");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			var request = supplierRequest();
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			request.setBankClientId("012216");
+			request.setDiscountingFeeRate(new BigDecimal("3.00")); // the only change
+
+			service.updateInvoiceDiscountingConfig("client-1", request);
+
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
 		}
 	}
 
@@ -302,6 +427,73 @@ class ParticipantServiceImplTest {
 
 			assertThat(result.getAuthType()).isEqualTo(AuthType.EXTENDED);
 			verify(approvalTierRepository, never()).existsByParticipantId(anyString());
+		}
+	}
+
+	@Nested
+	@DisplayName("updateClientDetails() — individual login-user email sync")
+	class IndividualEmailSync {
+
+		// REGRESSION: correcting an individual's email on the Basic information card updated only
+		// the participant row. Password-reset links and 2FA codes go to the USER's email, so the
+		// corrected address was cosmetic — every security email kept going to the old one.
+		@Test
+		void individualEmailChangeAlsoUpdatesLoginUser() {
+			Participant participant = TestFixtures.participant(AuthType.SIMPLE);
+			participant.setParticipantType(ParticipantType.INDIVIDUAL);
+			participant.setEmail("old-typo@yahoo");
+			User user = TestFixtures.user();
+			user.setEmail("old-typo@yahoo");
+			when(repository.findById(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(participant));
+			when(userRepository.findAllByParticipantId(TestFixtures.PARTICIPANT_ID)).thenReturn(List.of(user));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			UpdateClientDetailsDto request = detailsRequest(participant, AuthType.SIMPLE);
+			request.setEmail("corrected@yahoo.com");
+
+			Participant result = service.updateClientDetails(TestFixtures.PARTICIPANT_ID, request);
+
+			assertThat(result.getEmail()).isEqualTo("corrected@yahoo.com");
+			assertThat(user.getEmail()).isEqualTo("corrected@yahoo.com");
+			verify(userRepository).saveAndFlush(user);
+		}
+
+		// Corporate users are people with their own personal emails — the company contact address
+		// changing must never rename them.
+		@Test
+		void corporateEmailChangeLeavesUsersUntouched() {
+			Participant participant = TestFixtures.participant(AuthType.BASIC);
+			participant.setParticipantType(ParticipantType.CORPORATE);
+			participant.setEmail("finance@acme.example");
+			when(repository.findById(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			UpdateClientDetailsDto request = detailsRequest(participant, AuthType.BASIC);
+			request.setEmail("new-finance@acme.example");
+
+			service.updateClientDetails(TestFixtures.PARTICIPANT_ID, request);
+
+			verify(userRepository, never()).findAllByParticipantId(anyString());
+			verify(userRepository, never()).saveAndFlush(any(User.class));
+		}
+
+		// The sync rides the email-change branch only — an individual updating other details must
+		// not touch the user row at all.
+		@Test
+		void individualUpdateWithoutEmailChangeDoesNotTouchUser() {
+			Participant participant = TestFixtures.participant(AuthType.SIMPLE);
+			participant.setParticipantType(ParticipantType.INDIVIDUAL);
+			participant.setEmail("same@yahoo.com");
+			when(repository.findById(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			UpdateClientDetailsDto request = detailsRequest(participant, AuthType.SIMPLE);
+			request.setName("Renamed Person");
+
+			service.updateClientDetails(TestFixtures.PARTICIPANT_ID, request);
+
+			verify(userRepository, never()).findAllByParticipantId(anyString());
+			verify(userRepository, never()).saveAndFlush(any(User.class));
 		}
 	}
 

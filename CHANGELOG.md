@@ -10,6 +10,110 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.9] - 2026-09-07
+
+### Added
+- Onboarding a client and changing their profile now need a second officer's approval
+  - One person used to be able to complete an entire onboarding on their own, including sending a brand new user their login details. Now the officer who captures the work and the officer who approves it must be two different people, and nothing reaches the client until the second one has agreed
+  - **A new user's login details are emailed only once their request is approved** — capturing the user sends nothing at all, so a mistake or an unauthorised addition can be rejected before that person ever has a way in
+  - Captured for approval: adding a client user, linking and unlinking accounts, setting approval tiers, editing company details and status, editing a user's details, mandate or status, deleting a user, granting, changing, suspending and removing access to another profile, converting a corporate to an individual, and onboarding or deleting an individual profile
+  - Still immediate, and deliberately so: creating the empty company record (it has no users and issues nothing), and password resets (holding one for approval would lock a client out of their own account)
+  - A new **Client Approvals** page lists everything waiting, shows the captured details — for an edit, side by side with what the record holds today, with the fields that actually change highlighted — and lets the checker approve with a verification code or reject with a reason. Rejecting requires that reason, and the officer who captured the request is emailed it
+  - The officer who captured a request can withdraw it while it waits, but can never approve it themselves
+  - If somebody else changes the same record while a request is waiting, approving it is refused rather than quietly undoing their change; two officers also cannot queue conflicting changes to the same record at the same time, and a new user's username cannot be captured twice while the first request is still waiting
+  - Withdrawing a request asks for confirmation first, since a withdrawn request cannot be reopened
+  - Approvers are emailed when something needs them, and the officer who captured a change is told the outcome either way
+  - An approved change that then cannot be applied is not left to be noticed by chance: it is counted at the top of the Client Approvals page and on the back-office dashboard, and named on the client's own record, so nobody reads a profile as current when it is not. Each of those says the same thing over the same two days, and every failure stays reachable from the page's own status filter afterwards
+  - Existing environments: the officers who do this work need the new capture permissions, and somebody needs the approval permissions, before the upgrade goes live — otherwise the screens they use every day stop answering. Run the accompanying database scripts in the same window as the upgrade (docs/db/client-dual-control-role-grants.sql and docs/db/back-office-change-request-pending-unique.sql)
+  - **The approval step ships switched off** and is turned on per environment in configuration once the team has named its approvers — until then every screen applies changes immediately, exactly as today. The same switch is the rollback: should the approval step ever get in the way, switching it off restores the previous behaviour with a restart, no new version needed
+  - The new permissions apply from the moment the new version starts, whether or not the approval step is switched on — so the database script below is needed at the upgrade regardless
+- Business limits can now be changed from Admin → System Settings, with no restart
+  - The beneficiary limit per client, the widest statement window, how many approval requests one user may have pending, the longest standing-order mandate and its maximum number of occurrences, the airtime product catalogue and prices, and four switches: department segregation for back-office approvals, RTGS and telegraphic transfer notifications, and whether an initiator is shown the names of pending approvers
+  - Until now each of these needed a configuration change and an application restart; the department segregation switch in particular is the emergency control that lets any approver decide across departments, and an emergency control that needs a restart is not much of one
+  - Nothing changes on upgrade: where no setting has been created, every value stays exactly what it is today, including any environment-specific override already in place
+  - Every report and notification recipient list can be maintained there too: who receives the payroll, transactions, RTGS, private banking and transaction summary reports, the service request confirmations, the RTGS review and invoice review alerts, and the telegraphic transfer emails, each with its own To and Cc list of comma-separated addresses
+  - Values are checked as you save them — a limit that is not a whole number, a zero, a switch that is not true or false, or a product without a name or price is refused straight away with a message naming the setting, rather than accepted and quietly ignored
+  - Email addresses are checked one by one as you save a recipient list: a typo is refused on the spot naming the bad address, so the person editing the list finds out immediately rather than when someone notices a report has stopped arriving
+  - A refused save now says exactly what is wrong, both in the notification and under the Value box with the cursor placed there, instead of a generic server error
+  - The System Settings screen now works on a phone: the list reflows into cards instead of scrolling sideways, and people who can only view settings no longer see Add and Edit buttons that would only refuse them
+  - The standing order form now shows the configured maximum number of payments and mandate length, so raising either limit is reflected on the form rather than silently capped at the old value
+  - Which setting to create for each limit, the value it takes and what it falls back to are listed in the configuration guide (docs/guides/configuration.md, "Runtime business rules")
+- Credit now sets each supplier's discounting rates when it sets their limit
+  - The discount rate (% a year) and the processing fee (%) sit on the corporate's Invoice Discounting tab beside the limit and expiry date, and are required whenever a corporate is enabled as a supplier
+  - They replace the two bank-wide rate settings completely: there is no longer one rate applied to every supplier, and no hidden fallback when a supplier has not been priced — a supplier without rates is simply shown no pricing rather than someone else's
+  - Changing a supplier's rates re-prices new invoices only; invoices already submitted keep the figures they were quoted
+  - Existing environments need the accompanying database script, which carries the old bank-wide rates onto every existing supplier so that nobody's pricing changes on the day of the upgrade (docs/db/invoice-discounting-per-supplier-rates.sql)
+- Setting a customer's discounting limit is now a separate permission from reviewing their invoices
+  - The credit team asked for this during testing: the people who decide how much a customer may borrow are not the people who review the individual invoices drawn against that limit, and until now one permission covered both
+  - Setting limits, facility expiry dates and the bank client ID now needs the new **Invoice Discounting Limits Manage** permission; reviewing and approving invoices does not carry it
+  - Credit Officer and Credit Supervisor keep everything they had apart from limit setting; that separation is the point of the change
+  - The permission is deliberately not part of any ready-made role — it is granted from Admin → Roles to whoever the credit team confirms does this job, rather than being handed to everyone who happens to hold a role name
+  - For everyone else the Invoice Discounting settings on a corporate's record now open read-only, with the fields locked and the Save button removed, rather than accepting an edit and refusing it on save
+  - Existing environments: from the moment this version starts, nobody but a system administrator can set a limit until the permission is granted — do it from Admin → Roles straight after the upgrade, or use the accompanying database script (docs/db/invoice-discounting-limits-role-grant.sql)
+- Back office can now see, understand and recover an invoice whose payout did not complete
+  - Invoices whose payout stopped are now counted and reachable in one click from three places: a red **needing attention** chip at the top of the Invoices list, a matching card on the back-office dashboard, and a **Needs Attention** entry in the list's status filter — these used to be visible only to someone reading the server logs
+  - The chip and the card appear only when something is actually wrong, and all three read from the same count, so they can never disagree about how much is outstanding
+  - The invoice page now shows a Disbursement panel: how many attempts were made out of how many allowed, what Bankers Realm last said, the loan account, and the payout reference and date
+  - Credit staff can retry a failed payout from the invoice page with a reason, instead of raising it with engineering; the invoice rejoins the payout queue and is re-attempted within a few minutes
+  - Where the bank never got an answer and the supplier may already have been paid, retrying additionally requires the officer to confirm they have checked at Bankers Realm that no money moved — this is refused outright otherwise
+  - The credit team is emailed the moment a payout finally fails, quoting the invoice reference and where to find it in the portal; ordinary attempts that will be retried automatically stay quiet
+  - Only an invoice the bank approved can be retried: an invoice that failed at submission (before any approval) sits in the same needing-attention state but has nothing to pay out, so the Retry button is not offered and a retry is refused — the supplier submits it again
+- A Review Timeline on the invoice page shows the bank's side of the request over time
+  - Submitted, reviewed, approved, rejected, held, released, every failed payout attempt, each retry and the successful payout, each with who did it and when
+  - Invoices raised before this change have no history to show and say so
+- The Invoices list can now be filtered by date and downloaded
+  - The status filter, the search box and the date range work together, and the download is exactly the list on screen
+  - Downloading needs its own permission (Credit Supervisor) because the file carries customer names and settlement accounts out of the bank; existing environments need the accompanying database script before the button works (docs/db/invoice-discounting-export-role-grant.sql)
+  - The date range is required for a download and is capped — 31 days by default, adjustable in System Settings
+- Invoice discounting payouts now run at any hour, any day
+  - The payout used to run only between 08:00 and 17:00 Monday to Friday, so an invoice approved at 16:58 on a Friday sat until Monday morning; the credit team asked during testing that money go out "anytime upon approval"
+  - An approved invoice is now paid within about five minutes whatever the time, including nights, weekends and public holidays
+  - The number of attempts before a payout is given up on is unchanged, which does mean a payout can now run out of attempts overnight — so make sure the invoice notification recipients are set for each environment, otherwise nobody is emailed until someone next opens the Invoices screen
+  - Existing environments: the old `app.job.schedule.invoice-disbursement` setting is no longer read and should be removed from configuration; the timer is now `app.job.schedule.invoice-disbursement-delay`, a number of milliseconds — do not carry the old schedule text across onto the new setting, as a schedule where a number is expected stops the application starting
+- Customers approved for invoice discounting now have it in their menu
+  - A supplier could reach the feature only by being sent the web address; there was no way to navigate to it from the portal
+  - The entry appears only for customers enabled as a discounting supplier, and only where the feature is switched on for their customer type — everyone else sees no change
+
+### Changed
+- Wallet-to-wallet transfers are now sent to the wallet service in its standard shape
+  - The transfer is sent as an internal transfer rather than disguised as a payment, so the wallet service can route it without a special case
+  - **Existing environments: veengu-integration 1.1.9 (or later) must be live BEFORE this version goes out**, or every wallet-to-wallet transfer, including standing-order occurrences and batch entries paid from a wallet, is refused with "Transfer failed" until it is. veengu 1.1.9 accepts both the old and the new shape, so it can go out any time ahead of this release
+- Back-office emails no longer ask staff to click a link
+  - The STP message approval and rejection emails carried a clickable link to the message. Staff are trained never to follow a link in an email that asks them to sign in, so the emails now say where to look in the portal (RTGS → STP Messages, by payment reference) and show the site address as plain text, like every other notification
+
+### Fixed
+- A batch payment can no longer sit at Auth Approved forever because of one entry the counters could not see
+  - A 6,000-entry payroll batch stuck on 28 August with 4,952 successful and 1,047 failed entries — one short of the total. That entry had been answered by the bank ("invalid account") but was left showing as still processing, so it counted as neither successful nor failed, and the batch could never close
+  - Cause: a background job that looks for failed wallet payments every 30 seconds had taken a copy of the entry mid-payment and saved that copy back 14 seconds later, over the top of the real outcome. The job now records only what it needs to (the reversal entry) and never rewrites the payment itself
+  - Every queued background save of a payment now first checks the payment is still in the state the job last saw it in, and drops the save with a loud log entry if it has since moved on — the same check also stops a verification result being written back over an entry the initiator has just cancelled
+  - The batch page's Successful / Failed / Pending counts now account for every entry: an entry still in flight shows under Pending instead of disappearing from all three, and a failed entry with no response code is counted as failed
+  - If an entry's bank answer has been recorded but its final status was lost, the batch reporter now settles it on its next pass so the batch can complete on its own
+- The pricing a customer is quoted is now kept on their invoice
+  - Tenor, discount rate, discount, fee and net figures were worked out while the form was being filled in and then thrown away, so the pricing section of the invoice page has never shown anything for any invoice ever submitted
+  - The figures are now saved with the invoice as it is submitted, so a later change to the supplier's rates cannot restate what an invoice already in progress appeared to cost
+  - The same figures now appear on the back-office copy, so whoever reviews an invoice can see what the customer was told before deciding
+- Estimated pricing no longer reads as a promise of what will be paid out
+  - "You'll receive" on the submission form, and "Net Amount (Disbursed)" on the invoice page, both suggested the discount and fee are taken off the payment; they are not — the payout is the full approved amount and those charges are applied to the facility
+  - Both now read "Estimated net proceeds", and the back-office copy is marked Indicative
+- The second approver's button on an invoice now says Approve, like every other back-office queue
+  - It said "Confirm", which read as a different, lesser action than the approval it actually is — telegraphic transfers have always called both review and approval steps Approve, and only one of them is ever on screen at a time
+- The invoice reference is now shown as soon as an invoice is submitted
+  - Every other request in the portal ends by showing you its reference; invoice discounting sent you to look it up, which is the number you would quote if you called in about it
+- Credit officers can turn an invoice down again
+  - Reject was offered to anyone reviewing an invoice, but only a supervisor could actually use it — everyone else got a bare "Access denied" and no way to record the decision
+  - Refusing an invoice is now open to both, matching how telegraphic transfers already work: two people are required to send money out of the bank, not to turn a request down
+- The invoice page no longer offers actions the person signed in cannot carry out
+  - Approve, Hold, Release, Reject and Retry payout were shown to everyone who could open an invoice, read-only staff included, and each failed with "Access denied" when used
+  - Every action now appears only for staff holding the matching permission, and the Actions panel is left out altogether when none of them apply
+- The Invoice Discounting tab on a corporate's back-office record opens again
+  - The tab was there and linked to, but selecting it returned "Page not found", so there was no way to set a supplier limit, an expiry date, a bank client ID or a debtor limit for any customer
+- The Invoice Discounting settings card is wider and easier to read
+  - Every field label now fits on one line and the guidance beneath each setting takes fewer lines, on the screen that decides how much the bank will lend
+- Correcting an individual client's email address now also updates where their security emails go
+  - Editing the email on an individual's Basic information card used to change only the profile contact — password reset links and sign-in verification codes kept going to the old address, which the screen no longer showed anywhere as editable
+  - The Login user card and the Basic information card can no longer drift apart for individuals; corporate users keep their own personal email addresses as before
+  - Profiles that drifted before this fix need a one-time repair (docs/db/individual-user-email-drift-fix.sql)
+
 
 ## [1.2.8] - 2026-08-23
 
@@ -1070,7 +1174,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.8...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.9...HEAD
+[1.2.9]: https://github.com/innbucks/online-banking/compare/1.2.8...1.2.9
 [1.2.8]: https://github.com/innbucks/online-banking/compare/1.2.7...1.2.8
 [1.2.7]: https://github.com/innbucks/online-banking/compare/1.2.6...1.2.7
 [1.2.6]: https://github.com/innbucks/online-banking/compare/1.2.5...1.2.6

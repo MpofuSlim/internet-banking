@@ -498,9 +498,11 @@
             method: 'PUT',
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({tiers: tiers}),
-            success: function () {
+            success: function (response) {
                 clearDirty();
-                displayToaster('Saved', 'Approval tier configuration saved', 'success');
+                // A save rewrites the whole mandate deciding who may authorise this client's payments,
+                // so it waits for a second officer — say which of the two happened, never just "Saved".
+                displayChangeOutcome(response, 'Approval tier configuration saved');
                 loadTiers();
                 reloadHistoryTable();
             },
