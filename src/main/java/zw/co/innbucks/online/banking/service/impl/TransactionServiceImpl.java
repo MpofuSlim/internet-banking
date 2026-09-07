@@ -2081,6 +2081,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				});
 			}
 
+			// Read BEFORE the bank call. This is a database read now (a System Setting with a config
+			// fallback), and anything that can throw between the bank's success and the save below lands
+			// in the catch that marks the row ERROR — a debited RTGS with a record that says it failed and
+			// no MT103 ever queued. Failing here instead means nothing has moved yet.
+			var rtgsNotificationsEnabled = RTGS == tran.getExtendedType()
+					&& systemSettingService.isRtgsNotificationsEnabled();
+
 			var tranResponse = processRequest(tranRequest, Optional.of(tran));
 
 			// ZIPIT is orchestrated by zimswitch-integration across two legs, so its response
@@ -2098,7 +2105,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			if (isSuccessful(tranResponse)) {
 
-				if (RTGS == tran.getExtendedType() && systemSettingService.isRtgsNotificationsEnabled()) {
+				if (rtgsNotificationsEnabled) {
 					tran.setNotificationStatus(NotificationStatus.PENDING);
 				} else {
 					tran.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
