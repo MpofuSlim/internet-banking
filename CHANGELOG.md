@@ -54,7 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The invoice page now shows a Disbursement panel: how many attempts were made out of how many allowed, what Bankers Realm last said, the loan account, and the payout reference and date
   - Credit staff can retry a failed payout from the invoice page with a reason, instead of raising it with engineering; the invoice rejoins the payout queue and is re-attempted within a few minutes
   - Where the bank never got an answer and the supplier may already have been paid, retrying additionally requires the officer to confirm they have checked at Bankers Realm that no money moved — this is refused outright otherwise
-  - The credit team is emailed the moment a payout finally fails, with a link straight to the invoice; ordinary attempts that will be retried automatically stay quiet
+  - The credit team is emailed the moment a payout finally fails, quoting the invoice reference and where to find it in the portal; ordinary attempts that will be retried automatically stay quiet
+  - Only an invoice the bank approved can be retried: an invoice that failed at submission (before any approval) sits in the same needing-attention state but has nothing to pay out, so the Retry button is not offered and a retry is refused — the supplier submits it again
 - A Review Timeline on the invoice page shows the bank's side of the request over time
   - Submitted, reviewed, approved, rejected, held, released, every failed payout attempt, each retry and the successful payout, each with who did it and when
   - Invoices raised before this change have no history to show and say so
@@ -66,12 +67,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The payout used to run only between 08:00 and 17:00 Monday to Friday, so an invoice approved at 16:58 on a Friday sat until Monday morning; the credit team asked during testing that money go out "anytime upon approval"
   - An approved invoice is now paid within about five minutes whatever the time, including nights, weekends and public holidays
   - The number of attempts before a payout is given up on is unchanged, which does mean a payout can now run out of attempts overnight — so make sure the invoice notification recipients are set for each environment, otherwise nobody is emailed until someone next opens the Invoices screen
-  - Existing environments: the old `app.job.schedule.invoice-disbursement` setting must be removed from configuration; the timer is now `app.job.schedule.invoice-disbursement-delay` and leaving the old one in place will stop the application starting
+  - Existing environments: the old `app.job.schedule.invoice-disbursement` setting is no longer read and should be removed from configuration; the timer is now `app.job.schedule.invoice-disbursement-delay`, a number of milliseconds — do not carry the old schedule text across onto the new setting, as a schedule where a number is expected stops the application starting
 - Customers approved for invoice discounting now have it in their menu
   - A supplier could reach the feature only by being sent the web address; there was no way to navigate to it from the portal
   - The entry appears only for customers enabled as a discounting supplier, and only where the feature is switched on for their customer type — everyone else sees no change
 
 ### Changed
+- Wallet-to-wallet transfers are now sent to the wallet service in its standard shape
+  - The transfer is sent as an internal transfer rather than disguised as a payment, so the wallet service can route it without a special case
+  - **Existing environments: veengu-integration 1.1.9 (or later) must be live BEFORE this version goes out**, or every wallet-to-wallet transfer, including standing-order occurrences and batch entries paid from a wallet, is refused with "Transfer failed" until it is. veengu 1.1.9 accepts both the old and the new shape, so it can go out any time ahead of this release
 - Back-office emails no longer ask staff to click a link
   - The STP message approval and rejection emails carried a clickable link to the message. Staff are trained never to follow a link in an email that asks them to sign in, so the emails now say where to look in the portal (RTGS → STP Messages, by payment reference) and show the site address as plain text, like every other notification
 
