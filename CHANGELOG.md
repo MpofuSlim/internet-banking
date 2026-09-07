@@ -18,8 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Still immediate, and deliberately so: creating the empty company record (it has no users and issues nothing), and password resets (holding one for approval would lock a client out of their own account)
   - A new **Client Approvals** page lists everything waiting, shows the captured details — for an edit, side by side with what the record holds today, with the fields that actually change highlighted — and lets the checker approve with a verification code or reject with a reason. Rejecting requires that reason, and the officer who captured the request is emailed it
   - The officer who captured a request can withdraw it while it waits, but can never approve it themselves
-  - If somebody else changes the same record while a request is waiting, approving it is refused rather than quietly undoing their change; two officers also cannot queue conflicting changes to the same record at the same time
+  - If somebody else changes the same record while a request is waiting, approving it is refused rather than quietly undoing their change; two officers also cannot queue conflicting changes to the same record at the same time, and a new user's username cannot be captured twice while the first request is still waiting
+  - Withdrawing a request asks for confirmation first, since a withdrawn request cannot be reopened
   - Approvers are emailed when something needs them, and the officer who captured a change is told the outcome either way
+  - An approved change that then cannot be applied is not left to be noticed by chance: it is counted at the top of the Client Approvals page and on the back-office dashboard, and named on the client's own record, so nobody reads a profile as current when it is not. Each of those says the same thing over the same two days, and every failure stays reachable from the page's own status filter afterwards
   - Existing environments: the officers who do this work need the new capture permissions, and somebody needs the approval permissions, before the upgrade goes live — otherwise the screens they use every day stop answering. Run the accompanying database scripts in the same window as the upgrade (docs/db/client-dual-control-role-grants.sql and docs/db/back-office-change-request-pending-unique.sql)
   - **The approval step ships switched off** and is turned on per environment in configuration once the team has named its approvers — until then every screen applies changes immediately, exactly as today. The same switch is the rollback: should the approval step ever get in the way, switching it off restores the previous behaviour with a restart, no new version needed
   - The new permissions apply from the moment the new version starts, whether or not the approval step is switched on — so the database script below is needed at the upgrade regardless
@@ -68,6 +70,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Customers approved for invoice discounting now have it in their menu
   - A supplier could reach the feature only by being sent the web address; there was no way to navigate to it from the portal
   - The entry appears only for customers enabled as a discounting supplier, and only where the feature is switched on for their customer type — everyone else sees no change
+
+### Changed
+- Back-office emails no longer ask staff to click a link
+  - The STP message approval and rejection emails carried a clickable link to the message. Staff are trained never to follow a link in an email that asks them to sign in, so the emails now say where to look in the portal (RTGS → STP Messages, by payment reference) and show the site address as plain text, like every other notification
 
 ### Fixed
 - A batch payment can no longer sit at Auth Approved forever because of one entry the counters could not see

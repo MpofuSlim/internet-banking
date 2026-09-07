@@ -175,15 +175,19 @@ const events = {
                     } else if (xhr.responseJSON) {
                         displayServerValidationErrors(xhr.responseJSON, fieldMap);
                         displayToaster('Validation Error', 'Please correct the highlighted fields', 'error');
-                    } else{
-                        displayToaster('Error', 'Failed to update user details. Please try again.', 'error');
+                    } else {
+                        // The server refusing the change — dual control's "already awaiting approval"
+                        // arrives as a plain-text 400 — is a sentence to show, not a retry prompt.
+                        displayToaster('Error', getSafeErrorMessage(xhr,
+                                'Failed to update user details. Please try again.'), 'error');
                     }
                 } else if (xhr.status === 404) {
                     displayToaster('Error', 'User not found', 'error');
                 } else if (xhr.status === 403) {
                     displayToaster('Error', 'You do not have permission to perform this action', 'error');
                 } else {
-                    displayToaster('Error', 'Failed to update user details. Please try again.', 'error');
+                    displayToaster('Error', getSafeErrorMessage(xhr,
+                            'Failed to update user details. Please try again.'), 'error');
                 }
             },
             complete: function () {
@@ -267,7 +271,10 @@ const events = {
                 } else if (xhr.status === 403) {
                     displayToaster('Error', 'You do not have permission to perform this action', 'error');
                 } else {
-                    displayToaster('Error', 'Failed to update user status. Please try again.', 'error');
+                    // A 400 here is the server REFUSING the change (dual control's "already awaiting
+                    // approval"), and its one sentence says what to do; "try again" would fail identically.
+                    displayToaster('Error', getSafeErrorMessage(xhr,
+                            'Failed to update user status. Please try again.'), 'error');
                 }
             }
         });

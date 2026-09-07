@@ -43,6 +43,7 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BackOfficeChangeHandler;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 
@@ -91,6 +92,7 @@ class BackOfficeChangeRequestServiceImplTest {
 	@Mock private UserService                       userService;
 	@Mock private ParticipantService                participantService;
 	@Mock private ServiceConfig                     serviceConfig;
+	@Mock private SystemSettingService              systemSettingService;
 	/** {@code toDtos} resolves maker names through this — the client banner and the queue share it. */
 	@Mock private JpaCrudRepository<User>           userRepository;
 
@@ -158,7 +160,7 @@ class BackOfficeChangeRequestServiceImplTest {
 		service = new BackOfficeChangeRequestServiceImpl(repository, List.of(handler), actionService,
 				authorizationService, approvalDelegator, auditEventPublisher, notificationService,
 				userService, participantService, new BackOfficeChangeRequestMapper(new ObjectMapper()),
-				serviceConfig, new ObjectMapper());
+				serviceConfig, systemSettingService, new ObjectMapper());
 
 		// The crud base's put() re-reads by id before merging, so findById must hand back whatever was
 		// last saved — a stand-in for the row the database would hold.
@@ -497,8 +499,9 @@ class BackOfficeChangeRequestServiceImplTest {
 					service.submit(BackOfficeOperation.UPDATE_USER_DETAILS, CLIENT_ID, TARGET_ID, "Jane Doe",
 							Map.of("firstName", "Jane")));
 
-			// Naming it is the difference between a maker knowing where to look and guessing.
-			assertThat(thrown.getMessage()).contains("update user details");
+			// Naming it — in the words the queue uses — is the difference between a maker knowing where
+			// to look and guessing.
+			assertThat(thrown.getMessage()).contains("A request to change user details is already awaiting approval");
 			assertAuditedWithResult(AuditAction.CLIENT_MAINTENANCE_REQUEST_INITIATED, AuditResult.DENIED);
 		}
 	}
@@ -634,7 +637,9 @@ class BackOfficeChangeRequestServiceImplTest {
 					.status(ApprovalStatus.APPROVED).build());
 
 			assertThat(result.getFailureMessage()).doesNotContain("10.0.0.4");
-			assertThat(result.getFailureMessage()).contains("could not be applied");
+			// It must still ASK for something. Every surface already says the change was approved and
+			// not applied, so this line's job is the next step, not a second telling of the first.
+			assertThat(result.getFailureMessage()).contains("Capture the change again");
 		}
 
 		/**
@@ -867,7 +872,7 @@ class BackOfficeChangeRequestServiceImplTest {
 
 			MockSecurityContext.setUserWithIdPermissionsAndGroup(CHECKER_ID, OPS_DEPARTMENT,
 					SystemPermission.CLIENT_MAINTAIN_APPROVE);
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 			when(repository.countQueueForGroup(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION,
 					OPS_DEPARTMENT)).thenReturn(2L);
 
@@ -875,8 +880,15 @@ class BackOfficeChangeRequestServiceImplTest {
 			verify(repository, never()).countByStatus(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION);
 		}
 
+		/**
+		 * WHICH states the client's page declares, and which failures are still recent enough to
+		 * declare, are both decided in the query — see the repository test. What is pinned here is
+		 * that the client read is handed the SAME window the count uses: unwindowed, a failure sat on
+		 * a client's header for ever while the chip counting the same thing had long stopped
+		 * mentioning it, and the two surfaces told different stories about one incident.
+		 */
 		@Test
-		@DisplayName("a client's outstanding changes are exactly the waiting and the not-applied ones")
+		@DisplayName("a client's outstanding changes are windowed on the same recent past as the count")
 		void clientReadReturnsOnlyTheOutstandingStates() {
 
 			MockSecurityContext.setUserWithIdAndPermissions(CHECKER_ID, SystemPermission.ONBOARDING_VIEW);
@@ -885,8 +897,8 @@ class BackOfficeChangeRequestServiceImplTest {
 			failed.setStatus(BackOfficeChangeRequestStatus.FAILED);
 			failed.setFailureMessage("Username already exists");
 
-			var statuses = ArgumentCaptor.forClass(List.class);
-			when(repository.findAllByClientIdAndStatusInOrderByCreatedDesc(eq(CLIENT_ID), statuses.capture()))
+			var failedSince = ArgumentCaptor.forClass(LocalDateTime.class);
+			when(repository.findOutstandingForClient(eq(CLIENT_ID), failedSince.capture()))
 					.thenReturn(List.of(waiting, failed));
 			when(userService.getRepository()).thenReturn(userRepository);
 			when(userRepository.findAllById(any())).thenReturn(List.of());
@@ -897,10 +909,14 @@ class BackOfficeChangeRequestServiceImplTest {
 			assertThat(outstanding).extracting(dto -> dto.getStatus())
 					.containsExactly(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION.name(),
 							BackOfficeChangeRequestStatus.FAILED.name());
-			// A settled request is history and belongs to the queue, not to the client's page.
-			assertThat(statuses.getValue())
-					.containsExactlyInAnyOrder(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION,
-							BackOfficeChangeRequestStatus.FAILED);
+			assertThat(failedSince.getValue())
+					.as("the window must be in the recent past, not the epoch")
+					.isAfter(LocalDateTime.now().minusDays(3))
+					.isBefore(LocalDateTime.now());
+			// The WAITING row came back from a query that windows only the failures — a capture
+			// nobody has decided is live work however long it has been there.
+			assertThat(outstanding).extracting(dto -> dto.getStatus())
+					.contains(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION.name());
 		}
 
 		/**
@@ -1022,7 +1038,7 @@ class BackOfficeChangeRequestServiceImplTest {
 
 			MockSecurityContext.setUserWithIdPermissionsAndGroup(CHECKER_ID, "group-ops",
 					SystemPermission.CLIENT_MAINTAIN_APPROVE);
-			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
 			when(repository.searchQueueForGroup(any(), any(), any(), any(), any(), any(), any()))
 					.thenReturn(new PageImpl<>(List.of()));
 
@@ -1042,6 +1058,6 @@ class BackOfficeChangeRequestServiceImplTest {
 		service = new BackOfficeChangeRequestServiceImpl(repository, List.of(replacement), actionService,
 				authorizationService, approvalDelegator, auditEventPublisher, notificationService,
 				userService, participantService, new BackOfficeChangeRequestMapper(new ObjectMapper()),
-				serviceConfig, new ObjectMapper());
+				serviceConfig, systemSettingService, new ObjectMapper());
 	}
 }

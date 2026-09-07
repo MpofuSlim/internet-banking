@@ -65,13 +65,13 @@
                     <div class="row gx-2 gy-2 align-items-center">
                         <div class="col-12 col-md-auto">
                             <!-- Search -->
-                            <div class="input-group input-group-merge input-group-flush">
+                            <div class="input-group input-group-merge input-group-flush search-roomy">
                                 <div class="input-group-prepend input-group-text">
                                     <i class="bi-search"></i>
                                 </div>
                                 <input id="datatableSearch" type="search" class="form-control"
-                                       placeholder="Search client, user, officer or reason"
-                                       aria-label="Search client, user, officer or reason">
+                                       placeholder="Search client, user, staff name or reason"
+                                       aria-label="Search client, user, staff name or reason">
                             </div>
                             <!-- End Search -->
                         </div>
@@ -82,7 +82,9 @@
                             <div class="tom-select-custom">
                                 <select id="statusFilter" class="js-select form-select form-select-sm"
                                         autocomplete="off" aria-label="Filter by status"
-                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true, "allowEmptyOption": true}'>
+                                    <!-- allowEmptyOption: tom-select otherwise reads the empty-valued
+                                         "All requests" as its placeholder and leaves it out of the list. -->
                                     <option value="PENDING_AUTHORIZATION" selected>Awaiting approval</option>
                                     <option value="">All requests</option>
                                     <option value="COMPLETED">Approved and applied</option>

@@ -34,8 +34,11 @@ const setup = {
             events.reject($('#rejectReasonInput').val().trim());
         });
 
+        // Confirmed first: a cancelled request cannot be revived, only captured again from scratch,
+        // and the button sits beside Reject on a page a maker may reach from an email link.
         $('#cancelRequestBtn').on('click', function () {
-            events.cancel();
+            confirmationPrompt(events.cancel, 'Cancel this request?',
+                'It will not be applied and cannot be reopened. You can capture the change again at any time.');
         });
 
         // The unchanged fields are present but out of the way until asked for — see the comment on

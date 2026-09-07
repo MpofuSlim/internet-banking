@@ -258,7 +258,8 @@ const events = {
                 } else if (xhr.status === 403) {
                     displayToaster('Error', 'You do not have permission to perform this action', 'error');
                 } else {
-                    displayToaster('Error', 'Failed to unlink account. Please try again.', 'error');
+                    displayToaster('Error', getSafeErrorMessage(xhr,
+                            'Failed to unlink account. Please try again.'), 'error');
                 }
             }
         });

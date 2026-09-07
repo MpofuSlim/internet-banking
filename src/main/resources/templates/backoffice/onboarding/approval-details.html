@@ -245,6 +245,10 @@
             </div>
         </div>
     </div>
+
+    <!-- Confirmation Dialog — cancel request rides confirmationPrompt(), like every other irreversible
+         action in the back office. Inside the content fragment, at its foot, with the other modals. -->
+    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
 </div>
 
 <section layout:fragment="optional">

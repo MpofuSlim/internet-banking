@@ -270,7 +270,7 @@ class AuthorizationServiceImplTest {
 		void clientChangeCaptureSucceedsAtTieredBackOfficeParticipant(Action action) {
 			MockSecurityContext.setUserWithIdAndPermissions(TestFixtures.USER_ID,
 					SystemPermission.ONBOARDING_INITIATE, SystemPermission.CLIENT_MAINTAIN_INITIATE);
-			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.TIERED)));

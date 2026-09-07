@@ -161,9 +161,18 @@ const changeRequest = {
             APPROVED: 'info'
         }[status] || 'secondary';
 
-        // "Awaiting approval" rather than the raw state: the queue is read by people, and the enum
-        // name says nothing about whose turn it is.
-        const label = status === OPEN_STATUS ? 'Awaiting approval' : changeRequest.humanize(status);
+        // The words the status FILTER uses, not the enum. The enum name says nothing about whose turn
+        // it is, and "FAILED" in particular reads as though the change was refused when what happened
+        // is that it was approved and then would not apply — which is exactly what the attention chip,
+        // the dashboard card and the client's own badge all call it. One state, one name, everywhere.
+        // Anything unmapped falls back to the humanised enum so a new state is still legible.
+        const label = {
+            PENDING_AUTHORIZATION: 'Awaiting approval',
+            COMPLETED: 'Approved and applied',
+            FAILED: 'Approved but not applied',
+            REJECTED: 'Rejected',
+            CANCELLED: 'Cancelled'
+        }[status] || changeRequest.humanize(status);
         return `<span class="badge bg-soft-${tone} text-${tone}">${escapeHtml(label)}</span>`;
     },
 

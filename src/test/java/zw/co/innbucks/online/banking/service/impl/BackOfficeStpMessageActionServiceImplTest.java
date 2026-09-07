@@ -20,7 +20,6 @@ import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
@@ -78,7 +77,6 @@ class BackOfficeStpMessageActionServiceImplTest {
 	@Mock private AuditEventPublisher               auditEventPublisher;
 	@Mock private NotificationService               notificationService;
 	@Mock private UserService                       userService;
-	@Mock private ServiceConfig                     serviceConfig;
 	@Mock private SystemSettingService              systemSettingService;
 
 	@Captor private ArgumentCaptor<QueuedAction>                 queuedActionCaptor;
@@ -95,7 +93,7 @@ class BackOfficeStpMessageActionServiceImplTest {
 		var approvalDelegator = new ApprovalDelegator(actionService, authorizationService, auditEventPublisher);
 		service = new BackOfficeStpMessageActionServiceImpl(repository, trustlinkClient, actionService,
 				authorizationService, approvalDelegator, auditEventPublisher, notificationService,
-				userService, serviceConfig, systemSettingService, new ObjectMapper());
+				userService, systemSettingService, new ObjectMapper());
 
 		// The crud base's put() re-reads by id before merging, so findById must hand back whatever
 		// was last saved - a stand-in for the row the database would hold.

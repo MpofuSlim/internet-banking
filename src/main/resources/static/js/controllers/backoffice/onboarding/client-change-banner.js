@@ -40,10 +40,15 @@ const ClientChangeBanner = (function () {
                         : `${count} changes awaiting approval`,
                     OPEN_STATUS);
 
+                // The failures reaching this badge are WINDOWED to the same recent past the queue's
+                // attention chip counts over, so the badge says so. Without the window in the words,
+                // a header reading "1 change approved but not applied" claims to be the whole history of
+                // this client and is not — and the day it goes quiet would look like the problem had
+                // been fixed rather than aged out.
                 const failed = render('clientChangeFailedItem', 'clientChangeFailedText',
                     requests.filter(request => request.status === FAILED_STATUS),
-                    count => count === 1 ? '1 approved change not applied'
-                        : `${count} approved changes not applied`,
+                    count => count === 1 ? '1 change approved but not applied · last 2 days'
+                        : `${count} changes approved but not applied · last 2 days`,
                     FAILED_STATUS);
 
                 // The list item carries the spacing, so it only exists when a badge is inside it —

@@ -40,6 +40,7 @@ import zw.co.innbucks.online.banking.service.BackOfficeChangeHandler;
 import zw.co.innbucks.online.banking.service.BackOfficeChangeRequestService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.QueryFilters;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
@@ -48,7 +49,6 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.EnumMap;
-import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -85,26 +85,23 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 			Set.of(ActionStatus.PENDING, ActionStatus.PARTIALLY_APPROVED);
 
 	/**
-	 * The two states a change can be in that a client's own page has to declare: still waiting for a
-	 * checker, or approved and never applied. Both mean the record on screen is not the whole story;
-	 * every other state is settled and belongs to the queue's history rather than to the client.
-	 */
-	private static final List<BackOfficeChangeRequestStatus> OUTSTANDING_STATUSES =
-			List.of(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, BackOfficeChangeRequestStatus.FAILED);
-
-	/**
-	 * How far back the "approved but not applied" alarm looks. FAILED is terminal and nothing clears
-	 * it — re-capturing writes a NEW row — so an all-time count only ever climbs and eventually stops
-	 * being read. Two days keeps it an alarm about what just happened. Every surface that shows the
-	 * number must also say the window, or it answers a question it does not appear to answer.
+	 * How far back the "approved but not applied" alarm looks, on BOTH surfaces that raise it — the
+	 * count behind the chip and the card, and the per-client list behind a client's own badge. FAILED
+	 * is terminal and nothing clears it — re-capturing writes a NEW row — so an all-time figure only
+	 * ever climbs and eventually stops being read. Two days keeps it an alarm about what just
+	 * happened. Every surface that shows it must also say the window, or it answers a question it
+	 * does not appear to answer.
 	 */
 	private static final int FAILED_LOOKBACK_DAYS = 2;
 
 	private static final String TARGET_MOVED =
 			"This record was changed by someone else while the request was waiting — capture it again";
 
+	// Every surface that shows this already SAYS the change was approved and not applied — the request
+	// page prefixes it, the email and the toast head with it. Repeating that here made the one line
+	// that should add something read as the sentence before it, said twice.
 	private static final String EXECUTION_FAILED =
-			"The approved change could not be applied. Capture it again once the problem is understood.";
+			"No reason was reported. Capture the change again once the problem is understood.";
 
 	private final BackOfficeChangeRequestRepository repository;
 	private final Map<BackOfficeOperation, BackOfficeChangeHandler> handlers =
@@ -118,6 +115,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	private final ParticipantService            participantService;
 	private final BackOfficeChangeRequestMapper mapper;
 	private final ServiceConfig                 serviceConfig;
+	private final SystemSettingService          systemSettingService;
 	private final ObjectMapper                  objectMapper;
 
 	public BackOfficeChangeRequestServiceImpl(BackOfficeChangeRequestRepository repository,
@@ -131,6 +129,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	                                          ParticipantService participantService,
 	                                          BackOfficeChangeRequestMapper mapper,
 	                                          ServiceConfig serviceConfig,
+	                                          SystemSettingService systemSettingService,
 	                                          ObjectMapper objectMapper) {
 
 		this.repository = repository;
@@ -143,6 +142,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 		this.participantService = participantService;
 		this.mapper = mapper;
 		this.serviceConfig = serviceConfig;
+		this.systemSettingService = systemSettingService;
 		this.objectMapper = objectMapper;
 		handlerBeans.forEach(handler -> handlers.put(handler.operation(), handler));
 	}
@@ -321,9 +321,11 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	/** Names the operation already holding the record, so the maker knows what to go and look for. */
 	private static String alreadyPending(BackOfficeOperation blocking) {
 
-		// No article before the label: "a update client details" reads wrong and "an" is only right sometimes.
-		return String.format("A %s request is already awaiting approval for this record — wait for it to be "
-				+ "decided or cancelled", WebUtil.getDisplayText(String.valueOf(blocking)).toLowerCase(Locale.ROOT));
+		// "A request to change client details", never "A update client details request": every label is
+		// a verb phrase, so it reads as an infinitive and the article never has to agree with it — and it
+		// is the label the queue shows, so the maker knows what to look for.
+		return String.format("A request to %s is already awaiting approval for this record — wait for it to be "
+				+ "decided or cancelled", lowerFirst(blocking.label()));
 	}
 
 	/**
@@ -542,8 +544,13 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 		// a lifetime tally. ⚠️ The trade: a failure nobody dealt with within the window stops being
 		// announced. Whoever surfaces this number must SAY the window (see the chip and card copy), or
 		// the screen is quietly answering a different question from the one it appears to answer.
+		//
+		// ⚠️ A "later capture clears the earlier failure" rule was considered instead and REJECTED: it
+		// cannot work while the kill switch is off, because submit() then applies the change inline
+		// and writes NO row at all — so nothing would ever supersede a failure recorded before the
+		// switch was thrown, and the alarm could never be cleared by doing the work.
 		return repository.countByStatusAndProcessedAfter(BackOfficeChangeRequestStatus.FAILED,
-				LocalDateTime.now().minusDays(FAILED_LOOKBACK_DAYS));
+				failedSince());
 	}
 
 	@Override
@@ -553,7 +560,20 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 		if (clientId == null || clientId.isBlank()) {
 			return List.of();
 		}
-		return toDtos(repository.findAllByClientIdAndStatusInOrderByCreatedDesc(clientId, OUTSTANDING_STATUSES));
+		// The SAME cutoff the count uses, so a client's badge and the queue's attention chip answer
+		// the same question over the same period. Only the FAILED half is windowed by the query; a
+		// request still waiting for a checker is live work however long it has been there.
+		return toDtos(repository.findOutstandingForClient(clientId, failedSince()));
+	}
+
+	/**
+	 * The one cutoff both failure surfaces read. A single helper rather than the expression twice:
+	 * two copies drift, and a badge that disagreed with the chip counting the same thing would be
+	 * worse than neither.
+	 */
+	private static LocalDateTime failedSince() {
+
+		return LocalDateTime.now().minusDays(FAILED_LOOKBACK_DAYS);
 	}
 
 	@Override
@@ -664,7 +684,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 				|| WebUtil.hasPermission(String.valueOf(SystemPermission.CLIENT_MAINTAIN_APPROVE))
 				|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN));
 
-		if (!serviceConfig.isDepartmentSegregationEnabled() || !mayApprove) {
+		if (!systemSettingService.isDepartmentSegregationEnabled() || !mayApprove) {
 			return null;
 		}
 		return WebUtil.getGroupId();
@@ -793,7 +813,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 				// The maker alone hearing about a failure is a failure that waits for their return from
 				// leave. Every holder of the approve permission is told as well — no department scoping,
 				// because a change that was approved and then not applied is nobody's queue any more.
-				notifyMaker(request, "Approved but not applied");
+				notifyMaker(request, "Approved But Not Applied");
 				notifyApproversOfFailure(profile, request);
 			}
 			return request;
@@ -822,11 +842,9 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 			// record still needs whatever it needed.
 			userService.get(request.getCreatedBy()).ifPresent(maker ->
 					notificationService.sendEmail(new String[]{maker.getEmail()},
-							String.format("Your %s Request Was Rejected | %s",
-									WebUtil.getDisplayText(String.valueOf(request.getOperation())),
-									WebUtil.getParticipantName()),
+							String.format("Your Client Change Has Been Rejected | %s", WebUtil.getParticipantName()),
 							ServiceUtils.getBackOfficeChangeRejectedEmailNotification(request,
-									WebUtil.getUserFullName(), serviceConfig.getAppBaseUrl()), true));
+									fullNameOf(maker), WebUtil.getUserFullName()), true));
 
 			return request;
 		}
@@ -845,7 +863,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	                             QueuedAction queuedAction) {
 
 		List<User> approvers;
-		if (serviceConfig.isDepartmentSegregationEnabled() && queuedAction.getGroupId() != null) {
+		if (systemSettingService.isDepartmentSegregationEnabled() && queuedAction.getGroupId() != null) {
 			approvers = userService.getClientUsersByPermissionAndGroup(
 					WebUtil.getParticipantId(), profile.approvePermission(), queuedAction.getGroupId());
 		} else {
@@ -861,13 +879,14 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 		}
 
 		var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
-		var subject = String.format("%s Approval Needed | %s [%s]",
-				WebUtil.getDisplayText(String.valueOf(request.getOperation())),
+		// Same shape as every other approval subject in the app ("Beneficiary Approval Needed | …");
+		// the operation itself is the first line of the body.
+		var subject = String.format("Client Change Approval Needed | %s [%s]",
 				WebUtil.getParticipantName(),
 				org.apache.commons.lang3.StringUtils.substring(queuedAction.getId(), 0, 4));
 		notificationService.sendEmail(approverEmails, subject,
 				ServiceUtils.getBackOfficeChangeApprovalRequiredEmailNotification(request,
-						WebUtil.getUserFullName(), serviceConfig.getAppBaseUrl()), true);
+						WebUtil.getUserFullName()), true);
 	}
 
 	/** The maker learns the outcome of their own capture without having to watch the queue. */
@@ -875,14 +894,12 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 
 		userService.get(request.getCreatedBy()).ifPresent(maker ->
 				notificationService.sendEmail(new String[]{maker.getEmail()},
-						String.format("Your %s Request Was %s | %s",
-								WebUtil.getDisplayText(String.valueOf(request.getOperation())), outcome,
-								WebUtil.getParticipantName()),
+						String.format("Your Client Change Has Been %s | %s", outcome, WebUtil.getParticipantName()),
 						ServiceUtils.getBackOfficeChangeOutcomeEmailNotification(request,
-								WebUtil.getUserFullName(), fullNameOf(request.getCreatedBy()),
-								serviceConfig.getAppBaseUrl()), true));
+								fullNameOf(maker), WebUtil.getUserFullName()), true));
 	}
 
+	/** Addressed to the approvers — a copy of the maker's notice would tell them about a change "you initiated". */
 	private void notifyApproversOfFailure(OperationProfile profile, BackOfficeChangeRequest request) {
 
 		var approvers = userService.getClientUsersByPermission(WebUtil.getParticipantId(), profile.approvePermission());
@@ -890,10 +907,9 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 			return;
 		}
 		notificationService.sendEmail(approvers.stream().map(User::getEmail).toArray(String[]::new),
-				String.format("%s Request Approved But Not Applied | %s",
-						WebUtil.getDisplayText(String.valueOf(request.getOperation())), WebUtil.getParticipantName()),
-				ServiceUtils.getBackOfficeChangeOutcomeEmailNotification(request, WebUtil.getUserFullName(),
-						fullNameOf(request.getCreatedBy()), serviceConfig.getAppBaseUrl()), true);
+				String.format("Client Change Approved But Not Applied | %s", WebUtil.getParticipantName()),
+				ServiceUtils.getBackOfficeChangeNotAppliedEmailNotification(request,
+						fullNameOf(request.getCreatedBy()), WebUtil.getUserFullName()), true);
 	}
 
 	@SneakyThrows
@@ -933,9 +949,18 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	/** The name the queue shows for the maker — a person, not a UUID. */
 	private String fullNameOf(String userId) {
 
-		return userService.get(userId)
-				.map(user -> String.format("%s %s", user.getFirstName(), user.getLastName()).trim())
-				.orElse(userId);
+		return userService.get(userId).map(this::fullNameOf).orElse(userId);
+	}
+
+	private String fullNameOf(User user) {
+
+		return String.format("%s %s", user.getFirstName(), user.getLastName()).trim();
+	}
+
+	/** "Add a corporate user" becomes "add a corporate user", so a label can sit mid-sentence. */
+	private static String lowerFirst(String label) {
+
+		return label.isEmpty() ? label : Character.toLowerCase(label.charAt(0)) + label.substring(1);
 	}
 
 	@Override

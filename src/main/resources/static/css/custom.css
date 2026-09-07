@@ -299,6 +299,13 @@
     #clearFilterBtn {
         min-height: 44px;
     }
+
+    /* The attention chips are controls, not labels — each one filters a queue or opens a desk, and
+       the danger ones are the only route to work nobody is waiting on. At 29px they are the smallest
+       tap target on the dashboard and on the queue headers that carry one. Phones only. */
+    .dash-attention-chip {
+        min-height: 44px;
+    }
 }
 
 /* --- Back-office dashboard: quick-action tiles. Borderless to keep the page
@@ -1554,5 +1561,30 @@ html.theme-dark .text-secondary {
         min-height: 44px;
         padding-top: .5rem;
         padding-bottom: .5rem;
+    }
+}
+
+/* .search-roomy — a filter-bar search box whose placeholder NAMES what it matches ("Search client,
+   user, staff name or reason") rather than just the list ("Search invoices"). The theme sizes these
+   boxes at ~216px, which clips that sentence mid-word, so the one line telling an officer what the
+   box will actually search is the line they cannot read.
+   A max-width, never a min-width: from md up the box takes the room its column already has spare;
+   below it the column is full-width and the box collapses with it, exactly as before. */
+@media (min-width: 768px) {
+    .input-group.search-roomy {
+        width: 21rem;
+        max-width: 100%;
+    }
+}
+
+/* Client Approvals status badge. It names the state in the SAME words as the status filter and the
+   attention chip ("Approved but not applied") rather than the enum, which is what stops one state
+   reading as three different things across the page. The cost is a long badge, and a Bootstrap badge
+   is white-space:nowrap — so between the card-view breakpoint and the desktop layout it becomes the
+   widest cell on the row and pushes the whole table into its own sideways scroll (a tablet, or a
+   phone held landscape). Let it wrap in that band only; the desktop badge stays on one line. */
+@media (max-width: 991.98px) {
+    #changeRequestsDataTable td .badge {
+        white-space: normal;
     }
 }

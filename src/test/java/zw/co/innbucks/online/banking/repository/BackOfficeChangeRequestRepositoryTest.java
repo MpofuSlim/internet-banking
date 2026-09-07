@@ -488,8 +488,25 @@ class BackOfficeChangeRequestRepositoryTest {
 	@DisplayName("outstanding changes for one client")
 	class OutstandingForClient {
 
+		/**
+		 * The cutoff the service computes. Two days back, so a row stamped "yesterday" is inside it
+		 * and one stamped "last week" is not.
+		 */
+		private static final LocalDateTime WINDOW_OPENED = LocalDateTime.now().minusDays(2);
+
 		private BackOfficeChangeRequest persistFor(String clientId, BackOfficeChangeRequestStatus status,
 		                                           String targetId) {
+
+			return persistFor(clientId, status, targetId, null);
+		}
+
+		/**
+		 * {@code processed} is the DECISION time — the only thing the FAILED half of the query reads.
+		 * Set through the builder rather than natively: unlike {@code created} it is an ordinary
+		 * writable column, so a test can stamp it the way the approval hook does.
+		 */
+		private BackOfficeChangeRequest persistFor(String clientId, BackOfficeChangeRequestStatus status,
+		                                           String targetId, LocalDateTime processed) {
 
 			var request = BackOfficeChangeRequest.builder()
 					.operation(BackOfficeOperation.UPDATE_USER_DETAILS)
@@ -499,6 +516,7 @@ class BackOfficeChangeRequestRepositoryTest {
 					.targetId(targetId)
 					.createdBy("maker-1")
 					.displayName("jsmith")
+					.processed(processed)
 					.build();
 			return entityManager.persistFlushFind(request);
 		}
@@ -509,14 +527,13 @@ class BackOfficeChangeRequestRepositoryTest {
 			// A settled request is the queue's history, not the client's problem. Listing a rejected or
 			// cancelled capture here would leave a permanent banner on a record with nothing wrong.
 			persistFor("client-1", BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, "user-1");
-			persistFor("client-1", BackOfficeChangeRequestStatus.FAILED, "user-2");
+			persistFor("client-1", BackOfficeChangeRequestStatus.FAILED, "user-2",
+					LocalDateTime.now().minusHours(1));
 			persistFor("client-1", BackOfficeChangeRequestStatus.COMPLETED, "user-3");
 			persistFor("client-1", BackOfficeChangeRequestStatus.REJECTED, "user-4");
 			persistFor("client-1", BackOfficeChangeRequestStatus.CANCELLED, "user-5");
 
-			var outstanding = repository.findAllByClientIdAndStatusInOrderByCreatedDesc("client-1",
-					List.of(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION,
-							BackOfficeChangeRequestStatus.FAILED));
+			var outstanding = repository.findOutstandingForClient("client-1", WINDOW_OPENED);
 
 			assertThat(outstanding).extracting(BackOfficeChangeRequest::getTargetId)
 					.containsExactlyInAnyOrder("user-1", "user-2");
@@ -528,11 +545,10 @@ class BackOfficeChangeRequestRepositoryTest {
 			// The banner names a client's own outstanding work; leaking another's would put a stranger's
 			// username on a record where it means nothing and invites the wrong correction.
 			persistFor("client-1", BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, "mine");
-			persistFor("client-2", BackOfficeChangeRequestStatus.FAILED, "theirs");
+			persistFor("client-2", BackOfficeChangeRequestStatus.FAILED, "theirs",
+					LocalDateTime.now().minusHours(1));
 
-			assertThat(repository.findAllByClientIdAndStatusInOrderByCreatedDesc("client-1",
-					List.of(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION,
-							BackOfficeChangeRequestStatus.FAILED)))
+			assertThat(repository.findOutstandingForClient("client-1", WINDOW_OPENED))
 					.extracting(BackOfficeChangeRequest::getTargetId)
 					.containsExactly("mine");
 		}
@@ -544,14 +560,13 @@ class BackOfficeChangeRequestRepositoryTest {
 			// an answer to "what is outstanding here", and the latest capture is the one an officer is
 			// most likely to be about to repeat.
 			var oldest = persistFor("client-1", BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, "old");
-			var newest = persistFor("client-1", BackOfficeChangeRequestStatus.FAILED, "new");
+			var newest = persistFor("client-1", BackOfficeChangeRequestStatus.FAILED, "new",
+					LocalDateTime.now().minusHours(1));
 
 			capturedAt(oldest, LocalDateTime.now().minusDays(2));
 			capturedAt(newest, LocalDateTime.now().minusHours(1));
 
-			assertThat(repository.findAllByClientIdAndStatusInOrderByCreatedDesc("client-1",
-					List.of(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION,
-							BackOfficeChangeRequestStatus.FAILED)))
+			assertThat(repository.findOutstandingForClient("client-1", WINDOW_OPENED))
 					.extracting(BackOfficeChangeRequest::getTargetId)
 					.containsExactly("new", "old");
 		}
@@ -562,12 +577,56 @@ class BackOfficeChangeRequestRepositoryTest {
 			// Unscoped on purpose. The reader here is whoever may open the client, not a checker
 			// deciding their own department's work — and a change that failed to apply is a fact about
 			// the record in front of them whichever team captured it.
-			persistFor("client-1", BackOfficeChangeRequestStatus.FAILED, "ops-captured");
+			persistFor("client-1", BackOfficeChangeRequestStatus.FAILED, "ops-captured",
+					LocalDateTime.now().minusHours(1));
 			persistFor("client-1", BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, "credit-captured");
 
-			assertThat(repository.findAllByClientIdAndStatusInOrderByCreatedDesc("client-1",
-					List.of(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION,
-							BackOfficeChangeRequestStatus.FAILED))).hasSize(2);
+			assertThat(repository.findOutstandingForClient("client-1", WINDOW_OPENED)).hasSize(2);
+		}
+
+		/**
+		 * The FAILED half is windowed on {@code processed}, the same way the count behind the queue's
+		 * attention chip is. Unwindowed, a failure sat on a client's header for ever — long after the
+		 * maker had captured the change again and it had applied — because FAILED is terminal and
+		 * nothing ever moves a row out of it.
+		 */
+		@Test
+		void announcesAFailureInsideTheWindowAndDropsOneOutsideIt() {
+
+			persistFor("client-1", BackOfficeChangeRequestStatus.FAILED, "yesterday",
+					LocalDateTime.now().minusDays(1));
+			persistFor("client-1", BackOfficeChangeRequestStatus.FAILED, "last-week",
+					LocalDateTime.now().minusDays(7));
+
+			assertThat(repository.findOutstandingForClient("client-1", WINDOW_OPENED))
+					.extracting(BackOfficeChangeRequest::getTargetId)
+					.containsExactly("yesterday");
+		}
+
+		@Test
+		void aWaitingRequestIsNeverWindowedOut() {
+
+			// A capture nobody has decided is live work whatever its age, and it is windowed by
+			// nothing: the badge that says so is the only thing telling an officer the record in
+			// front of them is not the whole story.
+			var ancient = persistFor("client-1", BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION,
+					"still-waiting");
+			capturedAt(ancient, LocalDateTime.now().minusMonths(6));
+
+			assertThat(repository.findOutstandingForClient("client-1", WINDOW_OPENED))
+					.extracting(BackOfficeChangeRequest::getTargetId)
+					.containsExactly("still-waiting");
+		}
+
+		@Test
+		void anotherClientsRecentFailureIsNotBorrowed() {
+
+			// The badge names a client's own outstanding work; the window must not widen it to
+			// everybody else's recent failures.
+			persistFor("client-2", BackOfficeChangeRequestStatus.FAILED, "theirs",
+					LocalDateTime.now().minusHours(1));
+
+			assertThat(repository.findOutstandingForClient("client-1", WINDOW_OPENED)).isEmpty();
 		}
 	}
 
@@ -644,6 +703,36 @@ class BackOfficeChangeRequestRepositoryTest {
 					.containsExactly("departmentless");
 			assertThat(repository.countQueueForGroup(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, null))
 					.isEqualTo(queue.getTotalElements());
+		}
+	}
+
+	/**
+	 * The capture-time username guard's read. A create targets no record, so the one-in-flight index
+	 * cannot see two captures of the same new user — the pending creates themselves are the only
+	 * place the collision can be found.
+	 */
+	@Nested
+	class PendingCreates {
+
+		@Test
+		void listsOnlyPendingCreatesAcrossBothOperations() {
+
+			var corporate = persist(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, null, OPS_DEPARTMENT,
+					BackOfficeOperation.CREATE_CORPORATE_USER);
+			var individual = persist(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, null, OPS_DEPARTMENT,
+					BackOfficeOperation.CREATE_INDIVIDUAL_CLIENT);
+			// Decided creates and pending non-creates must both stay out of it.
+			persist(BackOfficeChangeRequestStatus.COMPLETED, null, OPS_DEPARTMENT,
+					BackOfficeOperation.CREATE_CORPORATE_USER);
+			persist(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION, "user-9", OPS_DEPARTMENT,
+					BackOfficeOperation.UPDATE_USER_DETAILS);
+
+			var pending = repository.findAllByOperationInAndStatus(
+					List.of(BackOfficeOperation.CREATE_CORPORATE_USER, BackOfficeOperation.CREATE_INDIVIDUAL_CLIENT),
+					BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION);
+
+			assertThat(pending).extracting(BackOfficeChangeRequest::getId)
+					.containsExactlyInAnyOrder(corporate.getId(), individual.getId());
 		}
 	}
 }

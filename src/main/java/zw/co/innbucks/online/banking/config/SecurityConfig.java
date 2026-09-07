@@ -382,12 +382,6 @@ public class SecurityConfig {
 						.requestMatchers("/api/back-office/individual/**")
 							.hasAnyAuthority("ROLE_ADMIN", "INDIVIDUALS_MANAGE")
 
-						// ---- convert a corporate to an individual: gated on the individual-management
-						// permission, since the outcome is an individual profile. Must precede the corporate
-						// client catch-alls below, which would otherwise claim it for CORPORATE_DETAILS_MANAGE ----
-						.requestMatchers(HttpMethod.POST, "/api/back-office/client/*/convert-to-individual")
-							.hasAnyAuthority("ROLE_ADMIN", "INDIVIDUALS_MANAGE")
-
 						.requestMatchers(HttpMethod.GET, "/api/back-office/client/**")
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATES_VIEW")
 						// remaining client API mutations: corporate details + status updates

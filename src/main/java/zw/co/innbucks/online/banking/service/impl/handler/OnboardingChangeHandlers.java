@@ -45,14 +45,17 @@ public final class OnboardingChangeHandlers {
 	@Component
 	static class CreateCorporateUser extends AbstractBackOfficeChangeHandler {
 
-		private final UserService userService;
-		private final UserMapper  userMapper;
+		private final UserService          userService;
+		private final UserMapper           userMapper;
+		private final PendingUsernameGuard pendingUsernames;
 
-		CreateCorporateUser(ObjectMapper objectMapper, UserService userService, UserMapper userMapper) {
+		CreateCorporateUser(ObjectMapper objectMapper, UserService userService, UserMapper userMapper,
+		                    PendingUsernameGuard pendingUsernames) {
 
 			super(objectMapper);
 			this.userService = userService;
 			this.userMapper = userMapper;
+			this.pendingUsernames = pendingUsernames;
 		}
 
 		@Override
@@ -72,6 +75,9 @@ public final class OnboardingChangeHandlers {
 			if (username != null && !userService.isUsernameAvailable(username)) {
 				throw new ValidationException(String.format("The username %s is already taken", username));
 			}
+			// ...and not already on its way in through another pending capture, or the checker approves
+			// a request that can only ever fail at apply time.
+			pendingUsernames.requireNotPending(username);
 		}
 
 		@Override
@@ -207,13 +213,15 @@ public final class OnboardingChangeHandlers {
 
 		private final IndividualOnboardingService onboardingService;
 		private final UserService                 userService;
+		private final PendingUsernameGuard        pendingUsernames;
 
 		CreateIndividualClient(ObjectMapper objectMapper, IndividualOnboardingService onboardingService,
-		                       UserService userService) {
+		                       UserService userService, PendingUsernameGuard pendingUsernames) {
 
 			super(objectMapper);
 			this.onboardingService = onboardingService;
 			this.userService = userService;
+			this.pendingUsernames = pendingUsernames;
 		}
 
 		@Override
@@ -229,6 +237,7 @@ public final class OnboardingChangeHandlers {
 			if (dto.getUsername() != null && !userService.isUsernameAvailable(dto.getUsername())) {
 				throw new ValidationException(String.format("The username %s is already taken", dto.getUsername()));
 			}
+			pendingUsernames.requireNotPending(dto.getUsername());
 		}
 
 		@Override

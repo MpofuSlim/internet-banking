@@ -74,15 +74,19 @@ public interface BackOfficeChangeRequestService {
 	 * Changes a checker approved that then could not be applied — the client's record still reads the
 	 * old way and nobody is being asked for anything.
 	 *
+	 * <p>Counts only the recent ones: FAILED is terminal, so an all-time tally would only ever climb.
+	 * Every surface showing this number must state the window.
+	 *
 	 * <p>Deliberately NOT department-scoped, unlike {@link #countPending()}. See the implementation
 	 * for why.
 	 */
 	long countFailed();
 
 	/**
-	 * Everything outstanding against one client — waiting for a checker, or approved and not applied.
-	 * Newest first. Masked exactly as the queue is, because it is read by everyone who may open the
-	 * client's page rather than only by the officers who may decide it.
+	 * Everything outstanding against one client — waiting for a checker, or approved and not applied
+	 * within the same window {@link #countFailed()} counts over. Newest first. Masked exactly as the
+	 * queue is, because it is read by everyone who may open the client's page rather than only by the
+	 * officers who may decide it.
 	 */
 	List<BackOfficeChangeRequestDto> getOpenAndFailedForClient(String clientId);
 

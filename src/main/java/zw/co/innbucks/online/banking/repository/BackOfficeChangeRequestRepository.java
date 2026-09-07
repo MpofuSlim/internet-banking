@@ -34,6 +34,13 @@ public interface BackOfficeChangeRequestRepository extends JpaCrudRepository<Bac
 	long countByStatus(BackOfficeChangeRequestStatus status);
 
 	/**
+	 * The pending CREATES, for the capture-time username guard. A create targets no record yet, so it
+	 * sits outside the one-in-flight index and the only key it has is the username inside its payload.
+	 */
+	List<BackOfficeChangeRequest> findAllByOperationInAndStatus(Collection<BackOfficeOperation> operations,
+	                                                            BackOfficeChangeRequestStatus status);
+
+	/**
 	 * Counts requests left in a status since a moment, keyed on {@code processed} — the timestamp the
 	 * DECISION was recorded — and never on {@code created}.
 	 *
@@ -126,7 +133,23 @@ public interface BackOfficeChangeRequestRepository extends JpaCrudRepository<Bac
 
 	/**
 	 * Everything still unresolved for ONE client — what the client's own page has to say about
-	 * changes that are not in its fields yet.
+	 * changes that are not in its fields yet: still waiting for a checker, or approved and never
+	 * applied. Every other state is settled and belongs to the queue's history.
+	 *
+	 * <p>The two states are written into the query rather than passed in. They are not a caller's
+	 * choice — {@code PENDING_AUTHORIZATION} is the only approval-eligible state and {@code FAILED}
+	 * the only not-applied one — and only one of them takes the window.
+	 *
+	 * <p>⚠️ The FAILED half is WINDOWED on {@code processed}, exactly as
+	 * {@link #countByStatusAndProcessedAfter} is, and for the same reason: {@code FAILED} is terminal,
+	 * nothing ever clears it, and re-capturing writes a NEW row — so an unwindowed list left a failure
+	 * on a client's header for ever, long after the maker had captured it again and it had applied.
+	 * The badge and the queue's attention chip now answer the SAME question over the SAME period,
+	 * which is the only way the two can never tell different stories. A WAITING request is not
+	 * windowed: it is live work, and however long it has sat there it is still true.
+	 *
+	 * <p>{@code :failedSince} is computed by the caller and is never null, so no {@code CAST} is
+	 * needed here — see {@link #QUEUE_FILTER} for the null binds that do need one.
 	 *
 	 * <p>Newest first, unlike the checker queue: this is not a work list to be worked oldest-first,
 	 * it is an answer to "what is outstanding on this client", and the most recent capture is the one
@@ -136,6 +159,10 @@ public interface BackOfficeChangeRequestRepository extends JpaCrudRepository<Bac
 	 * checker deciding their own department's work, and a change that is waiting or that failed to
 	 * apply is a fact about the record in front of them either way.
 	 */
-	List<BackOfficeChangeRequest> findAllByClientIdAndStatusInOrderByCreatedDesc(
-			String clientId, Collection<BackOfficeChangeRequestStatus> statuses);
+	@Query("SELECT r FROM BackOfficeChangeRequest r WHERE r.clientId = :clientId AND ("
+			+ "r.status = zw.co.innbucks.online.banking.domain.enums.BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION "
+			+ "OR (r.status = zw.co.innbucks.online.banking.domain.enums.BackOfficeChangeRequestStatus.FAILED "
+			+ "AND r.processed > :failedSince)) ORDER BY r.created DESC")
+	List<BackOfficeChangeRequest> findOutstandingForClient(@Param("clientId") String clientId,
+	                                                       @Param("failedSince") LocalDateTime failedSince);
 }

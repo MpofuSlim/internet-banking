@@ -126,8 +126,10 @@ const events = {
                 } else if (xhr.status === 403) {
                     displayToaster('Error', 'You do not have permission to perform this action', 'error');
                 } else {
-                    const message = xhr.responseJSON?.message || 'Failed to update client details. Please try again.';
-                    displayToaster('Error', message, 'error');
+                    // Plain-text 400s (the server refusing the change, dual control's "already awaiting
+                    // approval" among them) carry no responseJSON, so they land here: read the body.
+                    displayToaster('Error', getSafeErrorMessage(xhr,
+                            'Failed to update client details. Please try again.'), 'error');
                 }
             },
             complete: function () {

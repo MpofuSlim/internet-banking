@@ -145,6 +145,7 @@ service-config:
 | `log-clear-token` | `false` | Logs 2FA tokens in clear. Dev only — **never in production.** |
 | `behind-cloud-flare` | **`true`** | Trusts `CF-Connecting-IP` when resolving the client IP. |
 | `behind-reverse-proxy` | **`true`** | Uses the rightmost `X-Forwarded-For` IP. Both default true; wrong values put the wrong IP on every audit record and every login trace. |
+| `onboarding-maker-checker-enabled` | `false` | Client dual control: back-office onboarding and client-maintenance captures queue on **Client Approvals** for a second officer instead of applying immediately, and a new user's credentials email is sent only on approval. **Ships OFF** — a release with no entry must not change how the onboarding team works before ops has named the checkers; set `true` per environment once the approver roles are staffed. It is also the rollback: `false` restores immediate application with a restart, no new version. ⚠️ The `ONBOARDING_*` / `CLIENT_MAINTAIN_*` permission rules apply **regardless** of this flag — run `docs/db/client-dual-control-role-grants.sql` at the upgrade or the capture screens go dark for current `*_MANAGE` holders. Deliberately a config flag, NOT a `SystemSetting` (a one-person flip with no maker-checker) and NOT a `ClientFeature` (it changes how bank staff work, not what a client can do). |
 
 #### Processing & polling
 

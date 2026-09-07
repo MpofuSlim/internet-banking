@@ -65,7 +65,6 @@ import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import static zw.co.innbucks.core.util.Util.maskAccountNumber;
-import static zw.co.innbucks.online.banking.util.ServiceUtils.appLink;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.escapeEmailHtml;
 
 import java.io.ByteArrayOutputStream;
@@ -1841,8 +1840,6 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 	private String getDisbursementFailureEmailBody(Invoice invoice) {
 
-		var invoiceLink = appLink(serviceConfig.getAppBaseUrl(), "back-office/invoice-discounting/" + invoice.getId());
-
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
 				"font-family:Verdana'>Good day,<br/><br/>" +
 				"Disbursement of the following invoice did not complete and needs attention:" +
@@ -1857,10 +1854,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				String.format("<h4>Reason: %s</h4>",
 						StringUtils.hasText(invoice.getResponseDescription())
 								? escapeEmailHtml(invoice.getResponseDescription()) : "No reason recorded") +
-				String.format("<p>Open the invoice in the back office to review and retry it:<br/>" +
-						"<a href='%s'>%s</a></p>", invoiceLink, invoiceLink) +
+				// No clickable link, like every other back-office notice: staff are trained never to follow
+				// a link in an email that asks them to sign in. The reference above finds the invoice.
+				"<p>Please login to the back office portal and open the invoice under Invoice Discounting " +
+				"to review and retry it.</p>" +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>";

@@ -17,24 +17,40 @@ public enum BackOfficeOperation {
 
 	// ----- onboarding (Action.CLIENT_ONBOARDING) -----
 	/** Creates the User + Credential. The credentials email fires from the handler, never at capture. */
-	CREATE_CORPORATE_USER,
-	LINK_CLIENT_ACCOUNT,
-	CONFIGURE_APPROVAL_TIERS,
+	CREATE_CORPORATE_USER("Add a corporate user"),
+	LINK_CLIENT_ACCOUNT("Link an account"),
+	CONFIGURE_APPROVAL_TIERS("Set approval tiers"),
 	/** Participant + user + credentials in one call, so the CREATE itself is gated. */
-	CREATE_INDIVIDUAL_CLIENT,
+	CREATE_INDIVIDUAL_CLIENT("Onboard an individual client"),
 
 	// ----- maintenance (Action.CLIENT_MAINTENANCE) -----
-	UPDATE_CLIENT_DETAILS,
-	CHANGE_CLIENT_STATUS,
-	UPDATE_USER_DETAILS,
-	UPDATE_USER_PERMISSIONS,
-	CHANGE_USER_STATUS,
-	UNLINK_CLIENT_ACCOUNT,
-	DELETE_CORPORATE_USER,
-	CONVERT_TO_INDIVIDUAL,
-	GRANT_PROFILE_ACCESS,
-	UPDATE_PROFILE_ACCESS_PERMISSIONS,
-	CHANGE_PROFILE_ACCESS_STATUS,
-	REVOKE_PROFILE_ACCESS,
-	DELETE_INDIVIDUAL_PROFILE,
+	UPDATE_CLIENT_DETAILS("Change client details"),
+	CHANGE_CLIENT_STATUS("Change client status"),
+	UPDATE_USER_DETAILS("Change user details"),
+	UPDATE_USER_PERMISSIONS("Change user permissions"),
+	CHANGE_USER_STATUS("Change user status"),
+	UNLINK_CLIENT_ACCOUNT("Unlink an account"),
+	DELETE_CORPORATE_USER("Delete a corporate user"),
+	CONVERT_TO_INDIVIDUAL("Convert to an individual client"),
+	GRANT_PROFILE_ACCESS("Grant access to another profile"),
+	UPDATE_PROFILE_ACCESS_PERMISSIONS("Change another profile’s permissions"),
+	CHANGE_PROFILE_ACCESS_STATUS("Change profile access status"),
+	REVOKE_PROFILE_ACCESS("Remove access to another profile"),
+	DELETE_INDIVIDUAL_PROFILE("Delete an individual profile");
+
+	// The words the screens use: the queue, the request page and the client badges read the same
+	// list from change-request-common.js, and BackOfficeOperationTest holds the two together. Emails
+	// and refusals say it the same way, so a checker told "Add a corporate user" needs approval opens
+	// a page headed exactly that, never a title-cased enum ("Create Corporate User") to translate.
+	private final String label;
+
+	BackOfficeOperation(String label) {
+
+		this.label = label;
+	}
+
+	public String label() {
+
+		return label;
+	}
 }
