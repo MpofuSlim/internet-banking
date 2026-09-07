@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.9] - 2026-09-07
+
 ### Added
 - Onboarding a client and changing their profile now need a second officer's approval
   - One person used to be able to complete an entire onboarding on their own, including sending a brand new user their login details. Now the officer who captures the work and the officer who approves it must be two different people, and nothing reaches the client until the second one has agreed
@@ -1172,7 +1174,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.8...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.9...HEAD
+[1.2.9]: https://github.com/innbucks/online-banking/compare/1.2.8...1.2.9
 [1.2.8]: https://github.com/innbucks/online-banking/compare/1.2.7...1.2.8
 [1.2.7]: https://github.com/innbucks/online-banking/compare/1.2.6...1.2.7
 [1.2.6]: https://github.com/innbucks/online-banking/compare/1.2.5...1.2.6
