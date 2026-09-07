@@ -1053,6 +1053,8 @@ class InvoiceDiscountingServiceImplTest {
 					.settlementAccount("010050122160001")
 					.status(InvoiceStatus.ERROR)
 					.reference("REF1")
+					// a payout only ever failed on an invoice the bank had approved
+					.boApprovedBy("credit-supervisor")
 					.disbursementAttempts(5)
 					.responseDescription("BankersRealm disbursement failed")
 					.approvedBy(new ArrayList<>())
@@ -1125,6 +1127,30 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(retried.getStatus()).isEqualTo(InvoiceStatus.SUBMITTED);
 			// cleared, or the next failure inherits an attestation nobody gave for it
 			assertThat(retried.isDisbursementOutcomeUnknown()).isFalse();
+		}
+
+		/**
+		 * initiate() parks a submission the client's approval engine refused in ERROR as well — the
+		 * same status a failed payout wears, but nobody has approved it. Re-driving that would pay
+		 * out an invoice no client approver and no credit officer ever agreed to.
+		 */
+		@Test
+		void anInvoiceThatWasNeverApprovedCannotBeRetried() {
+
+			var invoice = failedInvoice();
+			invoice.setBoApprovedBy(null);
+			invoice.setDisbursementAttempts(0);
+			invoice.setResponseDescription("Approval tier could not be determined");
+			stubPersistence(invoice);
+
+			assertThatThrownBy(() -> service.retryDisbursement("invoice-1", "looks stuck", false))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("before it was approved");
+
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.ERROR);
+			verify(repository, never()).saveAndFlush(any(Invoice.class));
+			verify(auditEventPublisher).publishDenied(
+					eq(AuditAction.INVOICE_DISCOUNTING_DISBURSEMENT_RETRY_REQUESTED), anyString(), any());
 		}
 
 		@Test
@@ -1297,6 +1323,8 @@ class InvoiceDiscountingServiceImplTest {
 					.settlementAccount("010050122160001")
 					.status(InvoiceStatus.ERROR)
 					.reference("REF1")
+					// a payout only ever failed on an invoice the bank had approved
+					.boApprovedBy("credit-supervisor")
 					.disbursementAttempts(5)
 					.responseDescription("BankersRealm disbursement failed")
 					.approvedBy(new ArrayList<>())

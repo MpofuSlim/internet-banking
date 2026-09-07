@@ -503,8 +503,12 @@
                                     </div>
                                 </div>
 
-                                <!-- Recovery Action — a failed disbursement is re-driven from here, not from a DB script -->
-                                <div id="retryActionsDiv" th:if="${invoice.status.name() eq 'ERROR'}"
+                                <!-- Recovery Action — a failed disbursement is re-driven from here, not from a DB script.
+                                     Only a BANK-APPROVED failure has a payout to re-drive: an invoice the approval
+                                     engine refused at submission also sits in ERROR, and the service refuses to
+                                     retry it (nobody approved it), so the button is not offered either. -->
+                                <div id="retryActionsDiv"
+                                     th:if="${invoice.status.name() eq 'ERROR' and invoice.boApprovedBy != null}"
                                      sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_PROCESS')">
                                     <div class="card mb-3">
                                         <div class="card-header">

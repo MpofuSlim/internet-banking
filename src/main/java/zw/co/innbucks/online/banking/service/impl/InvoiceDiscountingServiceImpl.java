@@ -1157,6 +1157,19 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			throw new ValidationException("Only failed invoices can be retried");
 		}
 
+		// ERROR is written in two very different places: by the disbursement job once the bank has
+		// approved, and by initiate() when the client's own approval engine refuses the submission
+		// (a TIERED supplier whose tiers do not cover the amount, for one). The second kind was never
+		// approved by anyone, so re-driving it would pay out an invoice no client approver and no
+		// credit officer ever agreed to. Bank approval is the only thing that makes a payout owed.
+		if (!StringUtils.hasText(invoice.getBoApprovedBy())) {
+			auditEventPublisher.publishDenied(AuditAction.INVOICE_DISCOUNTING_DISBURSEMENT_RETRY_REQUESTED,
+					"Retry attempted on an invoice that was never approved", invoiceDetails(invoice));
+			throw new ValidationException(
+					"This invoice failed before it was approved, so there is no payout to retry. "
+							+ "The supplier needs to submit it again.");
+		}
+
 		// The double-pay guard. BR may already have credited the supplier on the attempt that got no
 		// answer, and nothing in this system can tell — only a human looking at BankersRealm can. A
 		// blind retry here is the one way this feature loses the bank money, so it is refused
