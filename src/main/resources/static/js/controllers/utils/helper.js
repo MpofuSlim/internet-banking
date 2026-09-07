@@ -921,7 +921,10 @@ function escapeHtml(text) {
     if (!text) return '';
     const div = document.createElement('div');
     div.appendChild(document.createTextNode(text));
-    return div.innerHTML;
+    // Text-node serialisation escapes & < > only. Callers also drop the result into quoted
+    // attributes (data-*, aria-label, title), where an unescaped quote closes the attribute and
+    // lets the value inject its own — so both quote characters are escaped as well.
+    return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function dateFilterDisplayCallBack(
