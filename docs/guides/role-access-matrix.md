@@ -238,7 +238,7 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 37 | GET | `/back-office/clients/corporates/*/zimra` | `CORPORATE_ZIMRA_VIEW` |
 | 38 | GET | `/back-office/clients/corporates/*/accounts`, `/back-office/clients/corporates/*` | `CORPORATE_ACCOUNTS_VIEW` (the bare landing renders the accounts tab) |
 | 39 | GET | `/back-office/clients/**` | `CORPORATES_VIEW` (the corporates + individuals lists) |
-| 39a | PUT | `/api/back-office/client/*/approval-tiers` | `ONBOARDING_INITIATE` — **was `APPROVAL_TIERS_MANAGE`** (rule 41). Capturing and deciding must be separately grantable, so a capture never answers to the screen's old manage permission |
+| 39a | PUT | `/api/back-office/client/*/approval-tiers` | `ONBOARDING_INITIATE` — **was `APPROVAL_TIERS_MANAGE`** (rule 41). Capturing and deciding must be separately grantable, so a capture never answers to the screen's old manage permission. ⚠️ With the kill switch OFF `submit()` additionally demands the operation's ORIGINAL permission (`BackOfficeOperation.legacyPermission` — here `APPROVAL_TIERS_MANAGE`), so a System Support officer holding only the capture authority is still refused, exactly as on 1.2.8 |
 | 39b | POST / PUT / DELETE | `/api/back-office/client/*/user/*/profile-access`, `.../profile-access/*/permissions`, `.../profile-access/*/status`, `.../profile-access/*` | `CLIENT_MAINTAIN_INITIATE` — **was `PROFILE_ACCESS_MANAGE`** (rule 43). The read rule 42 is unchanged |
 | 39c | PUT / DELETE | `/api/back-office/client/*/user/status`, `.../user/*/details`, `.../user/*/permissions`, `.../user/*/delete` | `CLIENT_MAINTAIN_INITIATE` — **was `CORPORATE_USERS_MANAGE`** (rule 45); creating a client user moved to 13g |
 | 39d | PUT / POST | `/api/back-office/client/*/details`, `/api/back-office/client/status`, `/api/back-office/client/*/convert-to-individual` | `CLIENT_MAINTAIN_INITIATE` — **was `CORPORATE_DETAILS_MANAGE`** (rule 49), and `INDIVIDUALS_MANAGE` for the conversion |
@@ -295,9 +295,13 @@ fall through to rule 56 (authenticated).
    processor — a check inside the service, not in `SecurityConfig`. Holding both
    `TELEGRAPHIC_TRANSFER_PROCESS` and `_APPROVE` does not let one person do both legs on the same transfer.
 
-6. **The dual-control kill switch does not gate the permissions.**
+6. **The dual-control kill switch does not gate the permissions — but OFF re-imposes the old ones.**
    `service-config.onboarding-maker-checker-enabled` (default **false**, ships dark) decides only whether a
-   capture queues for a second officer or applies immediately. Rules 13g–13j and 39a–39g demand the capture
+   capture queues for a second officer or applies immediately. With it OFF there is no checker, so `submit()`
+   also requires the permission the screen demanded before dual control (`BackOfficeOperation.legacyPermission`,
+   type-aware: an individual's record answers to `INDIVIDUALS_MANAGE`) — the grant script hands the capture
+   authority to every role that held ANY of the six old manage permissions, and without this rule a single
+   officer could apply every client change on day one. Rules 13g–13j and 39a–39g demand the capture
    and approve authorities **either way**, so the grant script runs at every deploy, flag on or off, and a
    maker holding only the old `*_MANAGE` permission is denied whether or not dual control is switched on.
    Maker ≠ checker is enforced in the service (as with telegraphic transfer, quirk 5), not in `SecurityConfig`.

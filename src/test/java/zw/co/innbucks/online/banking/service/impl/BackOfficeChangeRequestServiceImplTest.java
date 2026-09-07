@@ -44,7 +44,9 @@ import zw.co.innbucks.online.banking.service.BackOfficeChangeHandler;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
+import zw.co.innbucks.online.banking.support.TestFixtures;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 
 import java.time.LocalDate;
@@ -408,6 +410,9 @@ class BackOfficeChangeRequestServiceImplTest {
 		void killSwitchAppliesTheChangeDirectly() throws Exception {
 
 			when(serviceConfig.isOnboardingMakerCheckerEnabled()).thenReturn(false);
+			// Off means the build before this gate: the screen's own permission still applies the change.
+			MockSecurityContext.setUserWithIdAndPermissions(MAKER_ID,
+					SystemPermission.CLIENT_MAINTAIN_INITIATE, SystemPermission.CORPORATE_USERS_MANAGE);
 
 			var response = service.submit(BackOfficeOperation.UPDATE_USER_DETAILS, CLIENT_ID, TARGET_ID,
 					"Jane Doe", Map.of("firstName", "Jane"));
@@ -419,6 +424,114 @@ class BackOfficeChangeRequestServiceImplTest {
 			// the checker's history.
 			verify(repository, never()).saveAndFlush(any(BackOfficeChangeRequest.class));
 			assertAudited(AuditAction.CLIENT_MAINTENANCE_REQUEST_COMPLETED);
+		}
+
+		/**
+		 * The capture authority is granted in the deploy window to every role that held ANY of the old
+		 * manage permissions, because the URL demands it whether or not dual control is on. With the
+		 * switch OFF there is no checker, so that authority alone would let one officer rewrite, say, a
+		 * client's approval tiers when yesterday's build refused them. Off has to mean yesterday's rule.
+		 */
+		@Test
+		@DisplayName("with dual control switched off the operation's original permission is still required")
+		void killSwitchStillDemandsTheOriginalPermission() {
+
+			when(serviceConfig.isOnboardingMakerCheckerEnabled()).thenReturn(false);
+			handler = new RecordingHandler(BackOfficeOperation.CONFIGURE_APPROVAL_TIERS);
+			setUpServiceWith(handler);
+			MockSecurityContext.setUserWithIdAndPermissions(MAKER_ID,
+					SystemPermission.ONBOARDING_INITIATE, SystemPermission.CORPORATE_USERS_MANAGE);
+
+			var thrown = assertThrows(ValidationException.class, () ->
+					service.submit(BackOfficeOperation.CONFIGURE_APPROVAL_TIERS, CLIENT_ID, CLIENT_ID,
+							"Acme Corp", Map.of("tiers", "[]")));
+
+			assertThat(thrown.getMessage()).contains("Set approval tiers").contains("approval tiers");
+			assertThat(handler.executions).isZero();
+			verify(repository, never()).saveAndFlush(any(BackOfficeChangeRequest.class));
+			assertAuditedWithResult(AuditAction.ONBOARDING_REQUEST_INITIATED, AuditResult.DENIED);
+		}
+
+		@Test
+		@DisplayName("with dual control switched off an administrator applies the change as before")
+		void killSwitchLetsAnAdministratorApplyDirectly() throws Exception {
+
+			when(serviceConfig.isOnboardingMakerCheckerEnabled()).thenReturn(false);
+			var admin = TestFixtures.authenticatedUser();
+			admin.setId(MAKER_ID);
+			admin.setAuthorities(List.of(new SimpleGrantedAuthority("ROLE_ADMIN"),
+					new SimpleGrantedAuthority(SystemPermission.CLIENT_MAINTAIN_INITIATE.name())));
+			MockSecurityContext.setCurrentUser(admin);
+
+			var response = service.submit(BackOfficeOperation.UPDATE_USER_DETAILS, CLIENT_ID, TARGET_ID,
+					"Jane Doe", Map.of("firstName", "Jane"));
+
+			assertThat(response.getResponseCode()).isEqualTo(ResponseCodes.SUCCESS);
+			assertThat(handler.executions).isEqualTo(1);
+		}
+
+		/**
+		 * The corporate and individual screens share the details, status and user-status operations
+		 * but never shared a permission: an individual's record answered to INDIVIDUALS_MANAGE.
+		 */
+		@Test
+		@DisplayName("with dual control switched off an individual's record needs the individuals permission")
+		void killSwitchUsesTheIndividualPermissionForAnIndividual() throws Exception {
+
+			when(serviceConfig.isOnboardingMakerCheckerEnabled()).thenReturn(false);
+			var individual = Participant.builder().name("Jane Person")
+					.participantType(ParticipantType.INDIVIDUAL).build();
+			individual.setId("individual-1");
+			when(participantService.get("individual-1")).thenReturn(Optional.of(individual));
+
+			MockSecurityContext.setUserWithIdAndPermissions(MAKER_ID,
+					SystemPermission.CLIENT_MAINTAIN_INITIATE, SystemPermission.CORPORATE_USERS_MANAGE);
+			assertThrows(ValidationException.class, () ->
+					service.submit(BackOfficeOperation.UPDATE_USER_DETAILS, "individual-1", TARGET_ID,
+							"Jane Person", Map.of("firstName", "Jane")));
+			assertThat(handler.executions).isZero();
+
+			MockSecurityContext.setUserWithIdAndPermissions(MAKER_ID,
+					SystemPermission.CLIENT_MAINTAIN_INITIATE, SystemPermission.INDIVIDUALS_MANAGE);
+			var response = service.submit(BackOfficeOperation.UPDATE_USER_DETAILS, "individual-1", TARGET_ID,
+					"Jane Person", Map.of("firstName", "Jane"));
+
+			assertThat(response.getResponseCode()).isEqualTo(ResponseCodes.SUCCESS);
+			assertThat(handler.executions).isEqualTo(1);
+		}
+
+		/**
+		 * A "corporate user" captured against the bank's own participant would be created as a
+		 * back-office login carrying whatever roles the payload names — the admin Users screen's job.
+		 * Refused whichever way the switch is set, before the handler is even asked.
+		 */
+		@Test
+		@DisplayName("the bank's own participant is never a valid target")
+		void aBackOfficeParticipantIsNeverAValidTarget() {
+
+			var bank = Participant.builder().name("InnBucks MicroBank")
+					.participantType(ParticipantType.BACK_OFFICE).build();
+			bank.setId("bank");
+			when(participantService.get("bank")).thenReturn(Optional.of(bank));
+			handler = new RecordingHandler(BackOfficeOperation.CREATE_CORPORATE_USER);
+			setUpServiceWith(handler);
+			MockSecurityContext.setUserWithIdAndPermissions(MAKER_ID, SystemPermission.ONBOARDING_INITIATE,
+					SystemPermission.CORPORATE_USERS_MANAGE);
+
+			for (boolean enabled : new boolean[] {true, false}) {
+				// lenient: the refusal comes BEFORE the switch is even consulted, which is the point
+				lenient().when(serviceConfig.isOnboardingMakerCheckerEnabled()).thenReturn(enabled);
+
+				var thrown = assertThrows(ValidationException.class, () ->
+						service.submit(BackOfficeOperation.CREATE_CORPORATE_USER, "bank", null, "admin2",
+								Map.of("username", "admin2")));
+
+				assertThat(thrown.getMessage()).contains("Back office users");
+			}
+			assertThat(handler.executions).isZero();
+			verify(authorizationService, never()).initiateAction(any(QueuedAction.class));
+			verify(repository, never()).saveAndFlush(any(BackOfficeChangeRequest.class));
+			assertAuditedWithResult(AuditAction.ONBOARDING_REQUEST_INITIATED, AuditResult.DENIED);
 		}
 
 		@Test

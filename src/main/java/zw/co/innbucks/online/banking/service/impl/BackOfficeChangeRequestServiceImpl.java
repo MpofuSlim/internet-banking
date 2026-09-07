@@ -28,9 +28,11 @@ import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeChangeRequestStatus;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
+import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.mapper.BackOfficeChangeRequestMapper;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeChangeRequest;
+import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.BackOfficeChangeRequestRepository;
@@ -198,6 +200,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 
 		var profile = profile(operation);
 		var handler = handler(operation);
+		var client = clientId == null ? Optional.<Participant>empty() : participantService.get(clientId);
 
 		var request = BackOfficeChangeRequest.builder()
 				.operation(operation)
@@ -205,13 +208,22 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 				.clientId(clientId)
 				.targetId(targetId)
 				.displayName(displayName)
-				.clientName(clientNameOf(clientId))
+				.clientName(client.map(Participant::getName).orElse(null))
 				.createdBy(WebUtil.getUserId())
 				.initiatorName(WebUtil.getUserFullName())
 				// Same value the QueuedAction below is built with, read once in the same instant.
 				.groupId(WebUtil.getGroupId())
 				.payload(serialise(payload))
 				.build();
+
+		// These are CLIENT changes. The bank's own participant is never a valid target: a "corporate
+		// user" captured against it would be created as a back-office login carrying whatever roles
+		// the payload names, which is the admin Users screen's job and its permission's alone.
+		if (client.map(Participant::getParticipantType).filter(ParticipantType.BACK_OFFICE::equals).isPresent()) {
+			var refusal = "Back office users are managed from Admin - Users, not as a client change";
+			auditDenied(profile, request, refusal);
+			throw new ValidationException(refusal);
+		}
 
 		// Handler validation first: an impossible request must be refused on the maker's screen, not
 		// discovered by a checker who has already approved it.
@@ -227,6 +239,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 		// know which mode the bank is running in, so a switch flipped mid-session cannot leave a
 		// screen posting to a path that no longer does what it expects.
 		if (!isEnabled()) {
+			requireLegacyAuthority(profile, request, client.map(Participant::getParticipantType).orElse(null));
 			return applyDirectly(profile, handler, request);
 		}
 
@@ -360,6 +373,26 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 		event.with("targetId", request.getTargetId());
 		event.with("displayName", request.getDisplayName());
 		auditEventPublisher.publish(event);
+	}
+
+	/**
+	 * With dual control OFF there is no second officer, so the capture authority the URL demands is
+	 * not a control at all — every role that used to hold ANY one of the old manage permissions is
+	 * granted it in the deploy window. Off is meant to behave exactly as the build before this gate
+	 * did, so the operation's original permission is still required to apply the change. ON, the
+	 * capture authority is enough: the checker is the control. ROLE_ADMIN passes as it did then.
+	 */
+	private void requireLegacyAuthority(OperationProfile profile, BackOfficeChangeRequest request,
+	                                    ParticipantType targetType) throws ValidationException {
+
+		var required = request.getOperation().legacyPermission(targetType);
+		if (WebUtil.hasPermission("ROLE_ADMIN") || WebUtil.hasPermission(required.name())) {
+			return;
+		}
+		var refusal = String.format("%s needs the '%s' permission", request.getOperation().label(),
+				required.getDescription());
+		auditDenied(profile, request, refusal);
+		throw new ValidationException(refusal);
 	}
 
 	/**
@@ -937,13 +970,6 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 			log.error("Failed to serialise a captured change of type {}", payload.getClass(), e);
 			throw new ValidationException("The captured details could not be processed");
 		}
-	}
-
-	/** The queue names a company, not a UUID; a client that has since gone leaves the column blank. */
-	private String clientNameOf(String clientId) {
-
-		return clientId == null ? null
-				: participantService.get(clientId).map(participant -> participant.getName()).orElse(null);
 	}
 
 	/** The name the queue shows for the maker — a person, not a UUID. */

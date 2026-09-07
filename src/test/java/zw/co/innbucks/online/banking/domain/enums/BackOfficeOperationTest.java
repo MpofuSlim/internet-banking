@@ -33,6 +33,37 @@ class BackOfficeOperationTest {
 		}
 	}
 
+	/**
+	 * With dual control switched off the operation's pre-gate permission is the whole control, so every
+	 * value must name one — and the individual screens' operations must answer to INDIVIDUALS_MANAGE,
+	 * never to a corporate permission.
+	 */
+	@Test
+	void everyOperationNamesThePermissionItAppliedUnderBeforeDualControl() {
+		for (BackOfficeOperation operation : BackOfficeOperation.values()) {
+			assertThat(operation.legacyPermission(ParticipantType.CORPORATE))
+					.as("legacy permission of %s", operation).isNotNull();
+		}
+		assertThat(BackOfficeOperation.CONFIGURE_APPROVAL_TIERS.legacyPermission(ParticipantType.CORPORATE))
+				.isEqualTo(SystemPermission.APPROVAL_TIERS_MANAGE);
+		assertThat(BackOfficeOperation.CREATE_CORPORATE_USER.legacyPermission(ParticipantType.CORPORATE))
+				.isEqualTo(SystemPermission.CORPORATE_USERS_MANAGE);
+		assertThat(BackOfficeOperation.UPDATE_CLIENT_DETAILS.legacyPermission(ParticipantType.CORPORATE))
+				.isEqualTo(SystemPermission.CORPORATE_DETAILS_MANAGE);
+		assertThat(BackOfficeOperation.UPDATE_CLIENT_DETAILS.legacyPermission(ParticipantType.INDIVIDUAL))
+				.isEqualTo(SystemPermission.INDIVIDUALS_MANAGE);
+		assertThat(BackOfficeOperation.CHANGE_USER_STATUS.legacyPermission(ParticipantType.INDIVIDUAL))
+				.isEqualTo(SystemPermission.INDIVIDUALS_MANAGE);
+		// profile access and account links kept their own permission on both screens
+		assertThat(BackOfficeOperation.GRANT_PROFILE_ACCESS.legacyPermission(ParticipantType.INDIVIDUAL))
+				.isEqualTo(SystemPermission.PROFILE_ACCESS_MANAGE);
+		assertThat(BackOfficeOperation.UNLINK_CLIENT_ACCOUNT.legacyPermission(ParticipantType.INDIVIDUAL))
+				.isEqualTo(SystemPermission.CORPORATE_ACCOUNTS_MANAGE);
+		// no client at all (a fresh individual) falls back to the operation's own permission
+		assertThat(BackOfficeOperation.CREATE_INDIVIDUAL_CLIENT.legacyPermission(null))
+				.isEqualTo(SystemPermission.INDIVIDUALS_MANAGE);
+	}
+
 	@Test
 	void labelsMatchTheScreenLabelMap() throws IOException {
 		Map<String, String> screen = screenLabels();

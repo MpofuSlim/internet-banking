@@ -254,6 +254,44 @@ class SecurityConfigCoverageTest {
 		assertRule("HttpMethod.POST, \"/api/back-office/individual\")", "ONBOARDING_INITIATE");
 		assertRule("HttpMethod.DELETE, \"/api/back-office/individual/*\")", "CLIENT_MAINTAIN_INITIATE");
 
+		// The four rules below each carry MORE THAN ONE path, and assertRule only searches FORWARD
+		// from the first path it finds — so it would still pass on a later rule's authority after a
+		// path was quietly dropped from the list. Pinned as whole rule text instead: the matcher,
+		// every path in it and the authority together.
+
+		// Individual maintenance. All three paths share one rule, and each is the only gate on its
+		// screen's mutation — the profile's details, whether the profile is active, and whether its
+		// single login is. Drop /user/status from the list and deactivating that login falls through
+		// to the INDIVIDUALS_MANAGE catch-all below, which is the very permission this reroute took
+		// it off: one officer would suspend somebody's access with nobody checking.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.PUT, \"/api/back-office/individual/*/details\", "
+						+ "\"/api/back-office/individual/*/status\", "
+						+ "\"/api/back-office/individual/*/user/status\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"CLIENT_MAINTAIN_INITIATE\")");
+
+		// Profile access: re-mandating and suspending a link. A link is what lets somebody act — and
+		// move money — at a company they do not belong to, so both must demand the capture authority
+		// rather than the PROFILE_ACCESS_MANAGE that the verb-less rule further down still grants.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.PUT, "
+						+ "\"/api/back-office/client/*/user/*/profile-access/*/permissions\", "
+						+ "\"/api/back-office/client/*/user/*/profile-access/*/status\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"CLIENT_MAINTAIN_INITIATE\")");
+
+		// ...and revoking one.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.DELETE, \"/api/back-office/client/*/user/*/profile-access/*\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"CLIENT_MAINTAIN_INITIATE\")");
+
+		// The corporate client mutations. /client/status names the client in the BODY, not the path,
+		// so no narrower rule can key on it — this matcher is the whole of what stands between a
+		// plain CORPORATE_DETAILS_MANAGE holder and deactivating a company single-handed.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.PUT, \"/api/back-office/client/*/details\", "
+						+ "\"/api/back-office/client/status\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"CLIENT_MAINTAIN_INITIATE\")");
+
 		// each capture rule precedes the per-screen rule that would otherwise swallow it
 		assertThat(positionOf("HttpMethod.PUT, \"/api/back-office/client/*/user/status\""))
 				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/*/user/**\")"));
@@ -265,6 +303,17 @@ class SecurityConfigCoverageTest {
 				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/accounts/**\")"));
 		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/individual\")"))
 				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/individual/**\")"));
+		// individual maintenance ahead of the INDIVIDUALS_MANAGE catch-all it was taken off
+		assertThat(positionOf("HttpMethod.PUT, \"/api/back-office/individual/*/details\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/individual/**\")"));
+		// both profile-access mutation rules ahead of the verb-less PROFILE_ACCESS_MANAGE rule
+		assertThat(positionOf("HttpMethod.PUT, \"/api/back-office/client/*/user/*/profile-access/*/permissions\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/*/user/*/profile-access\","));
+		assertThat(positionOf("HttpMethod.DELETE, \"/api/back-office/client/*/user/*/profile-access/*\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/*/user/*/profile-access\","));
+		// and the client details/status rule ahead of the CORPORATE_DETAILS_MANAGE catch-all
+		assertThat(positionOf("HttpMethod.PUT, \"/api/back-office/client/*/details\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/**\")"));
 	}
 
 	@Test

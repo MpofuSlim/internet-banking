@@ -139,6 +139,10 @@ public class BackOfficeIndividualApiController {
 	@DeleteMapping("/{clientId}")
 	ResponseEntity<ActionResponseDto> deleteProfile(@PathVariable String clientId) throws ValidationException {
 
+		// Refused at capture like every other mutation here: a deletion captured against a corporate
+		// (or a junk id) would otherwise sail into the checker queue and die "approved but not applied".
+		assertIndividual(clientId);
+
 		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.DELETE_INDIVIDUAL_PROFILE,
 				clientId, clientId, null, null));
 	}
