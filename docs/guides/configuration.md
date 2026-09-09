@@ -749,9 +749,9 @@ spec:
           limits:
             memory: "2Gi"
             cpu: "1000m"
-        # ⚠️ NO HTTP PROBES. Actuator is not a dependency (see Health & Monitoring) — an
-        # /actuator/health probe fails the pod on every restart. Use a TCP probe on the
-        # server port, or add spring-boot-starter-actuator and secure it first.
+        # HTTP probes go to /actuator/health on the MANAGEMENT port (management.server.port,
+        # 6095 in config-vault), not the application port — see Health & Monitoring. A TCP
+        # probe on the server port is the fallback.
         livenessProbe:
           tcpSocket:
             port: 8080
@@ -887,31 +887,49 @@ It **defaults to `false`** and is for local development only — never enable it
 
 ## Health & Monitoring
 
-### ⚠️ There is no actuator
+### Actuator: health and info only
 
-`spring-boot-starter-actuator` is **not a dependency** in `pom.xml`, and `SecurityConfig` deliberately
-does **not** `permitAll` `/actuator/**`. **No `/actuator/*` endpoint exists.** Anything pointed at one —
-a Kubernetes liveness/readiness probe, a load-balancer health check, a metrics scrape — fails.
+`spring-boot-starter-actuator` is **not in `pom.xml`, but it IS on the classpath** — it arrives
+transitively from `core`. Endpoints are served on the **management port** (`management.server.port`,
+6095 in config-vault), not the application port.
 
-Treat every `/actuator/...` URL you find in older runbooks as broken.
+`SecurityConfig` opens exactly two endpoints and denies the rest:
+
+| Endpoint | Access | Why |
+|----------|--------|-----|
+| `/actuator/health`, `/actuator/info` | `permitAll` | Spring Boot Admin (admin-portal) and the load balancer probe them, and neither can sign in through the form |
+| every other endpoint (`env`, `heapdump`, `loggers`, `metrics`, …) | `denyAll` | They leak the whole configuration; **denied, not authenticated**, because a signed-in client is an authenticated caller too |
+
+The rule uses `EndpointRequest` (actuator-aware), so it follows the configured base path and management
+port. `SecurityConfigCoverageTest` pins it — a bare `"/actuator/**"` permit fails the build.
+
+⚠️ Between 1.1.4 and 1.2.9 the health endpoint was **behind the form login** (the hardening commit assumed
+actuator was absent), so Spring Boot Admin showed every instance as `Unauthorized` and any HTTP probe
+pointed at it failed. Runbooks written in that window that say "there is no actuator" are wrong.
+
+**config-vault (`online-banking.yaml`):** `management.endpoints.web.exposure.include: health,info` and
+`management.endpoint.health.show-details: never`. Widening `include` changes nothing until the
+`SecurityConfig` rule changes too. `show-details: never` keeps the component breakdown (database,
+Hazelcast, Eureka, mail) off a port that may be reachable beyond the admin portal — flip it to `always`
+while debugging an environment, then flip it back. Confirm the management port is firewalled to the
+internal network in every environment regardless.
 
 ### What monitoring does exist
 
 | Signal | Where |
 |--------|-------|
-| Application health | Application logs (`/var/log/apps/online-banking*.log`) + a TCP check on the server port |
+| Application health | `/actuator/health` on the management port (UP/DOWN only) — surfaced on the Spring Boot Admin portal; plus application logs (`/var/log/apps/online-banking*.log`) |
 | Audit trail health | `/admin/audit/dashboard` (recording on/off, last record, fallback backlog, partition runway) — `AUDIT_VIEW` |
 | Job execution | Per-job INFO/ERROR logs — see [scheduled-jobs.md](scheduled-jobs.md) |
 | Cache | Hazelcast member logs |
 
-### To add actuator
+### To open more of actuator (metrics, env, loggers on the admin portal)
 
-If ops needs HTTP probes and metrics:
-
-1. Add `spring-boot-starter-actuator` to `pom.xml`.
-2. Expose only what is needed (`management.endpoints.web.exposure.include: health,info`).
-3. **Secure it in `SecurityConfig` before exposing anything** — an unauthenticated `/actuator/env` on a
-   banking app leaks the whole configuration, including the config-server URLs.
+Not a config change — the `denyAll` rule wins over any `exposure.include`. It needs a **second filter
+chain** on the actuator paths with HTTP basic and a dedicated monitoring user, plus
+`eureka.instance.metadata-map.user.name` / `.password` so the admin portal can authenticate to the
+instance. Do it deliberately and secure it first: an unauthenticated `/actuator/env` on a banking app
+leaks the whole configuration, including the config-server URLs.
 
 
 
@@ -976,7 +994,7 @@ spring:
 
 **Load Balancer:**
 - Nginx, HAProxy, or cloud LB (AWS ALB, Azure Load Balancer)
-- Health checks: **TCP check on the server port** — there is no `/actuator/health` (no actuator dependency)
+- Health checks: `/actuator/health` on the **management port** (6095), or a TCP check on the server port
 - Session affinity: REQUIRED (sticky sessions) due to session-based authentication
 
 **Session Replication:**
@@ -1036,7 +1054,7 @@ JAVA_OPTS="
 **Recommendations:**
 - Set `-Xms` equal to `-Xmx` to avoid heap resizing
 - Use G1GC for applications with heap > 4GB
-- Monitor heap usage from the JVM itself (JMX / `jcmd`) — there is no actuator metrics endpoint
+- Monitor heap usage from the JVM itself (JMX / `jcmd`) — the actuator metrics endpoint is denied over HTTP (see Health & Monitoring)
 
 ### Connection Pooling
 
@@ -1137,7 +1155,7 @@ psql -h <host> -U <username> -d online_banking
 4. External service response times (BankersRealm, Veengu)
 5. Cache hit rates
 
-**Where to look:** application logs and JMX (JConsole / `jcmd`). There is no actuator metrics endpoint.
+**Where to look:** application logs and JMX (JConsole / `jcmd`). The actuator metrics endpoint is denied over HTTP (see Health & Monitoring).
 
 ### Hazelcast Clustering Issues
 

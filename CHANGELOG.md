@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The monitoring portal (Spring Boot Admin) shows Online Banking's health again
+  - Since 1.1.4 the health check was sent to the login page, so every instance showed as "Unauthorized" and nobody could tell a healthy node from a dead one
+  - Only the health and info checks are open; every other diagnostic page stays closed to everyone, exactly as the earlier security tightening intended
+  - Existing environments: the accompanying configuration change (online-banking in config-vault) narrows what is published to those two checks and reports health as up/down only — switch the detail back on temporarily when an environment needs debugging
+
 ## [1.2.9] - 2026-09-07
 
 ### Added

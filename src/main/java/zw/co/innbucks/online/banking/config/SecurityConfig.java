@@ -1,6 +1,9 @@
 package zw.co.innbucks.online.banking.config;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
+import org.springframework.boot.actuate.health.HealthEndpoint;
+import org.springframework.boot.actuate.info.InfoEndpoint;
 import org.springframework.boot.web.servlet.ServletListenerRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -65,12 +68,22 @@ public class SecurityConfig {
 		// domain's _VIEW permission; mutations map to the matching act permission. Rule order
 		// matters: specific paths MUST precede their catch-alls.
 			http.authorizeHttpRequests(authorizeRequests -> authorizeRequests
-						// NOTE: /actuator/** is deliberately NOT permitAll — if the actuator starter is ever
-						// added, env/heapdump/loggers must not be world-readable. Permit only health/info
-						// here (and authenticate the rest) if probes are needed later.
 						.requestMatchers("/auth/**",  "/api/auth/**", "/css/**", "/js/**",
 								"/img/**","/svg/**", "/vendor/**")
 							.permitAll()
+
+						// ---- actuator (arrives transitively from core, served on the management port) ----
+						// Health and info are what Spring Boot Admin and a load balancer probe, and neither
+						// can sign in through the form, so they are open. EVERY other endpoint is denied
+						// outright rather than authenticated: env/heapdump/loggers leak the whole configuration,
+						// and a signed-in CLIENT is still an authenticated caller. EndpointRequest follows the
+						// configured base path and management port, so a config-server change cannot strand
+						// the probe on a hardcoded path string. Widening exposure in config-vault does
+						// not widen access — this rule is the gate, and it is pinned by SecurityConfigCoverageTest.
+						.requestMatchers(EndpointRequest.to(HealthEndpoint.class, InfoEndpoint.class))
+							.permitAll()
+						.requestMatchers(EndpointRequest.toAnyEndpoint())
+							.denyAll()
 
 						// ---- admin: back office users, roles, system settings ----
 						.requestMatchers(HttpMethod.GET, "/admin/users/**", "/api/admin/user/paginated")

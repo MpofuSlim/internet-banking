@@ -63,6 +63,7 @@ class RequestCacheConfigTest {
 		save("GET", "/js/helper.js");
 		save("GET", "/auth/login");
 		save("GET", "/error/404");
+		save("GET", "/actuator/health");
 
 		assertThat(requestCache.getRequest(request("GET", "/standing-orders"), response)).isNull();
 	}

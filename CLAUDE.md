@@ -421,6 +421,7 @@ if (transaction == null) {
 - **Session Limits** - Max 1 concurrent session per user (configurable via `serviceConfig.userMaxConcurrentSessions`)
 - **Account Lockout** - 3 failed attempts = account locked (configurable via `console.auth.maxLoginAttempts` — NOT a `serviceConfig` key). The lock is **permanent**: there is no timed auto-unlock, only an admin `unlockCredential`.
 - **BCrypt** - Password hashing with 12 rounds
+- **Actuator** - arrives transitively from `core` (NOT in this pom) on the management port; `SecurityConfig` opens ONLY health + info (`EndpointRequest`) and **denies** every other endpoint — never "authenticated" (a signed-in client is authenticated) and never a bare `"/actuator/**"` permit (`SecurityConfigCoverageTest` pins it). Widening `exposure.include` in config-vault opens nothing until that rule changes.
 
 ### Transaction Rules
 `AuthType` (`domain/enums/AuthType.java`): `SIMPLE, BASIC, EXTENDED, TIERED`.
