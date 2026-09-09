@@ -60,6 +60,7 @@ public class RequestCacheConfig {
 						new AntPathRequestMatcher("/api/**"),
 						new AntPathRequestMatcher("/auth/**"),
 						new AntPathRequestMatcher("/error/**"),
+						new AntPathRequestMatcher("/actuator/**"),  // health probes, not navigation
 						new AntPathRequestMatcher("/css/**"),
 						new AntPathRequestMatcher("/js/**"),
 						new AntPathRequestMatcher("/img/**"),

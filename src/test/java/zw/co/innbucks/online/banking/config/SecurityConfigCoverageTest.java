@@ -392,6 +392,25 @@ class SecurityConfigCoverageTest {
 				.isGreaterThan(positionOf("\"/api/back-office/accounts/**\""));
 	}
 
+	/**
+	 * Actuator arrives transitively from core and config-vault exposes every endpoint on the
+	 * management port, so THIS rule is the only thing between the internet and /actuator/env.
+	 * Health and info are open for Spring Boot Admin and the load balancer; everything else is
+	 * denied outright (not "authenticated" — a signed-in client is authenticated too).
+	 */
+	@Test
+	void actuatorOpensOnlyHealthAndInfoAndDeniesTheRest() {
+		assertThat(flatSource).contains(
+				".requestMatchers(EndpointRequest.to(HealthEndpoint.class, InfoEndpoint.class)) .permitAll()");
+		assertThat(flatSource).contains(
+				".requestMatchers(EndpointRequest.toAnyEndpoint()) .denyAll()");
+		// the health/info permit must sit before the deny-all, or the deny swallows the probe
+		assertThat(positionOf("EndpointRequest.to(HealthEndpoint.class, InfoEndpoint.class)"))
+				.isLessThan(positionOf("EndpointRequest.toAnyEndpoint()"));
+		// and a bare "/actuator/**" permit must never come back
+		assertThat(source).doesNotContain("\"/actuator/**\"");
+	}
+
 	@Test
 	void clientRulesAreUntouched() {
 		assertRule("\"/api/client/**\"", "hasRole(\"CLIENT\")");
