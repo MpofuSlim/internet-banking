@@ -25,6 +25,7 @@ import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.AttachmentDto;
 import zw.co.innbucks.online.banking.domain.dto.DebtorOptionDto;
 import zw.co.innbucks.online.banking.domain.dto.FacilityHeadroomDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
@@ -43,6 +44,7 @@ import zw.co.innbucks.online.banking.domain.enums.ReviewEventType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.model.Attachment;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
@@ -83,6 +85,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.stream.Stream;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -640,19 +643,10 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			// snapshot the recourse wording the final approver accepted — this is the binding
 			// version for future audit; later edits to the setting don't affect this invoice
 			invoice.setRecourseTerms(systemSettingService.getInvoiceDiscountingRecourseTerms());
-			invoice.setStatus(InvoiceStatus.APPROVED);
-			invoice.setResponseCode("00");
-			invoice.setResponseDescription("Approved and pending bank review");
-			put(invoice);
 
-			// The invoice has entered the bank's queue — open its timeline. One review per
-			// invoice; everything the bank does to it from here appends to this row.
-			openReviewTimeline(invoice);
-
-			// send BO review notification email
-			sendBoReviewNotification(invoice);
-
-			return invoice;
+			// The supplier's side is done. The invoice now goes to the DEBTOR for confirmation, and only
+			// its confirmation puts the invoice in the bank's queue (see DebtorConfirmationHooks.approved).
+			return requestDebtorConfirmation(invoice);
 		}
 
 		@Override
@@ -707,9 +701,11 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			throw new ValidationException("Only the initiator can cancel this invoice");
 		}
 
-		// validate status can be cancelled
+		// validate status can be cancelled — up to and including the debtor's confirmation; once the
+		// debtor has confirmed, the invoice is the bank's to decide
 		if (InvoiceStatus.INITIATED != invoice.getStatus()
-				&& InvoiceStatus.PARTIALLY_APPROVED != invoice.getStatus()) {
+				&& InvoiceStatus.PARTIALLY_APPROVED != invoice.getStatus()
+				&& InvoiceStatus.PENDING_DEBTOR_APPROVAL != invoice.getStatus()) {
 			throw new ValidationException("The invoice is no longer eligible for cancellation");
 		}
 
@@ -724,12 +720,337 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					actionService.put(action);
 				});
 
+		// The debtor's confirmation is queued against the DEBTOR participant, so the supplier-scoped
+		// lookup above never finds it — left alone it would sit live in the anchor's queue for an invoice
+		// that no longer exists, and a confirmation of it would land on a CANCELLED row.
+		cancelDebtorConfirmation(invoice);
+
 		var cancelled = put(invoice);
 
 		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_CANCELLED, AUDIT_RESOURCE_TYPE,
 				cancelled.getId(), invoiceDetails(cancelled));
 
 		return cancelled;
+	}
+
+	// ─── The debtor's (anchor's) confirmation leg ────────────────────────
+
+	/**
+	 * Opens the debtor's confirmation of an invoice whose supplier-side approval just completed.
+	 *
+	 * <p>The action is queued against the DEBTOR participant (so the engine applies the debtor's own
+	 * AuthType and notifies the debtor's users), with the SUPPLIER's initiator as {@code createdBy} — the
+	 * maker≠checker check runs against that, and no debtor user can ever be it. It is marked
+	 * system-initiated: the supplier's final approver, whose session this runs in, need not hold
+	 * INITIATE_TRANSACTION, and nobody "initiates" this leg from a request.
+	 *
+	 * <p>A refusal by the debtor's approval rules — a TIERED anchor whose tiers do not cover the amount,
+	 * or the initiator's pending-action cap — leaves the invoice resting in PENDING_DEBTOR_APPROVAL with
+	 * NO queued action and the reason on the row. Deliberately not APPROVED (credit would review an
+	 * invoice the debtor never saw) and not ERROR (the supplier's approvers already signed, and a
+	 * resubmission would throw that away): credit fixes the anchor's rules and re-drives it from the
+	 * back office ({@link #resendToDebtor}).
+	 */
+	private Invoice requestDebtorConfirmation(Invoice invoice) {
+
+		invoice.setStatus(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+
+		var queuedAction = QueuedAction.builder()
+				.resourceId(invoice.getId())
+				.status(ActionStatus.PENDING)
+				.createdBy(invoice.getInitiatedBy())
+				.action(Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION)
+				.clientId(invoice.getDebtorParticipantId())
+				.systemInitiated(true)
+				.build();
+
+		ActionResponseDto actionResponse;
+		try {
+			// Amount-aware: a TIERED debtor resolves its tier from the invoice amount.
+			actionResponse = authorizationService.initiateAction(
+					queuedAction, invoice.getAmount(), invoice.getCurrency());
+		} catch (Exception exception) {
+			// The pending-action cap throws rather than answering; treat it as the refusal it is, or the
+			// supplier's approval commits with the invoice half-moved and nothing queued anywhere.
+			log.warn("Debtor confirmation for invoice {} refused: {}", invoice.getReference(),
+					exception.getMessage());
+			actionResponse = ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription(exception.getMessage())
+					.build();
+		}
+
+		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+			var reason = "The debtor's approval rules could not accept this invoice: "
+					+ actionResponse.getResponseDescription();
+			invoice.setResponseCode("06");
+			invoice.setResponseDescription(reason);
+			var parked = put(invoice);
+
+			var details = invoiceDetails(parked);
+			details.put("reason", actionResponse.getResponseDescription());
+			auditEventPublisher.publishFailure(AuditAction.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION_REQUESTED,
+					reason, details);
+			recordTimelineEvent(parked, ReviewEventType.NOTE, reason);
+			notifyOfDebtorConfirmationRefusal(parked, actionResponse.getResponseDescription());
+			return parked;
+		}
+
+		invoice.setResponseCode("003");
+		invoice.setResponseDescription("Approved by your organisation and awaiting the debtor's confirmation");
+		var pending = put(invoice);
+
+		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION_REQUESTED,
+				AUDIT_RESOURCE_TYPE, pending.getId(), invoiceDetails(pending));
+
+		notifyDebtorConfirmers(pending);
+
+		return pending;
+	}
+
+	/** Cancels the debtor's live confirmation action, if there is one, when the invoice leaves the leg. */
+	private void cancelDebtorConfirmation(Invoice invoice) {
+
+		actionService.getActionByResource(invoice.getId(), invoice.getDebtorParticipantId())
+				.filter(action -> Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION == action.getAction())
+				.filter(action -> ActionStatus.PENDING == action.getStatus()
+						|| ActionStatus.PARTIALLY_APPROVED == action.getStatus())
+				.ifPresent(action -> {
+					action.setStatus(ActionStatus.CANCELLED);
+					actionService.put(action);
+				});
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Page<Invoice> getDebtorInvoices(String debtorParticipantId, String search, Pageable pageable) {
+		if (StringUtils.hasText(search)) {
+			return repository.searchByDebtorParticipantId(debtorParticipantId,
+					ServiceUtils.escapeLikeWildcards(search), pageable);
+		}
+		return repository.findAllByDebtorParticipantId(debtorParticipantId, pageable);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public long countAwaitingDebtorConfirmation(String debtorParticipantId) {
+		return repository.countByDebtorParticipantIdAndStatus(debtorParticipantId,
+				InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+	}
+
+	@Override
+	@SneakyThrows
+	@Transactional(readOnly = true)
+	public Invoice getDebtorInvoice(String invoiceId) {
+		// Scoped to the signed-in debtor: an invoice raised against anyone else is simply not found.
+		return repository.findFirstByIdAndDebtorParticipantId(invoiceId, WebUtil.getParticipantId())
+				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
+	}
+
+	@Override
+	@SneakyThrows
+	public ActionResponseDto initiateDebtorConfirmation(String invoiceId) {
+
+		var invoice = getDebtorInvoice(invoiceId);
+
+		if (InvoiceStatus.PENDING_DEBTOR_APPROVAL != invoice.getStatus()) {
+			throw new ValidationException("The invoice is no longer awaiting your confirmation");
+		}
+
+		var queuedActionOptional = actionService.getActionByResource(invoice.getId(), WebUtil.getParticipantId())
+				.filter(action -> Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION == action.getAction());
+
+		if (queuedActionOptional.isEmpty()) {
+			// The leg is open but nothing is queued: the debtor's own approval rules refused it at the
+			// time (see requestDebtorConfirmation). The bank re-drives it; the debtor cannot.
+			log.warn("No debtor confirmation action for invoiceId: {} at debtor: {}, requestedBy: {}",
+					invoice.getId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("This invoice is waiting for the bank to resend it for confirmation")
+					.build();
+		}
+
+		return authorizationService.initiateActionApproval(queuedActionOptional.get());
+	}
+
+	@Override
+	public Invoice processDebtorConfirmation(ActionApprovalRequest request) {
+		return approvalDelegator.process(request, new DebtorConfirmationHooks());
+	}
+
+	@Override
+	@SneakyThrows
+	@Transactional(readOnly = true)
+	public List<AttachmentDto> getDebtorInvoiceDocuments(String invoiceId) {
+		// The documents belong to the SUPPLIER's participant; the debtor asked to confirm the invoice is
+		// the one other party with a legitimate need to read them, so the participant filter is lifted
+		// here — but only for the invoice the debtor is scoped to.
+		var invoice = getDebtorInvoice(invoiceId);
+		return attachmentService.listFor(OwnerType.INVOICE, invoice.getId(), Optional.empty());
+	}
+
+	@Override
+	@SneakyThrows
+	@Transactional(readOnly = true)
+	public Attachment getDebtorInvoiceDocument(String invoiceId, String attachmentId) {
+
+		var invoice = getDebtorInvoice(invoiceId);
+		var attachment = attachmentService.getForDownload(attachmentId, Optional.empty());
+
+		// The attachment id alone must never widen the read past this invoice's own documents.
+		if (OwnerType.INVOICE != attachment.getOwnerType()
+				|| !invoice.getId().equals(attachment.getOwnerId())) {
+			throw new ValidationException("You do not have access to this attachment");
+		}
+		return attachment;
+	}
+
+	@Override
+	@SneakyThrows
+	public Invoice resendToDebtor(String invoiceId) {
+
+		var invoice = get(invoiceId)
+				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
+
+		if (InvoiceStatus.PENDING_DEBTOR_APPROVAL != invoice.getStatus()) {
+			throw new ValidationException(
+					"Invoice is not awaiting the debtor's confirmation. Current status: " + invoice.getStatus());
+		}
+
+		// Only a leg with NOTHING queued may be re-driven — a live action means the debtor simply has
+		// not decided yet, and a second action would let one invoice be confirmed twice.
+		var live = actionService.getActionByResource(invoice.getId(), invoice.getDebtorParticipantId())
+				.filter(action -> Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION == action.getAction())
+				.filter(action -> ActionStatus.PENDING == action.getStatus()
+						|| ActionStatus.PARTIALLY_APPROVED == action.getStatus());
+		if (live.isPresent()) {
+			throw new ValidationException("The debtor's confirmation is already queued and awaiting their decision");
+		}
+
+		log.info("Invoice {} resent to debtor {} by {}", invoice.getReference(), invoice.getDebtorName(),
+				WebUtil.getUserFullName());
+		recordTimelineEvent(invoice, ReviewEventType.NOTE,
+				String.format("Resent to %s for confirmation by %s", invoice.getDebtorName(),
+						WebUtil.getUserFullName()));
+
+		return requestDebtorConfirmation(invoice);
+	}
+
+	/**
+	 * The debtor's decision. Mirrors {@link ApprovalFlowHooks} for the supplier's leg, scoped to the
+	 * DEBTOR participant throughout — the action was queued against it and the invoice is loaded by it.
+	 * Confirmation is what puts the invoice in the bank's queue (APPROVED); a decline closes it.
+	 */
+	private final class DebtorConfirmationHooks implements ApprovalDelegator.Hooks<Invoice, Invoice> {
+
+		@Override
+		public Optional<QueuedAction> resolveAction(ActionApprovalRequest request) {
+			if (ApprovalStatus.APPROVED == request.getStatus()) {
+				return actionService.get(request.getActionId())
+						.filter(action -> Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION == action.getAction());
+			}
+			return actionService.getActionByResource(request.getResourceId(), WebUtil.getParticipantId())
+					.filter(action -> Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION == action.getAction());
+		}
+
+		@Override
+		public Optional<Invoice> loadResource(QueuedAction action, ActionApprovalRequest request) {
+			return repository.findFirstByIdAndDebtorParticipantId(action.getResourceId(), WebUtil.getParticipantId());
+		}
+
+		@Override
+		public boolean isEligible(Invoice invoice) {
+			return InvoiceStatus.PENDING_DEBTOR_APPROVAL == invoice.getStatus();
+		}
+
+		@Override
+		public Invoice actionNotFound(ActionApprovalRequest request) {
+			log.warn("Failed to locate debtor confirmation for resourceId: {} at debtor: {}, requestedBy: {}",
+					request.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return Invoice.builder()
+					.responseCode("04")
+					.responseDescription("Failed to locate the invoice awaiting your confirmation")
+					.build();
+		}
+
+		@Override
+		public Invoice resourceNotFound(QueuedAction action) {
+			log.warn("Failed to locate invoice with id: {} for debtor: {}, requestedBy: {}",
+					action.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return Invoice.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate the invoice awaiting your confirmation")
+					.build();
+		}
+
+		@Override
+		public Invoice notEligible(Invoice invoice) {
+			log.warn("Attempted debtor confirmation on invoice {} in status {}", invoice.getId(), invoice.getStatus());
+			return Invoice.builder()
+					.responseCode("06")
+					.responseDescription("The invoice is no longer awaiting your confirmation")
+					.build();
+		}
+
+		@Override
+		public Invoice approved(Invoice invoice, ActionApprovalRequest request, ActionResponseDto authResponse) {
+			invoice.setDebtorConfirmedBy(WebUtil.prependCurrentUser(invoice.getDebtorConfirmedBy()));
+			invoice.setStatus(InvoiceStatus.APPROVED);
+			invoice.setResponseCode("00");
+			invoice.setResponseDescription("Confirmed by the debtor and pending bank review");
+			put(invoice);
+
+			// The invoice has entered the bank's queue — its timeline opens here (recordTimelineEvent opens
+			// the container on first append). One review per invoice; everything the bank does to it from
+			// here appends to this row.
+			recordTimelineEvent(invoice, ReviewEventType.NOTE,
+					String.format("Confirmed by %s (%s)", invoice.getDebtorName(), WebUtil.getUserFullName()));
+
+			sendBoReviewNotification(invoice);
+			notifyInitiatorOfDebtorDecision(invoice, true);
+
+			return invoice;
+		}
+
+		@Override
+		public Invoice partiallyApproved(Invoice invoice, ActionResponseDto authResponse) {
+			invoice.setDebtorConfirmedBy(WebUtil.prependCurrentUser(invoice.getDebtorConfirmedBy()));
+			invoice.setResponseCode("01");
+			invoice.setResponseDescription("Partially confirmed by the debtor and awaiting further confirmation");
+			put(invoice);
+			return invoice;
+		}
+
+		@Override
+		public Invoice rejected(Invoice invoice, ActionApprovalRequest request, ActionResponseDto authResponse) {
+			// Named as the DEBTOR's refusal, so the supplier's page never reads it as one of its own
+			// approvers declining. A decline closes the invoice; nothing is returned for resubmission.
+			var rejectedBy = new ArrayList<String>();
+			rejectedBy.add("Debtor: " + WebUtil.getUserFullName());
+			if (invoice.getRejectedBy() != null) {
+				rejectedBy.addAll(invoice.getRejectedBy());
+			}
+			invoice.setRejectedBy(rejectedBy);
+			invoice.setRejectedReason("Debtor: " + (StringUtils.hasText(request.getMessage())
+					? request.getMessage() : "No reason provided"));
+			invoice.setStatus(InvoiceStatus.REJECTED);
+			invoice.setResponseCode(authResponse.getResponseCode());
+			invoice.setResponseDescription("Declined by the debtor");
+			put(invoice);
+
+			notifyInitiatorOfDebtorDecision(invoice, false);
+
+			return invoice;
+		}
+
+		@Override
+		public Invoice unhandled(ActionResponseDto authResponse) {
+			return Invoice.builder()
+					.responseCode(authResponse.getResponseCode())
+					.responseDescription(authResponse.getResponseDescription())
+					.build();
+		}
 	}
 
 	@Override
@@ -1688,7 +2009,136 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		}
 	}
 
+	/** The debtor's users who may confirm: "an invoice from {supplier} awaits your confirmation". */
+	private void notifyDebtorConfirmers(Invoice invoice) {
+
+		var confirmers = userService.getClientUsersByPermission(invoice.getDebtorParticipantId(),
+				SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE);
+
+		if (confirmers.isEmpty()) {
+			// Nobody at the debtor can act — say so loudly; the invoice will otherwise sit in the leg
+			// until somebody notices. The pack tells credit to check the anchor's mandates at setup.
+			log.warn("Debtor {} has no user holding CONFIRM_INVOICE — invoice {} cannot be confirmed",
+					invoice.getDebtorName(), invoice.getReference());
+			return;
+		}
+
+		var recipients = confirmers.stream().map(User::getEmail).toArray(String[]::new);
+		var subject = String.format("Invoice Awaiting Your Confirmation | %s [%s]",
+				invoice.getSupplierName(), invoice.getReference());
+		notificationService.sendEmail(recipients, subject, getDebtorConfirmationRequiredEmailBody(invoice), true);
+	}
+
+	/** The supplier's initiator: the debtor confirmed, or declined with the reason. */
+	private void notifyInitiatorOfDebtorDecision(Invoice invoice, boolean confirmed) {
+
+		var initiatorOptional = userService.get(invoice.getInitiatedBy());
+		if (initiatorOptional.isEmpty()) {
+			return;
+		}
+
+		var subject = confirmed
+				? String.format("Your Invoice Has Been Confirmed by %s | %s", invoice.getDebtorName(),
+						invoice.getReference())
+				: String.format("Your Invoice Has Been Declined by %s | %s", invoice.getDebtorName(),
+						invoice.getReference());
+		notificationService.sendEmail(new String[]{initiatorOptional.get().getEmail()}, subject,
+				getDebtorDecisionEmailBody(invoice, confirmed), true);
+	}
+
+	/**
+	 * The debtor's approval rules refused to queue the confirmation. Both parties who can do something
+	 * about it are told: credit (who sizes the anchor's tiers and re-drives from the back office) and the
+	 * supplier's initiator (whose invoice is stalled, not lost).
+	 */
+	private void notifyOfDebtorConfirmationRefusal(Invoice invoice, String reason) {
+
+		var subject = String.format("Invoice Discounting Debtor Confirmation Refused - %s", invoice.getReference());
+		var content = getDebtorConfirmationRefusedEmailBody(invoice, reason);
+
+		var recipientLists = systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION);
+		var recipients = new ArrayList<>(recipientLists.to());
+		recipients.addAll(recipientLists.cc());
+		userService.get(invoice.getInitiatedBy()).map(User::getEmail).ifPresent(recipients::add);
+
+		if (recipients.isEmpty()) {
+			log.warn("No recipients for debtor confirmation refusal of invoice: {}", invoice.getReference());
+			return;
+		}
+		notificationService.sendEmail(recipients.toArray(String[]::new), subject, content, true);
+	}
+
 	// --- Email templates ---
+
+	private String getDebtorConfirmationRequiredEmailBody(Invoice invoice) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				String.format("%s has submitted an invoice against your organisation for discounting, and it " +
+						"needs your confirmation before the bank reviews it. See details below:",
+						escapeEmailHtml(invoice.getSupplierName())) +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Due Date: %s</h4>", WebUtil.formatEmailDate(invoice.getDueDate())) +
+				"<br/><p>Log in to Online Banking and open Invoices to Confirm to review the invoice and its " +
+				"supporting documents, then confirm or decline it.</p>" +
+				"<p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	private String getDebtorDecisionEmailBody(Invoice invoice, boolean confirmed) {
+
+		var outcome = confirmed
+				? String.format("%s has confirmed your invoice, and it is now with the bank for review.",
+						escapeEmailHtml(invoice.getDebtorName()))
+				: String.format("%s has declined your invoice. See details below:",
+						escapeEmailHtml(invoice.getDebtorName()));
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" + outcome +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
+				(confirmed ? "" : String.format("<h4>Reason: %s</h4>",
+						escapeEmailHtml(invoice.getRejectedReason()))) +
+				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	private String getDebtorConfirmationRefusedEmailBody(Invoice invoice, String reason) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				String.format("The invoice below was approved by %s but could not be sent to %s for " +
+						"confirmation, because the debtor's approval rules could not accept it. The bank's credit " +
+						"team will correct the debtor's approval set-up and resend it; nothing is needed from the " +
+						"supplier.", escapeEmailHtml(invoice.getSupplierName()),
+						escapeEmailHtml(invoice.getDebtorName())) +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Reason: %s</h4>", escapeEmailHtml(reason)) +
+				"<br/><p>Credit team: open the invoice under Invoice Discounting in the back office and use " +
+				"Resend to Debtor once the debtor's approval tiers cover this amount.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
 
 	/**
 	 * Records the supplier's rates, and the indicative figures they produce, onto the invoice.

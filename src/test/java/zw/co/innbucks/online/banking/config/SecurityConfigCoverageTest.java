@@ -380,6 +380,16 @@ class SecurityConfigCoverageTest {
 				.isLessThan(positionOf("HttpMethod.GET, \"/api/back-office/client/**\""));
 	}
 
+	/**
+	 * Every client page tree must sit in the ROLE_CLIENT list, or it falls through to
+	 * anyRequest().authenticated() — reachable by any signed-in back office user. The debtor's
+	 * invoice-confirmation pages are a client tree like the supplier's.
+	 */
+	@Test
+	void debtorConfirmationPagesAreInTheClientTree() {
+		assertThat(flatSource).contains("\"/invoice-discounting/**\",\"/invoice-confirmations/**\"");
+	}
+
 	@Test
 	void everyBackOfficeRuleCarriesTheAdminBypass() {
 		// every hasAnyAuthority rule must list ROLE_ADMIN, except the enum-built backstop

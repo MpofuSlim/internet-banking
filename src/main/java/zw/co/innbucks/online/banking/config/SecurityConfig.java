@@ -430,7 +430,7 @@ public class SecurityConfig {
 						// does fall through to anyRequest().authenticated() — reachable by ANY signed-in user,
 						// back office included. /exchange-rates is deliberately NOT in this list: it is shared
 						// with the back office sidebar and serves a public view to an anonymous caller.
-						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**","/service-requests/**","/standing-orders/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/invoice-discounting/**","/profiles/**","/api/client/**")
+						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**","/service-requests/**","/standing-orders/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/invoice-discounting/**","/invoice-confirmations/**","/profiles/**","/api/client/**")
 							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())

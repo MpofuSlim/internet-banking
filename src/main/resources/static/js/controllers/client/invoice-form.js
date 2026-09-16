@@ -324,8 +324,12 @@ const events = {
                 recourseTermsAccepted: recourseTermsSwitch.prop('checked')
             }),
             success: function (response) {
-                if (isSuccessfulResponse(response)) {
-                    invoiceResponseMessageHeader.text("Your invoice has been submitted successfully!");
+                // "003" here is the SIMPLE initiator's own final approval landing the invoice with the
+                // DEBTOR for confirmation — a success, not the failure a bare code check reads it as.
+                if (isSuccessfulResponse(response) || isResponseCode(response, '003')) {
+                    invoiceResponseMessageHeader.text(isResponseCode(response, '003')
+                        ? "Your invoice has been submitted and sent to the debtor for confirmation"
+                        : "Your invoice has been submitted successfully!");
                     // approve returns the InvoiceDto, so this is the INVOICE reference (IBZ...), not the
                     // 2FA token reference that shares the field name on the initiate response above.
                     if (!isNullOrUndefined(response.reference)) {

@@ -87,6 +87,17 @@ public class ClientControllerAdvice {
 				.orElse(false);
 	}
 
+	/** The debtor-side twin of the above: shows the anchor its "Invoices to Confirm" entry. Same live read. */
+	@ModelAttribute("isInvoiceDiscountingDebtor")
+	public boolean isInvoiceDiscountingDebtor() {
+		var auth = SecurityContextHolder.getContext().getAuthentication();
+		if (auth == null || !(auth.getPrincipal() instanceof AuthenticatedUser user)) return false;
+		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))) return false;
+		return participantRepository.findById(user.getParticipantId())
+				.map(zw.co.innbucks.online.banking.domain.model.Participant::isInvoiceDiscountingDebtorEnabled)
+				.orElse(false);
+	}
+
 	@ModelAttribute("hasZimraAccounts")
 	public boolean hasZimraAccounts() {
 		var auth = SecurityContextHolder.getContext().getAuthentication();

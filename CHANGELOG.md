@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Removing a supplier stops new submissions against that debtor only — invoices already in flight carry on — and the supplier can be listed again later
   - Every addition and removal is recorded in the audit trail
   - Existing environments: any supplier already set up cannot submit until its debtors' lists are captured, and the accompanying script docs/db/invoice-discounting-debtor-suppliers.sql must run after the upgrade
+- Invoice discounting: the debtor now confirms each invoice before the bank reviews it
+  - Once a supplier's own approvers have approved an invoice, it goes to the debtor named on it rather than straight to the bank. The debtor's users see it under a new **Invoices to Confirm** page, with the invoice number, amount, due date and the supplier's supporting documents, and confirm or decline it with a verification code under the debtor's own approval rules — the same single, dual or tiered approval the debtor uses for its own payments
+  - Confirming needs a new **Confirm Invoice** permission on the debtor's users, granted from the user's mandate like any other; it is separate from Approve Transaction, so the people who vouch for suppliers' invoices need not be the people who sign the company's own payments
+  - Declining closes the invoice with the debtor's reason; the supplier is emailed either way, and the debtor's confirmation shows on the supplier's and the bank's invoice pages
+  - The supplier's initiator can still withdraw an invoice while the debtor has it, and the debtor never sees the supplier's pricing, settlement account or recourse terms
+  - Where the debtor's approval rules cannot accept an invoice (a tiered debtor whose tiers do not cover the amount), the invoice waits for the bank rather than failing: the credit team and the supplier are emailed, and once the debtor's tiers are fixed the bank resends it from the invoice page with one click. The bank's list gains an **Awaiting Debtor** filter for these
+  - Existing environments: the new permission seeds itself on start-up; nothing to run
 
 ### Fixed
 - The monitoring portal (Spring Boot Admin) shows Online Banking's health again

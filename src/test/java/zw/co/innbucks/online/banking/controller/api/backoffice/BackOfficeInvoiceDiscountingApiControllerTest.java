@@ -307,6 +307,23 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 	}
 
 	@Nested
+	@DisplayName("POST /{id}/resend-to-debtor")
+	class ResendToDebtor {
+
+		@Test
+		void reDrivesTheDebtorConfirmation() throws Exception {
+			Invoice invoice = new Invoice();
+			when(service.resendToDebtor("inv-1")).thenReturn(invoice);
+			when(mapper.mapFromDomain(invoice)).thenReturn(new InvoiceDto());
+
+			mockMvc.perform(post(BASE + "/inv-1/resend-to-debtor"))
+					.andExpect(status().isOk());
+
+			verify(service).resendToDebtor("inv-1");
+		}
+	}
+
+	@Nested
 	@DisplayName("POST /{id}/retry-disbursement")
 	class RetryDisbursement {
 

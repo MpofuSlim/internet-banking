@@ -209,6 +209,11 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false, 
         displayText = 'PENDING BANK APPROVAL';
         legendColor = 'bg-info';
         badgeColor = 'bg-soft-info text-info';
+    } else if (state === 'PENDING_DEBTOR_APPROVAL') {
+        // Invoice discounting: the debtor (anchor) has it. Warning tone on purpose — on the debtor's own
+        // list it is the one row that is THEIR turn. The caller supplies the wording (it differs by side).
+        legendColor = 'bg-warning';
+        badgeColor = 'bg-soft-warning text-warning';
     } else if (state === 'BANK_APPROVED') {
         displayText = 'BANK APPROVED';
         legendColor = 'bg-success';

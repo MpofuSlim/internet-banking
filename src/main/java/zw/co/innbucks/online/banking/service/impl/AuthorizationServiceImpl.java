@@ -92,6 +92,10 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				// capturing one. Every action whose initiate permission is worth checking belongs here.
 				|| Action.CLIENT_ONBOARDING == actionRequest.getAction()
 				|| Action.CLIENT_MAINTENANCE == actionRequest.getAction())) {
+			// INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION is deliberately NOT listed: nobody initiates it from
+			// a request. The service queues it in-process, in the supplier's FINAL approver's session, when
+			// that leg completes — and that approver need not hold INITIATE_TRANSACTION (an approve-only
+			// signatory is the common case). The service marks it systemInitiated for the same reason.
 
 			boolean isClientInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
 					&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));
@@ -190,8 +194,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	public ActionResponseDto initiateActionApproval(QueuedAction queuedAction) {
 
 		//validate user permission
-		boolean isClientApprover = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT)) &&
-				WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION));
+		boolean isClientApprover = isClientApprover(queuedAction.getAction());
 		boolean isBackOfficeApprover = hasBackOfficeApprovePermission(queuedAction.getAction());
 
 		if (!isClientApprover && !isBackOfficeApprover) {
@@ -313,8 +316,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		}
 
 		//check whether user has permissions to action
-		boolean isClientApprover = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT)) &&
-				WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION));
+		boolean isClientApprover = isClientApprover(queuedAction.getAction());
 		boolean isBackOfficeApprover = hasBackOfficeApprovePermission(queuedAction.getAction());
 
 		switch (queuedAction.getAction()) {
@@ -333,6 +335,17 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT -> {
 				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.CORPORATE_ACCOUNTS_MANAGE)) &&
 						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN))) {
+					return ActionResponseDto.builder()
+							.responseCode(ResponseCodes.FORBIDDEN)
+							.responseDescription("User unauthorized for requested action")
+							.build();
+				}
+			}
+			// The debtor's own users only, holding CONFIRM_INVOICE (isClientApprover resolves the
+			// action-specific permission). No back office arm: the bank has its own review leg after this
+			// one, and a bank officer confirming on the anchor's behalf would collapse the two.
+			case INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION -> {
+				if (!isClientApprover) {
 					return ActionResponseDto.builder()
 							.responseCode(ResponseCodes.FORBIDDEN)
 							.responseDescription("User unauthorized for requested action")
@@ -660,6 +673,21 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	}
 
 	// ---------------- shared helpers (refactor — was duplicated inline) ----------------
+
+	/**
+	 * A client user's authority to decide {@code action}. Every client-side action is decided under
+	 * APPROVE_TRANSACTION except the debtor's confirmation of a supplier's invoice, which carries its own
+	 * permission: confirming somebody else's invoice is not authority over the company's own payments.
+	 * ROLE_CLIENT is the base membership and is always required alongside.
+	 */
+	private static boolean isClientApprover(Action action) {
+
+		var permission = Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION == action
+				? SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE
+				: SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION;
+		return WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
+				&& WebUtil.hasPermission(String.valueOf(permission));
+	}
 
 	// Back office authority over the maker-checker actions, by granular permission.
 	// Teller/operations stream segregation was deliberately dropped with the role model —

@@ -148,6 +148,10 @@ const events = {
                 if (isSuccessfulResponse(response)) {
                     helper.showSuccess('Invoice has been approved successfully');
                     reloadPage();
+                } else if (response.responseCode === '003') {
+                    // the FINAL approval: the invoice now rests with the debtor for confirmation
+                    helper.showSuccess('Invoice approved and sent to the debtor for confirmation');
+                    reloadPage();
                 } else if (response.responseCode === '01') {
                     helper.showSuccess(response.responseDescription || 'Invoice partially approved');
                     reloadPage();

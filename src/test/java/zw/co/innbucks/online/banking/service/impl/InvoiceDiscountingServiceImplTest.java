@@ -20,7 +20,10 @@ import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
@@ -177,6 +180,9 @@ class InvoiceDiscountingServiceImplTest {
 			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
 			when(authorizationService.authorizeAction(any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			// the supplier's final approval opens the DEBTOR's confirmation leg
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 			// the binding wording is whatever the setting holds at FINAL approval time
 			when(systemSettingService.getInvoiceDiscountingRecourseTerms())
 					.thenReturn("BINDING RECOURSE WORDING v2");
@@ -190,7 +196,8 @@ class InvoiceDiscountingServiceImplTest {
 
 			var result = service.processClientApproval(request);
 
-			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.APPROVED);
+			// the supplier's side is done; the invoice is the debtor's to confirm before the bank sees it
+			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
 			assertThat(result.getRecourseTerms()).isEqualTo("BINDING RECOURSE WORDING v2");
 		}
 
@@ -528,6 +535,8 @@ class InvoiceDiscountingServiceImplTest {
 			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
 			when(authorizationService.authorizeAction(any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 			when(systemSettingService.getInvoiceDiscountingRecourseTerms()).thenReturn("TERMS");
 
 			service.processClientApproval(ActionApprovalRequest.builder()
@@ -691,6 +700,300 @@ class InvoiceDiscountingServiceImplTest {
 			var options = service.getDebtorOptions();
 
 			assertThat(options).extracting("id").containsExactly("debtor-1");
+		}
+	}
+
+	// ─── The debtor's (anchor's) confirmation leg ────────────────────────
+
+	@Nested
+	class DebtorConfirmation {
+
+		private static final String DEBTOR_ID = "debtor-1";
+
+		private Invoice invoiceIn(InvoiceStatus status) {
+			Invoice invoice = Invoice.builder()
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.initiatedBy("supplier-initiator")
+					.supplierName("Supplier Ltd")
+					.debtorParticipantId(DEBTOR_ID)
+					.debtorName("Anchor Ltd")
+					.invoiceNumber("INV-1")
+					.amount(new BigDecimal("100.00"))
+					.currency(zw.co.innbucks.core.dto.enums.Currency.USD)
+					.status(status)
+					.reference("REF1")
+					.approvedBy(new ArrayList<>())
+					.rejectedBy(new ArrayList<>())
+					.debtorConfirmedBy(new ArrayList<>())
+					.build();
+			invoice.setId("invoice-1");
+			return invoice;
+		}
+
+		/** The supplier's FINAL approval, with the debtor leg's queueing stubbed to the given answer. */
+		private Invoice supplierFinalApproval(ActionResponseDto debtorQueueAnswer) {
+
+			var invoice = invoiceIn(InvoiceStatus.INITIATED);
+			QueuedAction supplierAction = QueuedAction.builder()
+					.resourceId("invoice-1").clientId(TestFixtures.PARTICIPANT_ID)
+					.action(Action.INVOICE_DISCOUNTING).build();
+			supplierAction.setId("action-1");
+
+			when(actionService.get("action-1")).thenReturn(Optional.of(supplierAction));
+			when(repository.findFirstByIdAndClientId("invoice-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(invoice));
+			when(repository.findById(anyString())).thenReturn(Optional.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(systemSettingService.getInvoiceDiscountingRecourseTerms()).thenReturn("TERMS");
+			if (debtorQueueAnswer != null) {
+				when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+						.thenReturn(debtorQueueAnswer);
+			}
+
+			return service.processClientApproval(ActionApprovalRequest.builder()
+					.actionId("action-1").reference("REF1").status(ApprovalStatus.APPROVED)
+					.recourseTermsAccepted(true).build());
+		}
+
+		/**
+		 * The whole point of the anchor-led model: the supplier's approval no longer puts the invoice in
+		 * the bank's queue. It goes to the DEBTOR — queued against the debtor participant so the engine
+		 * applies the debtor's own rules, with the supplier's initiator as maker so no debtor user can
+		 * ever be refused as "the initiator", and system-initiated because the supplier's final approver
+		 * (whose session this runs in) need not hold INITIATE_TRANSACTION.
+		 */
+		@Test
+		void supplierFinalApprovalQueuesTheDebtorsConfirmationInsteadOfTheBankReview() {
+
+			var result = supplierFinalApproval(ActionResponseDto.builder().responseCode("00").build());
+
+			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+			assertThat(result.getResponseCode()).isEqualTo("003");
+
+			var queued = ArgumentCaptor.forClass(QueuedAction.class);
+			verify(authorizationService).initiateAction(queued.capture(),
+					eq(new BigDecimal("100.00")), eq(zw.co.innbucks.core.dto.enums.Currency.USD));
+			assertThat(queued.getValue().getAction()).isEqualTo(Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION);
+			assertThat(queued.getValue().getClientId()).isEqualTo(DEBTOR_ID);
+			assertThat(queued.getValue().getCreatedBy()).isEqualTo("supplier-initiator");
+			assertThat(queued.getValue().isSystemInitiated()).isTrue();
+
+			// the bank is NOT told yet — its queue starts at the debtor's confirmation
+			verify(systemSettingService, never()).getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION);
+			verify(backOfficeReviewService, never()).openReview(any(), anyString(), anyString(), anyString(), anyString());
+			verify(auditEventPublisher).publishSuccess(
+					eq(AuditAction.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION_REQUESTED), eq("Invoice"), eq("invoice-1"), any());
+		}
+
+		@Test
+		void debtorConfirmersAreEmailedWhenTheLegOpens() {
+
+			var confirmer = new User();
+			confirmer.setEmail("cfo@anchor.co.zw");
+			when(userService.getClientUsersByPermission(DEBTOR_ID, SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE))
+					.thenReturn(java.util.List.of(confirmer));
+
+			supplierFinalApproval(ActionResponseDto.builder().responseCode("00").build());
+
+			var recipients = ArgumentCaptor.forClass(String[].class);
+			verify(notificationService).sendEmail(recipients.capture(), anyString(), anyString(), eq(true));
+			assertThat(recipients.getValue()).containsExactly("cfo@anchor.co.zw");
+		}
+
+		/**
+		 * A TIERED anchor whose tiers do not cover the amount: the engine refuses to queue. The invoice
+		 * must rest where credit can re-drive it — NOT in the bank's queue (APPROVED would let credit
+		 * review an invoice the debtor never saw) and NOT in ERROR (the supplier's approvers already
+		 * signed; a resubmission would throw that away).
+		 */
+		@Test
+		void refusalByTheDebtorsRulesParksTheInvoiceForTheBankToResend() {
+
+			var result = supplierFinalApproval(ActionResponseDto.builder()
+					.responseCode("06").responseDescription("Approval tier could not be determined").build());
+
+			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription()).contains("Approval tier could not be determined");
+			verify(auditEventPublisher).publishFailure(
+					eq(AuditAction.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION_REQUESTED), anyString(), any());
+			// credit and the supplier's initiator are told; the debtor's confirmers are not (nothing queued)
+			verify(userService, never()).getClientUsersByPermission(anyString(),
+					eq(SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE));
+		}
+
+		/** The pending-action cap THROWS rather than answering; it must be treated as the same refusal. */
+		@Test
+		void aThrowFromTheEngineIsTreatedAsARefusalNotALostApproval() {
+
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+					.thenThrow(new RuntimeException("You have reached the limit for pending requests"));
+
+			var result = supplierFinalApproval(null);
+
+			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription()).contains("limit for pending requests");
+		}
+
+		private QueuedAction debtorAction() {
+			QueuedAction action = QueuedAction.builder()
+					.resourceId("invoice-1").clientId(DEBTOR_ID).createdBy("supplier-initiator")
+					.action(Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION).status(ActionStatus.PENDING).build();
+			action.setId("debtor-action-1");
+			return action;
+		}
+
+		/** The debtor's yes is what puts the invoice in the bank's queue. */
+		@Test
+		void debtorConfirmationMovesTheInvoiceToTheBanksQueue() {
+
+			// the signed-in user is at the DEBTOR
+			MockSecurityContext.setUserWithIdAndPermissions("anchor-user",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE);
+			var invoice = invoiceIn(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+			when(actionService.get("debtor-action-1")).thenReturn(Optional.of(debtorAction()));
+			when(repository.findFirstByIdAndDebtorParticipantId(eq("invoice-1"), anyString()))
+					.thenReturn(Optional.of(invoice));
+			when(repository.findById(anyString())).thenReturn(Optional.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			var result = service.processDebtorConfirmation(ActionApprovalRequest.builder()
+					.actionId("debtor-action-1").reference("REF1").status(ApprovalStatus.APPROVED).build());
+
+			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.APPROVED);
+			assertThat(result.getDebtorConfirmedBy()).hasSize(1);
+			// now, and only now, the bank's timeline opens and its mailbox is told
+			verify(backOfficeReviewService).openReview(any(), eq("invoice-1"), anyString(), anyString(), anyString());
+			verify(systemSettingService).getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION);
+			// audited centrally by the delegator under the DEBTOR action's own mapping
+			var audit = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(audit.capture());
+			assertThat(audit.getValue().getAction()).isEqualTo(AuditAction.INVOICE_DISCOUNTING_DEBTOR_CONFIRMED);
+		}
+
+		/** A decline closes the invoice, named as the DEBTOR's refusal so the supplier can tell it apart. */
+		@Test
+		void debtorDeclineClosesTheInvoiceNamingTheDebtor() {
+
+			MockSecurityContext.setUserWithIdAndPermissions("anchor-user",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE);
+			var invoice = invoiceIn(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+			when(actionService.getActionByResource(eq("invoice-1"), anyString())).thenReturn(Optional.of(debtorAction()));
+			when(repository.findFirstByIdAndDebtorParticipantId(eq("invoice-1"), anyString()))
+					.thenReturn(Optional.of(invoice));
+			when(repository.findById(anyString())).thenReturn(Optional.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("02").build());
+			var initiator = new User();
+			initiator.setEmail("maker@supplier.co.zw");
+			when(userService.get("supplier-initiator")).thenReturn(Optional.of(initiator));
+
+			var result = service.processDebtorConfirmation(ActionApprovalRequest.builder()
+					.resourceId("invoice-1").message("Goods not received").status(ApprovalStatus.REJECTED).build());
+
+			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.REJECTED);
+			assertThat(result.getRejectedBy().get(0)).startsWith("Debtor: ");
+			assertThat(result.getRejectedReason()).isEqualTo("Debtor: Goods not received");
+			verify(notificationService).sendEmail(eq(new String[]{"maker@supplier.co.zw"}),
+					org.mockito.ArgumentMatchers.contains("Declined"), anyString(), eq(true));
+		}
+
+		/** An invoice raised against somebody else is simply never found for this debtor. */
+		@Test
+		void debtorCannotDecideAnotherDebtorsInvoice() {
+
+			MockSecurityContext.setUserWithIdAndPermissions("anchor-user",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE);
+			when(actionService.get("debtor-action-1")).thenReturn(Optional.of(debtorAction()));
+			when(repository.findFirstByIdAndDebtorParticipantId(eq("invoice-1"), anyString()))
+					.thenReturn(Optional.empty());
+
+			var result = service.processDebtorConfirmation(ActionApprovalRequest.builder()
+					.actionId("debtor-action-1").reference("REF1").status(ApprovalStatus.APPROVED).build());
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			verify(authorizationService, never()).authorizeAction(any(), any());
+		}
+
+		/**
+		 * The debtor's action is queued against the DEBTOR participant, so the supplier-scoped lookup
+		 * cancel() already does can never find it. Left alone it would sit live in the anchor's queue for
+		 * an invoice that no longer exists.
+		 */
+		@Test
+		void cancellingWhileTheDebtorHasItAlsoCancelsTheDebtorsAction() {
+
+			var invoice = invoiceIn(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+			invoice.setInitiatedBy(TestFixtures.USER_ID);   // the signed-in default user is the initiator
+			when(repository.findFirstByIdAndClientId("invoice-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(invoice));
+			when(repository.findById(anyString())).thenReturn(Optional.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			var debtorAction = debtorAction();
+			when(actionService.getActionByResource("invoice-1", TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.empty());
+			when(actionService.getActionByResource("invoice-1", DEBTOR_ID)).thenReturn(Optional.of(debtorAction));
+
+			var result = service.cancel("invoice-1");
+
+			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.CANCELLED);
+			assertThat(debtorAction.getStatus()).isEqualTo(ActionStatus.CANCELLED);
+			verify(actionService).put(debtorAction);
+		}
+
+		@Test
+		void resendRefusesWhileTheDebtorsActionIsStillLive() {
+
+			var invoice = invoiceIn(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+			when(repository.findById("invoice-1")).thenReturn(Optional.of(invoice));
+			when(actionService.getActionByResource("invoice-1", DEBTOR_ID)).thenReturn(Optional.of(debtorAction()));
+
+			assertThatThrownBy(() -> service.resendToDebtor("invoice-1"))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("already queued");
+			verify(authorizationService, never()).initiateAction(any(QueuedAction.class), any(), any());
+		}
+
+		@Test
+		void resendReDrivesARefusedConfirmation() {
+
+			var invoice = invoiceIn(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+			invoice.setResponseCode("06");
+			when(repository.findById("invoice-1")).thenReturn(Optional.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			when(actionService.getActionByResource("invoice-1", DEBTOR_ID)).thenReturn(Optional.empty());
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			var result = service.resendToDebtor("invoice-1");
+
+			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+			assertThat(result.getResponseCode()).isEqualTo("003");
+			var queued = ArgumentCaptor.forClass(QueuedAction.class);
+			verify(authorizationService).initiateAction(queued.capture(), any(), any());
+			assertThat(queued.getValue().getClientId()).isEqualTo(DEBTOR_ID);
+		}
+
+		/** The attachment id alone must never widen the debtor's read past its own invoice's documents. */
+		@Test
+		void debtorDocumentDownloadIsScopedToTheInvoice() {
+
+			var invoice = invoiceIn(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+			when(repository.findFirstByIdAndDebtorParticipantId("invoice-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(invoice));
+			var other = new zw.co.innbucks.online.banking.domain.model.Attachment();
+			other.setOwnerType(zw.co.innbucks.online.banking.domain.enums.OwnerType.INVOICE);
+			other.setOwnerId("somebody-elses-invoice");
+			when(attachmentService.getForDownload("att-1", Optional.empty())).thenReturn(other);
+
+			assertThatThrownBy(() -> service.getDebtorInvoiceDocument("invoice-1", "att-1"))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("do not have access");
 		}
 	}
 

@@ -19,6 +19,26 @@ public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 
 	Optional<Invoice> findFirstByIdAndClientId(String id, String clientId);
 
+	/**
+	 * The DEBTOR's view of an invoice raised against it. Scoped to the debtor exactly as
+	 * {@link #findFirstByIdAndClientId} is to the supplier, so the anchor's confirmation pages can never
+	 * be pointed at somebody else's invoice by id.
+	 */
+	Optional<Invoice> findFirstByIdAndDebtorParticipantId(String id, String debtorParticipantId);
+
+	/** Everything raised against this debtor — the anchor's "invoices to confirm" list. */
+	Page<Invoice> findAllByDebtorParticipantId(String debtorParticipantId, Pageable pageable);
+
+	@Query("SELECT i FROM Invoice i WHERE i.debtorParticipantId = :debtorParticipantId " +
+			"AND (LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', :search, '%')) " +
+			"OR LOWER(i.supplierName) LIKE LOWER(CONCAT('%', :search, '%')) " +
+			"OR LOWER(i.reference) LIKE LOWER(CONCAT('%', :search, '%')))")
+	Page<Invoice> searchByDebtorParticipantId(@Param("debtorParticipantId") String debtorParticipantId,
+			@Param("search") String search, Pageable pageable);
+
+	/** How many invoices wait on this debtor's confirmation — the anchor's nav badge. */
+	long countByDebtorParticipantIdAndStatus(String debtorParticipantId, InvoiceStatus status);
+
 	@Query("SELECT (COUNT(i) > 0) FROM Invoice i WHERE i.invoiceNumber = :invoiceNumber " +
 			"AND i.debtorParticipantId = :debtorParticipantId AND i.clientId = :clientId " +
 			"AND i.status NOT IN :terminalStatuses")

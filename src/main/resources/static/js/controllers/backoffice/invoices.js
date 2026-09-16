@@ -144,6 +144,7 @@ const events = {
                     // filters by "Pending Review" must see rows badged "PENDING REVIEW",
                     // not the raw APPROVED the client-side lifecycle calls it.
                     const displayNames = {
+                        PENDING_DEBTOR_APPROVAL: 'AWAITING DEBTOR',
                         APPROVED: 'PENDING REVIEW',
                         PENDING_BANK_APPROVAL: 'PENDING APPROVAL',
                         BANK_APPROVED: 'APPROVED',

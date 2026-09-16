@@ -132,4 +132,28 @@ class InvoiceRepositoryTest {
 
 		assertThat(results.getContent()).extracting(Invoice::getInvoiceNumber).containsExactly("INV-001");
 	}
+
+	/**
+	 * The DEBTOR's reads: scoped by debtorParticipantId exactly as the supplier's are by clientId, so the
+	 * anchor's confirmation pages can never be pointed at another debtor's invoice by id.
+	 */
+	@Test
+	void debtorReadsAreScopedToTheDebtor() {
+
+		var mine = persistInvoice("INV-001", "ABC Holdings", "Probrands", "IBZ001", InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+		persistInvoice("INV-002", "Glowify", "Probrands", "IBZ002", InvoiceStatus.APPROVED);
+
+		assertThat(invoiceRepository.findFirstByIdAndDebtorParticipantId(mine.getId(), "debtor-1")).isPresent();
+		assertThat(invoiceRepository.findFirstByIdAndDebtorParticipantId(mine.getId(), "debtor-2")).isEmpty();
+
+		assertThat(invoiceRepository.findAllByDebtorParticipantId("debtor-1", PageRequest.of(0, 10)).getTotalElements())
+				.isEqualTo(2);
+		assertThat(invoiceRepository.findAllByDebtorParticipantId("debtor-2", PageRequest.of(0, 10)).getTotalElements())
+				.isZero();
+		// the debtor searches by the SUPPLIER's name (the supplier searches by the debtor's)
+		assertThat(invoiceRepository.searchByDebtorParticipantId("debtor-1", "glow", PageRequest.of(0, 10)).getContent())
+				.extracting(Invoice::getInvoiceNumber).containsExactly("INV-002");
+		assertThat(invoiceRepository.countByDebtorParticipantIdAndStatus("debtor-1", InvoiceStatus.PENDING_DEBTOR_APPROVAL))
+				.isEqualTo(1);
+	}
 }

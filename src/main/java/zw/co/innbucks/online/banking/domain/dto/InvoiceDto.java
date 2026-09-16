@@ -72,6 +72,7 @@ public class InvoiceDto extends BaseDto {
 	// --- Client Approval ---
 	private List<String> approvedBy = new ArrayList<>();
 	private List<String> rejectedBy = new ArrayList<>();
+	private List<String> debtorConfirmedBy = new ArrayList<>();
 	private String rejectedReason;
 
 	// --- Back Office Review ---

@@ -51,6 +51,7 @@ const events = {
                     const token = oData.clientDisplayStatus || oData.status;
                     const displayNames = {
                         INITIATED: 'AUTH APPROVAL PENDING',
+                        PENDING_DEBTOR_APPROVAL: 'AWAITING DEBTOR CONFIRMATION',
                         APPROVED: 'APPROVED - PENDING BANK REVIEW',
                         SUBMITTED: 'SUBMITTED FOR DISCOUNTING'
                     };

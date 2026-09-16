@@ -91,6 +91,13 @@ public class Invoice extends AbstractEntity {
 	private List<String> rejectedBy = new ArrayList<>();
 	private String rejectedReason;
 
+	// --- Debtor (anchor) confirmation — the debtor's own users who confirmed the invoice, prepended like
+	//     approvedBy. A decline lands in rejectedBy/rejectedReason with the debtor named, so the supplier's
+	//     page tells a refusal by its own approvers apart from one by the debtor. ---
+	@Column(columnDefinition = "text")
+	@Convert(converter = StringListConverter.class)
+	private List<String> debtorConfirmedBy = new ArrayList<>();
+
 	// --- Back Office Review ---
 	private String boReviewedBy;
 	private String boReviewedByName;

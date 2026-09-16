@@ -184,6 +184,17 @@ public class BackOfficeInvoiceDiscountingApiController {
 	}
 
 	/**
+	 * Re-drives a debtor confirmation the debtor's own approval rules refused to queue (a TIERED anchor
+	 * whose tiers did not cover the amount), once credit has fixed those rules. Single
+	 * {@code INVOICE_DISCOUNTING_PROCESS} permission via the {@code /**} matcher: nothing is decided
+	 * here — the debtor still confirms — so there is no second pair of eyes to require.
+	 */
+	@PostMapping("/{invoiceId}/resend-to-debtor")
+	ResponseEntity<InvoiceDto> resendToDebtor(@PathVariable String invoiceId) {
+		return ResponseEntity.ok(mapper.mapFromDomain(service.resendToDebtor(invoiceId)));
+	}
+
+	/**
 	 * The filtered list as a CSV file. The filters are passed through rather than quietly ignored —
 	 * a download under a filename that names a window must not hand over every invoice. Gated on
 	 * {@code INVOICE_DISCOUNTING_EXPORT} in SecurityConfig, ABOVE the view rule.

@@ -35,6 +35,10 @@
                                 <span class="legend-indicator bg-primary"></span>
                                 <span th:text="${#strings.replace(invoice.status.name(), '_', ' ')}"></span>
                             </span>
+                            <span class="badge bg-soft-warning text-warning"
+                                  th:if="${invoice.status.name() eq 'PENDING_DEBTOR_APPROVAL'}">
+                                <span class="legend-indicator bg-warning"></span>AWAITING DEBTOR
+                            </span>
                             <span class="badge bg-soft-info text-info"
                                   th:if="${invoice.status.name() eq 'APPROVED'}">
                                 <span class="legend-indicator bg-info"></span>PENDING REVIEW
@@ -242,6 +246,30 @@
                                                        data-bs-toggle="tooltip" data-bs-placement="top"
                                                        aria-label="Approved" data-bs-original-title="Approved"></i>
                                                 </span>
+                                            </div>
+                                        </div>
+                                    </li>
+                                    <!-- The debtor's (anchor's) confirmation leg. A refusal to queue it (06) is
+                                         named here too, since this row is where credit looks for why an invoice
+                                         has not reached the review queue. -->
+                                    <li class="list-group-item text-dark"
+                                        th:if="${!invoice.debtorConfirmedBy.isEmpty() or (invoice.status.name() eq 'PENDING_DEBTOR_APPROVAL')}">
+                                        <div class="row gy-3">
+                                            <div class="col-6">
+                                                <span class="text-muted small d-block mb-1"
+                                                      th:text="${'Debtor confirmation (' + invoice.debtorName + ')'}">Debtor confirmation</span>
+                                                <span class="d-block" th:each="user : ${invoice.debtorConfirmedBy}">
+                                                    <span th:text="${user}"></span>
+                                                    <i class="bi-patch-check-fill text-success"
+                                                       data-bs-toggle="tooltip" data-bs-placement="top"
+                                                       aria-label="Confirmed" data-bs-original-title="Confirmed"></i>
+                                                </span>
+                                                <span class="text-muted" th:if="${invoice.debtorConfirmedBy.isEmpty()}">Awaiting the debtor</span>
+                                            </div>
+                                            <div class="col-6"
+                                                 th:if="${invoice.status.name() eq 'PENDING_DEBTOR_APPROVAL' and invoice.responseCode eq '06'}">
+                                                <span class="text-muted small d-block mb-1">Not yet queued at the debtor</span>
+                                                <span class="text-danger" th:text="${invoice.responseDescription}"></span>
                                             </div>
                                         </div>
                                     </li>
@@ -497,6 +525,31 @@
                                                         sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_PROCESS', 'INVOICE_DISCOUNTING_APPROVE')"
                                                         data-bs-toggle="modal" data-bs-target="#rejectModal">
                                                     <i class="bi-x-octagon me-1"></i> Reject
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Resend to debtor — the debtor's approval rules refused to queue the confirmation
+                                     (a TIERED anchor whose tiers missed the amount). Once credit has fixed the anchor's
+                                     tiers, this re-drives the SAME confirmation; nothing is decided here, so a single
+                                     PROCESS permission suffices. Offered only while nothing is queued (06). -->
+                                <div id="resendActionsDiv"
+                                     th:if="${invoice.status.name() eq 'PENDING_DEBTOR_APPROVAL' and invoice.responseCode eq '06'}"
+                                     sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_PROCESS')">
+                                    <div class="card mb-3">
+                                        <div class="card-header">
+                                            <h5 class="card-header-title">Actions</h5>
+                                        </div>
+                                        <div class="card-body">
+                                            <p class="text-muted small">
+                                                The debtor's approval rules could not accept this invoice. Fix the
+                                                debtor's approval tiers under its Approval Levels tab, then resend it.
+                                            </p>
+                                            <div class="d-grid gap-2">
+                                                <button type="button" class="btn btn-soft-warning" id="resendToDebtorBtn">
+                                                    <i class="bi-send me-1"></i> Resend to Debtor
                                                 </button>
                                             </div>
                                         </div>

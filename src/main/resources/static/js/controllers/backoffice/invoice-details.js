@@ -82,6 +82,11 @@ const setup = {
                 'Release this invoice from hold? It will return to the review queue.');
         });
 
+        $('#resendToDebtorBtn').on('click', function () {
+            confirmationPrompt(events.resendToDebtor, 'Resend to Debtor',
+                'Queue this invoice for the debtor\'s confirmation again? Their approvers will be notified.');
+        });
+
         retryForm.on('submit', function (e) {
             e.preventDefault();
             if (e.target.checkValidity()) {
@@ -205,6 +210,24 @@ const events = {
             complete: function () {
                 disableFormSubmit(false, holdSubmitBtn);
                 disableFormSubmit(false, holdCancelBtn);
+            }
+        });
+    },
+
+    resendToDebtor: () => {
+        $.ajax({
+            type: 'POST',
+            url: '/api/back-office/invoice-discounting/' + invoiceId + '/resend-to-debtor',
+            contentType: 'application/json; charset=utf-8',
+            success: function () {
+                displayToaster('Resent to Debtor',
+                    'The invoice is back in the debtor\'s confirmation queue and their approvers have been notified',
+                    'success');
+                reloadPage();
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Failed to resend the invoice to the debtor');
+                displayToaster('Resend Failed', message, 'error');
             }
         });
     },
