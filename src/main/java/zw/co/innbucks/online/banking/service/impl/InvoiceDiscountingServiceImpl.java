@@ -56,6 +56,7 @@ import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.service.DebtorSupplierService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
@@ -151,6 +152,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	protected final ClientFeatureService  clientFeatureService;
 	protected final HazelcastInstance     hazelcastInstance;
 	protected final BackOfficeReviewService backOfficeReviewService;
+	protected final DebtorSupplierService   debtorSupplierService;
 
 	@Override
 	public JpaCrudRepository<Invoice> getRepository() {
@@ -278,6 +280,18 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("You cannot submit an invoice where your organisation is the debtor")
+					.build();
+		}
+
+		// The anchor's approved supplier list gates submission: the debtor told the bank which suppliers
+		// it will accept invoices from, and an invoice from anyone else is one the anchor never agreed
+		// to confirm. The picker only offers listed debtors, so this is the server-side half of that.
+		if (!debtorSupplierService.isApprovedSupplier(debtorParticipant.getId(), invoice.getClientId())) {
+			log.warn("Supplier [{}] is not on debtor [{}]'s approved supplier list, requestedBy: {}",
+					invoice.getClientId(), debtorParticipant.getId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Your organisation is not on this debtor's approved supplier list")
 					.build();
 		}
 
@@ -744,9 +758,14 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			throw new ValidationException("Invoice discounting is not enabled for your organisation");
 		}
 
+		// Only the anchors whose approved supplier list names this supplier — initiate() refuses any
+		// other debtor, so offering one would be offering a submission that cannot succeed.
+		var listedBy = debtorSupplierService.getDebtorIdsListing(participant.getId());
+
 		// Slim projection ON PURPOSE — the dropdown needs id + name, and the full participant
 		// carries the bank's per-debtor exposure limits, contact email and BR identifiers.
 		return participantService.getEnabledDebtorsForClient(participant.getId()).stream()
+				.filter(debtor -> listedBy.contains(debtor.getId()))
 				.map(debtor -> new DebtorOptionDto(debtor.getId(), debtor.getName()))
 				.toList();
 	}

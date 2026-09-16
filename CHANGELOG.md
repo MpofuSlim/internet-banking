@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Invoice discounting: each debtor now keeps an approved supplier list, and a supplier can only submit invoices against a debtor that lists them
+  - Back office (Invoice Discounting → Limits Manage) captures the list on the debtor's Invoice Discounting tab from what the debtor hands the bank: the supplier, and optionally the discount and fee rate the debtor suggested for them. Anybody who can view the tab can read the list
+  - A supplier need not be set up yet when it is listed — the list is captured first and the supplier's own setup comes after. Each entry says whether that setup has happened, so "listed but cannot submit yet" is never a mystery
+  - When credit later sets the supplier up, its rate fields come pre-filled with the debtor's suggestion and say which debtor it came from. Nothing is saved until credit clicks Save, and credit can price the supplier differently
+  - On the submission form the supplier now only sees the debtors that list them; an invoice submitted against any other debtor is refused
+  - Removing a supplier stops new submissions against that debtor only — invoices already in flight carry on — and the supplier can be listed again later
+  - Every addition and removal is recorded in the audit trail
+  - Existing environments: any supplier already set up cannot submit until its debtors' lists are captured, and the accompanying script docs/db/invoice-discounting-debtor-suppliers.sql must run after the upgrade
+
 ### Fixed
 - The monitoring portal (Spring Boot Admin) shows Online Banking's health again
   - Since 1.1.4 the health check was sent to the login page, so every instance showed as "Unauthorized" and nobody could tell a healthy node from a dead one

@@ -147,6 +147,9 @@ const setup = {
             success: function (response) {
                 if (!isNullOrUndefined(response)) {
                     debtors = response;
+                    // Only debtors whose approved supplier list names this organisation come back, so an
+                    // empty list is a real state — say what it means rather than show an empty picker.
+                    toggleElementVisibility('noDebtorsNote', response.length === 0);
                     var tomSelectInstance = debtorInput[0] ? debtorInput[0].tomselect : null;
                     if (tomSelectInstance) {
                         response.forEach(function (debtor) {

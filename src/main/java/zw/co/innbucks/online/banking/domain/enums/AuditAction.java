@@ -133,6 +133,11 @@ public enum AuditAction {
 	/** The bank's supplier/debtor enablement or credit-limit configuration for a client changed —
 	 *  it changes who may borrow and how much, so the change itself must leave a record. */
 	INVOICE_DISCOUNTING_CONFIG_CHANGED(SYSTEM),
+	/** A supplier joined or left an anchor's approved supplier list. The list gates which supplier may
+	 *  draw against which debtor, so a change to it is a change to who may borrow — recorded like the
+	 *  facility configuration above. */
+	INVOICE_DISCOUNTING_ANCHOR_SUPPLIER_ADDED(SYSTEM),
+	INVOICE_DISCOUNTING_ANCHOR_SUPPLIER_REMOVED(SYSTEM),
 
 	// ----- service requests -----
 	SERVICE_REQUEST_INITIATED(AuditCategory.SERVICE_REQUEST),

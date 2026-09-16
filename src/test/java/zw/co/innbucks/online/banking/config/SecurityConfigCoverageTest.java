@@ -360,6 +360,26 @@ class SecurityConfigCoverageTest {
 						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"INVOICE_DISCOUNTING_LIMITS_MANAGE\")");
 	}
 
+	/**
+	 * An anchor's approved supplier list decides who may draw against that debtor — a facility-sizing
+	 * decision, so its writes sit with LIMITS_MANAGE and never with the reviewer's PROCESS. Reading the
+	 * list is part of the tab and shares the tab's VIEW authority. Both must precede the generic
+	 * client-API catch-alls, or CORPORATES_VIEW / CORPORATE_DETAILS_MANAGE would match first.
+	 */
+	@Test
+	void approvedSupplierListIsGatedLikeTheFacilityLimits() {
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.GET, \"/api/back-office/client/*/invoice-discounting/suppliers/**\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"INVOICE_DISCOUNTING_VIEW\")");
+		assertThat(flatSource).contains(
+				".requestMatchers(\"/api/back-office/client/*/invoice-discounting/suppliers/**\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"INVOICE_DISCOUNTING_LIMITS_MANAGE\")");
+		assertThat(positionOf("HttpMethod.GET, \"/api/back-office/client/*/invoice-discounting/suppliers/**\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/client/*/invoice-discounting/suppliers/**\")"));
+		assertThat(positionOf("\"/api/back-office/client/*/invoice-discounting/suppliers/**\""))
+				.isLessThan(positionOf("HttpMethod.GET, \"/api/back-office/client/**\""));
+	}
+
 	@Test
 	void everyBackOfficeRuleCarriesTheAdminBypass() {
 		// every hasAnyAuthority rule must list ROLE_ADMIN, except the enum-built backstop

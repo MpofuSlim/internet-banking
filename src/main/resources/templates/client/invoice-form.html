@@ -152,6 +152,13 @@
                                                     <option value="">Search for a debtor...</option>
                                                 </select>
                                                 <span class="invalid-feedback">Please select a debtor</span>
+                                                <!-- Shown only when the picker comes back empty: the list is the
+                                                     debtors whose approved supplier list names this organisation,
+                                                     and an empty search box explains nothing on its own. -->
+                                                <small id="noDebtorsNote" class="form-text text-muted d-none">
+                                                    No debtor has listed your organisation as an approved supplier yet.
+                                                    Ask the bank's credit team to capture the debtor's list before submitting.
+                                                </small>
                                             </div>
                                         </div>
                                         <div class="row mb-4">

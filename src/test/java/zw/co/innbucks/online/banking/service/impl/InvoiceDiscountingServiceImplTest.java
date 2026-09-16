@@ -33,6 +33,7 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.service.DebtorSupplierService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.domain.dto.NotificationRecipients;
@@ -78,6 +79,7 @@ class InvoiceDiscountingServiceImplTest {
 	@Mock private com.hazelcast.cp.CPSubsystem cpSubsystem;
 	@Mock private com.hazelcast.cp.lock.FencedLock fencedLock;
 	@Mock private zw.co.innbucks.online.banking.service.BackOfficeReviewService backOfficeReviewService;
+	@Mock private DebtorSupplierService debtorSupplierService;
 
 	private InvoiceDiscountingServiceImpl service;
 
@@ -89,7 +91,8 @@ class InvoiceDiscountingServiceImplTest {
 				userService, actionService, accountService, participantService, notificationService,
 				authorizationService, attachmentService, overdraftFacilityService,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
-				auditEventPublisher, clientFeatureService, hazelcastInstance, backOfficeReviewService);
+				auditEventPublisher, clientFeatureService, hazelcastInstance, backOfficeReviewService,
+				debtorSupplierService);
 		MockSecurityContext.setDefaultUser();
 		// Nobody is configured unless a test says otherwise — a bare mock would answer null for the record.
 		lenient().when(systemSettingService.getRecipients(any(RecipientList.class)))
@@ -286,6 +289,8 @@ class InvoiceDiscountingServiceImplTest {
 
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
 			when(participantService.get("debtor-1")).thenReturn(Optional.of(debtor));
+			// the anchor's approved supplier list names this supplier — the gate test flips it
+			when(debtorSupplierService.isApprovedSupplier("debtor-1", TestFixtures.PARTICIPANT_ID)).thenReturn(true);
 			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "010050122160001"))
 					.thenReturn(Optional.of(settlement));
 			when(systemSettingService.getInvoiceDiscountingMinTenorDays()).thenReturn(7);
@@ -383,6 +388,37 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(response.getResponseCode()).isEqualTo("06");
 			assertThat(response.getResponseDescription()).contains("not available");
 			verify(authorizationService, never()).initiateAction(any(QueuedAction.class), any(), any());
+		}
+
+		/**
+		 * The anchor-led model: a debtor tells the bank which suppliers it will accept invoices from,
+		 * and an invoice from anyone else is one the anchor never agreed to confirm. The picker only
+		 * offers listed debtors, but the picker is not security — a hand-crafted submit naming an
+		 * unlisted debtor must be refused here, before the approval engine and before any audit of
+		 * an initiation that never happened.
+		 */
+		@Test
+		void unlistedSupplierIsRefusedBeforeTheApprovalEngine() {
+
+			// Stubbed minimally: the refusal fires straight after the debtor loads, so nothing
+			// further (settlement account, tenor rules, duplicates) may be consulted.
+			var supplier = new Participant();
+			supplier.setId(TestFixtures.PARTICIPANT_ID);
+			supplier.setInvoiceDiscountingSupplierEnabled(true);
+			var debtor = new Participant();
+			debtor.setId("debtor-1");
+			debtor.setInvoiceDiscountingDebtorEnabled(true);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
+			when(participantService.get("debtor-1")).thenReturn(Optional.of(debtor));
+			when(debtorSupplierService.isApprovedSupplier("debtor-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(false);
+
+			var response = service.initiate(submittableInvoice());
+
+			assertThat(response.getResponseCode()).isEqualTo("06");
+			assertThat(response.getResponseDescription()).contains("approved supplier list");
+			verify(authorizationService, never()).initiateAction(any(QueuedAction.class), any(), any());
+			verify(repository, never()).saveAndFlush(any(Invoice.class));
 		}
 
 		@Test
@@ -621,6 +657,8 @@ class InvoiceDiscountingServiceImplTest {
 			debtor.setBankClientId("012216");                           // must NOT reach the wire
 			when(participantService.getEnabledDebtorsForClient(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.List.of(debtor));
+			when(debtorSupplierService.getDebtorIdsListing(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(java.util.Set.of("debtor-1"));
 
 			var options = service.getDebtorOptions();
 
@@ -628,6 +666,31 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(options.get(0).getId()).isEqualTo("debtor-1");
 			assertThat(options.get(0).getName()).isEqualTo("Debtor Ltd");
 			// the DTO TYPE is the guarantee — it has no limit/BR/contact fields to leak
+		}
+
+		/**
+		 * The picker offers only the anchors whose approved supplier list names this supplier: initiate()
+		 * refuses every other debtor, so offering one is offering a submission that cannot succeed.
+		 */
+		@Test
+		void picksOnlyDebtorsWhoseListNamesTheSupplier() {
+
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier(true)));
+
+			var listing = new Participant();
+			listing.setId("debtor-1");
+			listing.setName("Lists Us Ltd");
+			var notListing = new Participant();
+			notListing.setId("debtor-2");
+			notListing.setName("Never Heard Of Us Ltd");
+			when(participantService.getEnabledDebtorsForClient(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(java.util.List.of(listing, notListing));
+			when(debtorSupplierService.getDebtorIdsListing(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(java.util.Set.of("debtor-1"));
+
+			var options = service.getDebtorOptions();
+
+			assertThat(options).extracting("id").containsExactly("debtor-1");
 		}
 	}
 
