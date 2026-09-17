@@ -597,9 +597,14 @@ Executes due monthly standing orders. The 07:00 start gives ~2h cushion before T
 
 **Class:** `InvoiceDisbursementProcessor.java`
 **Method:** `processPendingDisbursements()`
-**Schedule:** `fixedDelay` 300000 ms (every 5 min, **24/7 — nights, weekends and public holidays
-included**), `initialDelay` 5000 ms
-**Override:** `app.job.schedule.invoice-disbursement-delay` config property (milliseconds)
+**Schedule:** `fixedDelay` 300000 ms (every 5 min), `initialDelay` 5000 ms — but it only PAYS inside
+the **payout window: weekdays `window-start`–`window-end` (default 08:00–17:00), never on an RTGS
+holiday** (business answer to Q5, 2026-09-16). Outside the window a tick returns without claiming
+anything, so an invoice approved at 17:05 pays first thing the next business morning.
+**Override:** `app.job.schedule.invoice-disbursement-delay` (milliseconds),
+`app.job.invoice-disbursement.window-start` / `window-end` (`HH:mm`)
+**Holiday gate:** `BusinessDayGate` — the one fail-open, asked-fresh business-day check shared with
+the swift push and the reports; a trustlink blip never holds payouts.
 
 **Purpose:**
 Drives BankersRealm disbursement for BO-approved invoices. The BO confirm click only marks
@@ -616,10 +621,36 @@ annotation at the old key would make the context fail to refresh and **the app w
 
 ⚠️ **Consequence to configure for:** the attempt cap is unchanged
 (`serviceConfig.invoiceDisbursementMaxAttempts`, default 5), so five attempts five minutes apart
-still burn in ~25 minutes — they can now burn at 03:00 on a Saturday. The terminal-failure email
-goes to `serviceConfig.invoiceReviewNotificationRecipients`; where that is unset the failure is
-silent by email and visible only on the invoices attention chip and the back-office dashboard card.
-Configure the recipients per environment.
+still burn in ~25 minutes inside the window. The terminal-failure email goes to
+`serviceConfig.invoiceReviewNotificationRecipients`; where that is unset the failure is silent by
+email and visible only on the invoices attention chip and the back-office dashboard card. Configure
+the recipients per environment.
+
+**Payout inputs (D4, 2026-09-16):** the request carries `upfrontChargePercent` (the ONE flat percent
+BR deducts at sanction — the invoice's quoted discount + fee over its amount, 2 dp) and `expectedNet`;
+bankers-realm-integration transfers the per-application `AvailableBalance` BR returns and refuses the
+transfer when it differs from `expectedNet` by more than 0.01. On success `disbursedAmount` is that
+balance (the gross is only the fallback for an integration that returned none) and
+`bankApprovedLimit` / `bankAvailableBalance` are stored for the details pages. A row with no
+`loanAccount` (raised before the facility account was captured) takes the supplier's CURRENT
+`bankFacilityAccount`, else parks with "Facility account not set" — nothing is ever sent without one.
+
+### 10a. Invoice Disbursement Register
+
+**Class:** `InvoiceDisbursementReportProcessor.java`
+**Method:** `sendDailyRegister()`
+**Schedule:** cron `0 0 7 * * MON-FRI` (07:00 Mon–Fri), Hazelcast `FencedLock`
+`invoice-disbursement-register` so one node sends
+**Override:** `app.job.schedule.invoice-disbursement-register`
+**Recipients:** System Settings `INVOICE_DISBURSEMENT_REGISTER_RECIPIENTS` / `_CC_RECIPIENTS`
+(fallback `service-config.invoice-disbursement-register-recipients` / `-cc-recipients`)
+
+Emails a CSV of every payout made in the window [00:00 of the first covered day, 00:00 today):
+date, supplier, invoice number, amount applied, charge deducted, amount paid, currency, status (Q4).
+Monday's run covers Friday–Sunday. Not suppressed on holidays — a holiday run reports the day before
+it and the next run the holiday itself, so no day is lost. An empty window still sends ("no payouts
+were made on …") so silence never looks like a quiet day. Its own class, not `ReportsProcessor`
+(which is `@Profile prod`).
 
 **Process:**
 1. Fetch invoices in `BANK_APPROVED` (fresh) or `SUBMITTED` (retry), oldest first.

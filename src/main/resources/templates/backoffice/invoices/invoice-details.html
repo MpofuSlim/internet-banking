@@ -179,6 +179,19 @@
                                                 </a>
                                             </div>
                                             <div class="col-6"
+                                                 th:if="${invoice.loanAccount != null and !invoice.loanAccount.isEmpty()}">
+                                                <!-- The supplier's OD (facility) account snapshotted at submission: the
+                                                     application is raised on it and the payout is transferred FROM it
+                                                     to the settlement account, so the reviewer sees both side by side. -->
+                                                <span class="text-muted small d-block mb-1">Facility Account</span>
+                                                <span class="text-break" th:text="${invoice.loanAccount}"></span>
+                                                <a href="javascript:;" class="copy-id-btn link-secondary ms-1"
+                                                   th:attr="data-copy-value=${invoice.loanAccount}" title="Copy facility account"
+                                                   aria-label="Copy facility account">
+                                                    <i class="bi-clipboard"></i>
+                                                </a>
+                                            </div>
+                                            <div class="col-6"
                                                  th:if="${invoice.narration != null and !invoice.narration.isEmpty()}">
                                                 <span class="text-muted small d-block mb-1">Narration</span>
                                                 <span th:text="${invoice.narration}"></span>
@@ -219,7 +232,7 @@
                                                     <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.discountAmount, invoice.currency?.name())}"></span>
                                                 </div>
                                                 <div class="col-6" th:if="${invoice.netAmount != null}">
-                                                    <span class="text-muted small d-block mb-1">Estimated Net Proceeds</span>
+                                                    <span class="text-muted small d-block mb-1">Estimated Payout</span>
                                                     <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.netAmount, invoice.currency?.name())}"></span>
                                                     <span class="badge bg-soft-secondary text-secondary ms-1">Indicative</span>
                                                 </div>
@@ -396,29 +409,14 @@
                                             </div>
                                         </li>
                                         <li class="list-group-item text-dark"
-                                            th:if="${(invoice.externalReference != null and !invoice.externalReference.isEmpty()) or (invoice.loanAccount != null and !invoice.loanAccount.isEmpty())}">
-                                            <div class="row gy-3">
-                                                <div class="col-6"
-                                                     th:if="${invoice.externalReference != null and !invoice.externalReference.isEmpty()}">
-                                                    <span class="text-muted small d-block mb-1">Application Reference</span>
-                                                    <span class="text-break" th:text="${invoice.externalReference}"></span>
-                                                    <a href="javascript:;" class="copy-id-btn link-secondary ms-1"
-                                                       th:attr="data-copy-value=${invoice.externalReference}" title="Copy application reference"
-                                                       aria-label="Copy application reference">
-                                                        <i class="bi-clipboard"></i>
-                                                    </a>
-                                                </div>
-                                                <div class="col-6"
-                                                     th:if="${invoice.loanAccount != null and !invoice.loanAccount.isEmpty()}">
-                                                    <span class="text-muted small d-block mb-1">Loan Account</span>
-                                                    <span class="text-break" th:text="${invoice.loanAccount}"></span>
-                                                    <a href="javascript:;" class="copy-id-btn link-secondary ms-1"
-                                                       th:attr="data-copy-value=${invoice.loanAccount}" title="Copy loan account"
-                                                       aria-label="Copy loan account">
-                                                        <i class="bi-clipboard"></i>
-                                                    </a>
-                                                </div>
-                                            </div>
+                                            th:if="${invoice.externalReference != null and !invoice.externalReference.isEmpty()}">
+                                            <span class="text-muted small d-block mb-1">Application Reference</span>
+                                            <span class="text-break" th:text="${invoice.externalReference}"></span>
+                                            <a href="javascript:;" class="copy-id-btn link-secondary ms-1"
+                                               th:attr="data-copy-value=${invoice.externalReference}" title="Copy application reference"
+                                               aria-label="Copy application reference">
+                                                <i class="bi-clipboard"></i>
+                                            </a>
                                         </li>
                                         <li class="list-group-item text-dark"
                                             th:if="${(invoice.disbursementReference != null and !invoice.disbursementReference.isEmpty()) or invoice.disbursedAt != null}">
@@ -439,9 +437,23 @@
                                                 </div>
                                             </div>
                                         </li>
+                                        <!-- The sanction's read-back (D4): the limit BR approved on the application and
+                                             the charge it deducted. The disbursed figure below is the balance transferred. -->
+                                        <li class="list-group-item text-dark" th:if="${invoice.bankAvailableBalance != null}">
+                                            <div class="row gy-3">
+                                                <div class="col-6" th:if="${invoice.bankApprovedLimit != null}">
+                                                    <span class="text-muted small d-block mb-1">Sanctioned</span>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.bankApprovedLimit, invoice.currency?.name())}"></span>
+                                                </div>
+                                                <div class="col-6">
+                                                    <span class="text-muted small d-block mb-1">Charge Deducted</span>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.amount.subtract(invoice.bankAvailableBalance), invoice.currency?.name())}"></span>
+                                                </div>
+                                            </div>
+                                        </li>
                                         <li class="list-group-item list-group-item-light text-dark"
                                             th:if="${invoice.disbursedAmount != null}">
-                                            <span class="text-muted small d-block mb-1">Disbursed Amount</span>
+                                            <span class="text-muted small d-block mb-1">Transferred to Settlement Account</span>
                                             <span class="h5 mb-0 d-block"
                                                   th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.disbursedAmount, invoice.currency?.name())}"></span>
                                         </li>
@@ -485,10 +497,12 @@
                                         <div class="card-body">
                                             <div class="d-grid gap-2">
                                                 <!-- APPROVED: Approve + Hold -->
+                                                <!-- The reviewer's first look: approve as raised (the debtor has confirmed
+                                                     the figure; the bank's charge is applied at payout), hold, or reject.
+                                                     No amount to edit, so a confirmation rather than a form. -->
                                                 <button type="button" class="btn btn-soft-success" id="reviewBtn"
                                                         th:if="${invoice.status.name() eq 'APPROVED'}"
-                                                        sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_PROCESS')"
-                                                        data-bs-toggle="modal" data-bs-target="#reviewModal">
+                                                        sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_PROCESS')">
                                                     <i class="bi-check2-circle me-1"></i> Approve
                                                 </button>
                                                 <button type="button" class="btn btn-soft-info" id="holdBtn"
@@ -618,54 +632,6 @@
     </div>
 
     <!-- Review Modal -->
-    <div class="modal fade" id="reviewModal" tabindex="-1" aria-labelledby="reviewModalLabel" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <form id="reviewForm" class="js-validate needs-validation" novalidate>
-                    <div class="modal-header">
-                        <h5 class="modal-title" id="reviewModalLabel">Approve Invoice</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body">
-                        <p class="text-muted mb-4">Confirm the approved amount. If you adjust it from the original,
-                            provide a reason. A second back-office user must approve before the bank approval is final
-                            (dual control).</p>
-
-                        <!-- Original Amount (read-only) -->
-                        <div class="mb-3">
-                            <label class="form-label" for="originalAmountInput">Original Amount</label>
-                            <input type="text" class="form-control" id="originalAmountInput" readonly
-                                   th:value="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.amount, invoice.currency?.name())}">
-                        </div>
-
-                        <!-- Approved Amount -->
-                        <div class="mb-3">
-                            <label class="form-label" for="approvedAmountInput">Approved Amount <span class="text-danger">*</span></label>
-                            <input type="number" class="form-control" id="approvedAmountInput"
-                                   step="0.01" min="0.01" required
-                                   th:value="${invoice.amount}"
-                                   th:max="${invoice.amount}">
-                            <span class="invalid-feedback">Approved amount is required and must not exceed the original amount.</span>
-                        </div>
-
-                        <!-- Adjustment Reason -->
-                        <div class="mb-3" id="adjustmentReasonDiv">
-                            <label class="form-label" for="adjustmentReasonInput">Adjustment Reason</label>
-                            <textarea class="form-control" id="adjustmentReasonInput" rows="3"
-                                      maxlength="500"
-                                      placeholder="Required if approved amount differs from original"></textarea>
-                            <span class="invalid-feedback">Adjustment reason is required when the amount is changed.</span>
-                        </div>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" id="reviewCancelBtn" class="btn btn-white" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" id="reviewSubmitBtn" class="btn btn-soft-success">Approve</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-    <!-- End Review Modal -->
 
 
     <!-- Reject Modal -->
@@ -791,10 +757,6 @@
     <script th:inline="javascript">
         /*<![CDATA[*/
         var invoiceId = /*[[${invoice.id}]]*/ '';
-        var originalAmount = /*[[${invoice.amount}]]*/ 0;
-        // pre-formatted reviewer-approved amount, surfaced in the bank-approval confirm prompt
-        var approvedAmountDisplay = /*[[${invoice.approvedAmount != null ?
-                #numbers.formatDecimal(invoice.approvedAmount, 1, 'COMMA', 2, 'POINT') + ' ' + invoice.currency : ''}]]*/ '';
         /*]]>*/
     </script>
 

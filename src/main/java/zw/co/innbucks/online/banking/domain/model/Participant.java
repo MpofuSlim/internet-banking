@@ -89,6 +89,11 @@ public class Participant extends AbstractEntity {
 	// Bank client identifier (e.g. "012216") — captured by credit staff when enabling a supplier;
 	// required before a supplier limit can sync to the bank.
 	private String bankClientId;
+	// The supplier's OD (facility) account at the bank — opened by the bank against the client id when
+	// the supplier is enabled, captured here by credit (BR-1, option 3, 2026-09-16). It is what the
+	// disbursement procs take as @AccountID: the application is raised on it, sanction credits it, and
+	// the payout is transferred FROM it to the settlement account. Required once supplier-enabled.
+	private String bankFacilityAccount;
 	// Returned by p_AddRDLimitClients on first sync; sent back on later limit updates so the bank
 	// amends the same facility (NewRecord=2) instead of creating a new one.
 	private String bankLimitId;

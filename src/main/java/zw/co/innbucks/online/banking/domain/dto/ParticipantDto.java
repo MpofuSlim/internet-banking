@@ -44,6 +44,7 @@ public class ParticipantDto extends BaseDto {
 	private BigDecimal      discountingDiscountRate;
 	private BigDecimal      discountingFeeRate;
 	private String          bankClientId;
+	private String          bankFacilityAccount;
 	private String          bankLimitId;
 	private String          bankLimitRefNo;
 	private BigDecimal      outstandingAmount;

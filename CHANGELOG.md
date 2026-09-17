@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The supplier's initiator can still withdraw an invoice while the debtor has it, and the debtor never sees the supplier's pricing, settlement account or recourse terms
   - Where the debtor's approval rules cannot accept an invoice (a tiered debtor whose tiers do not cover the amount), the invoice waits for the bank rather than failing: the credit team and the supplier are emailed, and once the debtor's tiers are fixed the bank resends it from the invoice page with one click. The bank's list gains an **Awaiting Debtor** filter for these
   - Existing environments: the new permission seeds itself on start-up; nothing to run
+- Invoice discounting: payouts now follow the bank's charge and window, and credit captures the facility account at setup
+  - The bank deducts the discount and fee when it pays out and transfers the balance to the supplier's settlement account; the invoice pages now show the figure as an estimated payout, and once the bank has paid, what it sanctioned, what it deducted and what was transferred
+  - Payouts run on weekdays between 08:00 and 17:00 and never on an RTGS holiday — an invoice approved after hours pays first thing the next business morning
+  - Credit captures the supplier's overdraft (facility) account beside the bank client ID on the Invoice Discounting tab; it is required to enable a supplier, and an invoice can no longer name it as the settlement account. Suppliers set up before this change need it captured before their invoices can pay out
+  - The reviewer's first look is now approve, hold or reject as raised — approving at a lower amount has been removed, since the debtor has confirmed the invoice and the bank's charge is applied at payout
+  - The credit team receives a daily register email at 07:00 on business days listing the previous day's payouts (Monday covers the weekend) — date, supplier, invoice number, amount applied, charge deducted, amount paid, status — sent even when there were none. Recipients are set under System Settings (Invoice Disbursement Register)
+  - Existing environments: nothing to run; the new column is added on start-up. Set the register recipients, and capture facility accounts for every enabled supplier
 
 ### Fixed
 - The monitoring portal (Spring Boot Admin) shows Online Banking's health again

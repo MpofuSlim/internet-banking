@@ -358,18 +358,24 @@ Property override on the `@Scheduled` cron in `StandingOrderProcessor`. 07:00 st
 app:
   job:
     schedule:
-      invoice-disbursement-delay: 300000   # ms between runs; 24/7, nights and weekends included
+      invoice-disbursement-delay: 300000   # ms between runs (the job only pays inside the window below)
+      invoice-disbursement-register: "0 0 7 * * MON-FRI"   # daily payout register email
+    invoice-disbursement:
+      window-start: "08:00"   # weekday payout window (RTGS holidays honoured via BusinessDayGate)
+      window-end: "17:00"
 ```
-Property override on the `@Scheduled` **fixedDelay** in `InvoiceDisbursementProcessor`. ⚠️ **The old
+Property override on the `@Scheduled` **fixedDelay** in `InvoiceDisbursementProcessor`; the window
+is enforced in code (weekday, `[start, end)`, not an RTGS holiday), never by a cron. ⚠️ **The old
 key `app.job.schedule.invoice-disbursement` is dead — delete it from config server.** It carried a
 banking-hours CRON expression; the job is now a fixedDelay poller (credit's UAT answer to I7 was
 "anytime upon approval", and the bank integration is always available). Nothing reads the old key
 any more, so a leftover entry is inert — the hazard is COPYING its cron value onto the new `-delay`
 key, which must be a plain number of milliseconds: a cron string on a `fixedDelayString` key stops
-the application from starting. ⚠️ Because payouts now fail out of
-hours too, set `service-config.invoice-review-notification-recipients` — unset, the terminal-failure
-email goes nowhere and the only surfaces left are the invoices attention chip and the back-office
-dashboard card. See [scheduled-jobs.md](scheduled-jobs.md) §10.
+the application from starting. Set `service-config.invoice-review-notification-recipients` — unset,
+the terminal-failure email goes nowhere and the only surfaces left are the invoices attention chip
+and the back-office dashboard card. The daily register's recipients are
+`service-config.invoice-disbursement-register-recipients` / `-cc-recipients` (overridable from
+System Settings like every other list). See [scheduled-jobs.md](scheduled-jobs.md) §10 / §10a.
 
 **Standing Order business rules:**
 ```yaml

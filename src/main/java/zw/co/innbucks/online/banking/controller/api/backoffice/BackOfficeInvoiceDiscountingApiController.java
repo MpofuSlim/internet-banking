@@ -20,7 +20,6 @@ import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.util.PageUtil;
-import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceRetryDisbursementRequest;
@@ -133,11 +132,8 @@ public class BackOfficeInvoiceDiscountingApiController {
 	}
 
 	@PostMapping("/{invoiceId}/review")
-	ResponseEntity<InvoiceDto> review(@PathVariable String invoiceId,
-			@Valid @RequestBody InvoiceBoReviewRequest request) {
-
-		var invoice = service.boReview(invoiceId, request);
-		return ResponseEntity.ok(mapper.mapFromDomain(invoice));
+	ResponseEntity<InvoiceDto> review(@PathVariable String invoiceId) {
+		return ResponseEntity.ok(mapper.mapFromDomain(service.boReview(invoiceId)));
 	}
 
 	@PostMapping("/{invoiceId}/approve")

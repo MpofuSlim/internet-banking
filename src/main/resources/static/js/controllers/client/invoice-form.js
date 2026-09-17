@@ -402,7 +402,8 @@ const helper = {
 
     populateSummary: () => {
         summaryInvoiceNumber.text(invoiceNumberInput.val());
-        summaryAmount.text(formatAmount(amountInput.val()));
+        // '' = no symbol: #summaryCurrency beside it already renders the code (was "USD $5,000.00")
+        summaryAmount.text(formatAmount(amountInput.val(), ''));
         summaryCurrency.text(currencyInput.val());
         // Display the masked option label (e.g. "0153*****2001 - USD"), never the UUID or raw number
         var settlementOption = settlementAccountInput.find(':selected');

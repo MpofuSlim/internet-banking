@@ -345,6 +345,18 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 			participant.setBankClientId(requestedBankClientId);
 		}
 
+		// The facility account rides the same diff as every other field: a setter without a changes.add
+		// is a save refused as "No changes detected" AND an audit record without the change in it.
+		var requestedFacilityAccount = StringUtils.hasText(request.getBankFacilityAccount())
+				? request.getBankFacilityAccount().trim() : null;
+		boolean facilityAccountChanged = requestedFacilityAccount != null
+				&& !requestedFacilityAccount.equals(participant.getBankFacilityAccount());
+		if (facilityAccountChanged) {
+			changes.add(String.format("bankFacilityAccount: '%s' -> '%s'",
+					participant.getBankFacilityAccount(), requestedFacilityAccount));
+			participant.setBankFacilityAccount(requestedFacilityAccount);
+		}
+
 		if (changes.isEmpty()) {
 			throw new ValidationException("No changes detected");
 		}
@@ -367,6 +379,14 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 						|| participant.getDiscountingFeeRate() == null)) {
 			throw new ValidationException(
 					"Discount rate and fee rate are required when enabled as a supplier");
+		}
+
+		// A supplier must have its OD (facility) account captured: the disbursement chain raises the
+		// application on it and transfers the payout out of it. Sending nothing would let the integration
+		// fall back to the settlement account — the self-transfer that has never paid a supplier.
+		if (participant.isInvoiceDiscountingSupplierEnabled()
+				&& !StringUtils.hasText(participant.getBankFacilityAccount())) {
+			throw new ValidationException("Facility account is required when enabled as a supplier");
 		}
 
 		// BR-first limit sync: the supplier facility lives in BankersRealm, so the bank's books

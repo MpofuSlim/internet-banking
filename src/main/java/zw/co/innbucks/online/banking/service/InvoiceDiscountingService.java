@@ -8,13 +8,13 @@ import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.AttachmentDto;
 import zw.co.innbucks.online.banking.domain.dto.DebtorOptionDto;
 import zw.co.innbucks.online.banking.domain.dto.FacilityHeadroomDto;
-import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.model.Attachment;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
@@ -51,6 +51,16 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 
 	/** One of those documents, for download — refused unless it belongs to the debtor's invoice. */
 	Attachment getDebtorInvoiceDocument(String invoiceId, String attachmentId);
+
+	/** Everything disbursed inside [from, to), in payout order — the daily register's rows. */
+	List<Invoice> getDisbursedBetween(LocalDateTime from, LocalDateTime to);
+
+	/**
+	 * The daily disbursement register as CSV: one row per payout in the window (date, supplier, invoice
+	 * number, amount applied, charge deducted, amount paid, status), formula-escaped like the export.
+	 * An empty window still yields the header row — the email goes out regardless.
+	 */
+	byte[] disbursementRegisterCsv(List<Invoice> disbursed);
 
 	/**
 	 * Back office re-drives a confirmation the debtor's approval rules refused to queue (a TIERED anchor
@@ -91,7 +101,8 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 	 */
 	byte[] exportCsv(InvoiceStatus status, String search, LocalDate from, LocalDate to);
 
-	Invoice boReview(String invoiceId, InvoiceBoReviewRequest request);
+	/** The reviewer's sign-off — a viewer's first look (approve / hold / reject), never an amount. */
+	Invoice boReview(String invoiceId);
 
 	Invoice boApprove(String invoiceId);
 

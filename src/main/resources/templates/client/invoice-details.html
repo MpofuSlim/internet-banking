@@ -209,11 +209,38 @@
                                                 <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.discountAmount, invoice.currency?.name())}"></span>
                                             </div>
                                             <div class="col-6" th:if="${invoice.netAmount != null}">
-                                                <span class="text-muted small d-block mb-1">Estimated Net Proceeds</span>
+                                                <span class="text-muted small d-block mb-1">Estimated Payout</span>
                                                 <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.netAmount, invoice.currency?.name())}"></span>
                                                 <span class="badge bg-soft-secondary text-secondary ms-1">Indicative</span>
                                             </div>
                                         </div>
+                                    </li>
+                                </ul>
+                            </th:block>
+
+                            <!-- The payout as the bank actually made it (D4): what it sanctioned, the charge it
+                                 deducted, and what reached the settlement account. Shown only once BR has
+                                 answered; the indicative block above stays as the quote it was. -->
+                            <th:block th:if="${invoice.bankAvailableBalance != null}">
+                                <small class="text-cap mb-2">Payout</small>
+                                <ul class="list-group mb-4">
+                                    <li class="list-group-item text-dark">
+                                        <div class="row gy-3">
+                                            <div class="col-6" th:if="${invoice.bankApprovedLimit != null}">
+                                                <span class="text-muted small d-block mb-1">Sanctioned</span>
+                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.bankApprovedLimit, invoice.currency?.name())}"></span>
+                                            </div>
+                                            <div class="col-6">
+                                                <span class="text-muted small d-block mb-1">Charge Deducted</span>
+                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.amount.subtract(invoice.bankAvailableBalance), invoice.currency?.name())}"></span>
+                                            </div>
+                                        </div>
+                                    </li>
+                                    <li class="list-group-item list-group-item-light text-dark">
+                                        <span class="text-muted small d-block mb-1"
+                                              th:text="${invoice.disbursedAt != null ? 'Transferred' : 'To Be Transferred'}">Transferred</span>
+                                        <span class="h5 mb-0 d-block"
+                                              th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.disbursedAmount != null ? invoice.disbursedAmount : invoice.bankAvailableBalance, invoice.currency?.name())}"></span>
                                     </li>
                                 </ul>
                             </th:block>

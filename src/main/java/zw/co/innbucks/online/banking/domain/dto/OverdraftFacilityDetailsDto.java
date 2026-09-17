@@ -6,6 +6,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
+
 /**
  * Mirror of bankers-realm-integration's InvoiceDiscountingDetails — the context payload
  * carried in TransactionDto.additionalData under the INVOICE_DISCOUNTING_DETAILS key.
@@ -34,4 +36,20 @@ public class OverdraftFacilityDetailsDto {
 	/** ISO date (yyyy-MM-dd) — facility/OD expiry; the invoice due date for disbursements. */
 	private String expiryDate;
 	private String reviewDate;
+
+	// --- Sanction-time charge (BR v2 procs, BR-2 answered 2026-09-16) ---
+	/** ONE flat percent of the sanctioned amount, deducted by BR at sanction (p_ReceivableSanction
+	 *  @UpfrontPecent). Decimals accepted; 0 = no deduction. Derived from the pricing snapshot the
+	 *  supplier was quoted, so what was shown IS what is charged. */
+	private BigDecimal upfrontChargePercent;
+	/** What we expect BR to hand back as the per-application balance after the charge (amount less
+	 *  amount x percent, 2 dp). The integration transfers the balance BR returns and refuses the
+	 *  transfer when it differs from this by more than 0.01 — the guard that what the supplier was
+	 *  shown equals what is paid. */
+	private BigDecimal expectedNet;
+
+	// --- Read back from the sanction result set (v3: per application id) ---
+	private String sanctionStatus;
+	private BigDecimal availableBalance;
+	private BigDecimal approvedLimit;
 }

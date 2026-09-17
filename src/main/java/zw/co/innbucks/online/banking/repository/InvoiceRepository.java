@@ -36,6 +36,10 @@ public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 	Page<Invoice> searchByDebtorParticipantId(@Param("debtorParticipantId") String debtorParticipantId,
 			@Param("search") String search, Pageable pageable);
 
+	/** The daily disbursement register: everything paid out inside [from, to), in payout order. */
+	List<Invoice> findAllByDisbursedAtGreaterThanEqualAndDisbursedAtLessThanOrderByDisbursedAtAsc(
+			LocalDateTime from, LocalDateTime to);
+
 	/** How many invoices wait on this debtor's confirmation — the anchor's nav badge. */
 	long countByDebtorParticipantIdAndStatus(String debtorParticipantId, InvoiceStatus status);
 

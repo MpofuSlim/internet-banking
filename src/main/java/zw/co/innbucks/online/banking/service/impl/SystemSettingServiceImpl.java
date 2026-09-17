@@ -551,6 +551,7 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 			case SERVICE_REQUEST_NOTIFICATION -> serviceConfig.getServiceRequestNotificationRecipients();
 			case RTGS_REVIEW_NOTIFICATION -> serviceConfig.getRtgsReviewNotificationRecipients();
 			case INVOICE_REVIEW_NOTIFICATION -> serviceConfig.getInvoiceReviewNotificationRecipients();
+			case INVOICE_DISBURSEMENT_REGISTER -> serviceConfig.getInvoiceDisbursementRegisterRecipients();
 			case TELEGRAPHIC_TRANSFER_NOTIFICATION -> serviceConfig.getTelegraphicTransferNotificationRecipients();
 		};
 	}
@@ -565,6 +566,7 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 			case SERVICE_REQUEST_NOTIFICATION -> serviceConfig.getServiceRequestNotificationCcRecipients();
 			case RTGS_REVIEW_NOTIFICATION -> serviceConfig.getRtgsReviewNotificationCcRecipients();
 			case INVOICE_REVIEW_NOTIFICATION -> serviceConfig.getInvoiceReviewNotificationCcRecipients();
+			case INVOICE_DISBURSEMENT_REGISTER -> serviceConfig.getInvoiceDisbursementRegisterCcRecipients();
 			case TELEGRAPHIC_TRANSFER_NOTIFICATION -> serviceConfig.getTelegraphicTransferNotificationCcRecipients();
 		};
 	}

@@ -40,6 +40,7 @@ public abstract class InvoiceMapper extends BaseMapper<InvoiceDto, Invoice> {
 		dto.setFeeAmount(null);
 		dto.setNetAmount(null);
 		dto.setSettlementAccount(null);
+		dto.setLoanAccount(null);
 		dto.setRecourseTerms(null);
 		dto.setApprovedAmount(null);
 		dto.setAdjustmentReason(null);

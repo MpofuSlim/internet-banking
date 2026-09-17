@@ -157,6 +157,52 @@ class OverdraftFacilityServiceImplTest {
 			assertThat(sent.getDestinationAccount()).isEqualTo("ACC1");
 			assertThat(sent.getAmount()).isEqualByComparingTo(new BigDecimal("20000.00"));
 		}
+
+		/**
+		 * D4 (2026-09-16): BR deducts ONE flat percent at sanction and returns the balance. The percent is
+		 * the pricing snapshot the supplier was quoted (discount + fee over the amount), and the expected
+		 * net rides with it so the integration can refuse a balance that differs from what was shown.
+		 */
+		@Test
+		void sendsTheQuotedChargeAsOnePercentAndTheExpectedNet() {
+			var invoice = new Invoice();
+			invoice.setInvoiceNumber("INV1");
+			invoice.setAmount(new BigDecimal("1500.00"));
+			invoice.setDiscountAmount(new BigDecimal("21.70"));
+			invoice.setFeeAmount(new BigDecimal("37.50"));
+			invoice.setCurrency(Currency.USD);
+			invoice.setDueDate(LocalDate.of(2026, 10, 30));
+			invoice.setReference("REF1");
+			invoice.setSettlementAccount("ACC1");
+			invoice.setLoanAccount("010060137450001");
+			when(bankClient.postTransaction(any(TransactionDto.class))).thenReturn(new TransactionDto());
+
+			service.disburse(invoice, Participant.builder().bankClientId("BC1").build());
+
+			var captor = ArgumentCaptor.forClass(TransactionDto.class);
+			org.mockito.Mockito.verify(bankClient).postTransaction(captor.capture());
+			var details = (zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto)
+					captor.getValue().getAdditionalData().get(OverdraftFacilityServiceImpl.DETAILS_KEY);
+			// (21.70 + 37.50) / 1500 = 3.9466…% → 3.95; 1500 − 1500 × 3.95% = 1440.75
+			assertThat(details.getUpfrontChargePercent()).isEqualByComparingTo("3.95");
+			assertThat(details.getExpectedNet()).isEqualByComparingTo("1440.75");
+			assertThat(details.getLoanAccountId()).isEqualTo("010060137450001");
+		}
+
+		/** A rate-less invoice (enabled before rates were mandatory) charges nothing, not an invented figure. */
+		@Test
+		void rateLessInvoiceChargesZero() {
+			var invoice = new Invoice();
+			invoice.setAmount(new BigDecimal("200.00"));
+			invoice.setCurrency(Currency.USD);
+			invoice.setDueDate(LocalDate.of(2026, 6, 30));
+			invoice.setReference("REF1");
+			invoice.setSettlementAccount("ACC1");
+
+			assertThat(OverdraftFacilityServiceImpl.upfrontChargePercent(invoice)).isEqualByComparingTo("0");
+			assertThat(OverdraftFacilityServiceImpl.expectedNet(new BigDecimal("200.00"), BigDecimal.ZERO))
+					.isEqualByComparingTo("200.00");
+		}
 	}
 
 	@Nested

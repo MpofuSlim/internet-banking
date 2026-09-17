@@ -28,7 +28,6 @@ import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.AttachmentDto;
 import zw.co.innbucks.online.banking.domain.dto.DebtorOptionDto;
 import zw.co.innbucks.online.banking.domain.dto.FacilityHeadroomDto;
-import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.RecipientList;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
@@ -321,6 +320,17 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					.build();
 		}
 
+		// The settlement account may never be the supplier's OD (facility) account itself: paying an OD
+		// into itself is the self-transfer that has never paid a supplier, and the integration's guard
+		// against it should never have to fire.
+		if (StringUtils.hasText(participant.getBankFacilityAccount())
+				&& participant.getBankFacilityAccount().equals(settlementAccount.getAccountNumber())) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("The settlement account cannot be the facility account")
+					.build();
+		}
+
 		// validate amount
 		if (invoice.getAmount() == null || invoice.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
 			return ActionResponseDto.builder()
@@ -443,6 +453,14 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		// set settlement account number
 		invoice.setSettlementAccount(settlementAccount.getAccountNumber());
+
+		// Snapshot the supplier's OD (facility) account (validated as not the settlement account above): it
+		// is what the disbursement raises the application on and pays OUT of, and it must be the account
+		// credit captured for THIS supplier at the time — not whatever the participant holds when the
+		// payout finally runs.
+		if (StringUtils.hasText(participant.getBankFacilityAccount())) {
+			invoice.setLoanAccount(participant.getBankFacilityAccount());
+		}
 
 		// snapshot the pricing the customer was quoted, before anything can change the supplier's rates
 		snapshotPricing(invoice, participant);
@@ -1231,6 +1249,44 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				.toArray());
 	}
 
+	@Override
+	@Transactional(readOnly = true)
+	public List<Invoice> getDisbursedBetween(LocalDateTime from, LocalDateTime to) {
+		return repository.findAllByDisbursedAtGreaterThanEqualAndDisbursedAtLessThanOrderByDisbursedAtAsc(from, to);
+	}
+
+	@Override
+	@SneakyThrows
+	public byte[] disbursementRegisterCsv(List<Invoice> disbursed) {
+
+		var out = new ByteArrayOutputStream();
+		try (var csvPrinter = new CSVPrinter(new PrintWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8)),
+				CSVFormat.DEFAULT.builder().setHeader("Date", "Supplier", "Invoice Number", "Amount Applied",
+						"Charge Deducted", "Amount Paid", "Currency", "Status").build())) {
+
+			for (var invoice : disbursed) {
+				// Charge = what was applied for less what BR left after its deduction. An invoice paid before
+				// BR returned a balance (or by an integration that returned none) shows no charge rather
+				// than an invented one.
+				var applied = invoice.resolveDisbursementAmount();
+				var charge = invoice.getBankAvailableBalance() != null
+						? applied.subtract(invoice.getBankAvailableBalance()) : null;
+				csvPrinter.printRecord(Stream.of(
+						invoice.getDisbursedAt() != null ? invoice.getDisbursedAt().format(CSV_DATE_FORMAT) : "",
+						invoice.getSupplierName(),
+						invoice.getInvoiceNumber(),
+						applied,
+						charge,
+						invoice.getDisbursedAmount(),
+						invoice.getCurrency(),
+						invoice.getStatus())
+						.map(FileUtils::sanitizeCsvValue)
+						.toArray());
+			}
+		}
+		return out.toByteArray();
+	}
+
 	/** A blank search box must reach the query as absent, not as an empty-string "contains". */
 	private static String likeTerm(String search) {
 
@@ -1250,7 +1306,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 	@Override
 	@SneakyThrows
-	public Invoice boReview(String invoiceId, InvoiceBoReviewRequest request) {
+	public Invoice boReview(String invoiceId) {
 
 		var invoice = get(invoiceId)
 				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
@@ -1259,42 +1315,23 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			throw new ValidationException("Invoice is not eligible for review. Current status: " + invoice.getStatus());
 		}
 
-		if (request.getApprovedAmount().compareTo(invoice.getAmount()) > 0) {
-			throw new ValidationException("Approved amount cannot exceed the original invoice amount");
-		}
-
-		// require adjustment reason when amount differs
-		if (request.getApprovedAmount().compareTo(invoice.getAmount()) != 0
-				&& !StringUtils.hasText(request.getAdjustmentReason())) {
-			throw new ValidationException(
-					"Adjustment reason is required when the approved amount differs from the original amount");
-		}
-
-		invoice.setApprovedAmount(request.getApprovedAmount());
-		invoice.setAdjustmentReason(request.getAdjustmentReason());
+		// The reviewer's first look is approve / hold / reject, nothing else. Approving at a LOWER amount
+		// was removed with the anchor-led model: the debtor confirmed the invoice as raised, the bank's
+		// charge is applied by BankersRealm at sanction, and a bank-side figure the supplier never saw
+		// had nowhere honest to go. approvedAmount stays as a column for the invoices it was set on.
 		invoice.setBoReviewedBy(WebUtil.getUserId());
 		invoice.setBoReviewedByName(WebUtil.getUserFullName());
 		invoice.setStatus(InvoiceStatus.PENDING_BANK_APPROVAL);
 
-		log.info("Invoice {} reviewed by {} — approvedAmount: {}",
-				invoice.getReference(), WebUtil.getUserFullName(),
-				request.getApprovedAmount());
+		log.info("Invoice {} reviewed by {}", invoice.getReference(), WebUtil.getUserFullName());
 
 		var reviewed = put(invoice);
 
-		// The reviewer can approve LESS than the invoice was raised for, which changes what the client is
-		// paid — so the trail carries the adjusted figure and the reason given for it, not just "reviewed".
-		var details = invoiceDetails(reviewed);
-		details.put("approvedAmount", reviewed.getApprovedAmount());
-		details.put("adjustmentReason", reviewed.getAdjustmentReason());
 		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_BANK_REVIEWED, AUDIT_RESOURCE_TYPE,
-				reviewed.getId(), details);
+				reviewed.getId(), invoiceDetails(reviewed));
 
-		recordTimelineEvent(reviewed, ReviewEventType.PROCESSED, StringUtils.hasText(reviewed.getAdjustmentReason())
-				? String.format("Approved %s: %s", WebUtil.formatAmount(reviewed.getApprovedAmount(),
-						String.valueOf(reviewed.getCurrency())), reviewed.getAdjustmentReason())
-				: String.format("Approved %s", WebUtil.formatAmount(reviewed.getApprovedAmount(),
-						String.valueOf(reviewed.getCurrency()))));
+		recordTimelineEvent(reviewed, ReviewEventType.PROCESSED, String.format("Approved %s",
+				WebUtil.formatAmount(reviewed.getAmount(), String.valueOf(reviewed.getCurrency()))));
 
 		return reviewed;
 	}
@@ -1317,7 +1354,8 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		}
 
 		// re-validate facility limits at approval time (amount may have changed since initiation)
-		var amountToCheck = invoice.getApprovedAmount() != null ? invoice.getApprovedAmount() : invoice.getAmount();
+		// Always the amount as raised: review no longer sets approvedAmount (see boReview).
+		var amountToCheck = invoice.getAmount();
 		var participantOptional = participantService.get(invoice.getClientId());
 
 		if (participantOptional.isPresent()) {
@@ -1728,6 +1766,20 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			return;
 		}
 
+		// An invoice raised before the facility account was captured carries none: take the supplier's
+		// CURRENT one, else park. NEVER send nothing — the integration used to fall back to the
+		// settlement account, and an OD paying into itself is the self-transfer that has never paid
+		// a supplier.
+		if (!StringUtils.hasText(invoice.getLoanAccount())) {
+			var facilityAccount = supplierOptional.get().getBankFacilityAccount();
+			if (!StringUtils.hasText(facilityAccount)) {
+				recordDisbursementFailure(invoice,
+						"Facility account not set — capture it under Invoice Discounting on the client");
+				return;
+			}
+			invoice.setLoanAccount(facilityAccount);
+		}
+
 		TransactionDto response;
 		try {
 			response = overdraftFacilityService.disburse(invoice, supplierOptional.get());
@@ -1751,12 +1803,23 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				invoiceRef.setLoanAccount(details.getLoanAccountId());
 			}
 			invoiceRef.setExternalStatus(details.isSanctioned() ? BR_STAGE_SANCTIONED : BR_STAGE_APPLIED);
+			// the sanction's read-back survives whatever the transfer then did — a retry after a failed
+			// transfer needs the balance BR already left on the application
+			if (details.getApprovedLimit() != null) {
+				invoiceRef.setBankApprovedLimit(details.getApprovedLimit());
+			}
+			if (details.getAvailableBalance() != null) {
+				invoiceRef.setBankAvailableBalance(details.getAvailableBalance());
+			}
 		});
 
 		if (TransactionUtil.isSuccessful(response)) {
 			invoice.setStatus(InvoiceStatus.DISBURSED);
 			invoice.setDisbursedAt(LocalDateTime.now());
-			invoice.setDisbursedAmount(invoice.resolveDisbursementAmount());
+			// What was transferred is the per-application balance BR returned after deducting its charge
+			// (D4); the gross amount is only the fallback for an integration that returned no balance.
+			invoice.setDisbursedAmount(invoice.getBankAvailableBalance() != null
+					? invoice.getBankAvailableBalance() : invoice.resolveDisbursementAmount());
 			invoice.setDisbursementReference(response.getUpstreamReference());
 			invoice.setResponseCode(response.getResponseCode());
 			invoice.setResponseDescription("Funds disbursed to settlement account");

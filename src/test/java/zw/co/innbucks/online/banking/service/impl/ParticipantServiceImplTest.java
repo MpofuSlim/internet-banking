@@ -65,6 +65,8 @@ class ParticipantServiceImplTest {
 		request.setInvoiceDiscountingSupplierEnabled(true);
 		request.setDiscountingDiscountRate(new BigDecimal("12.00"));
 		request.setDiscountingFeeRate(new BigDecimal("2.50"));
+		// ...and the OD (facility) account every enabled supplier must have (BR-1, option 3)
+		request.setBankFacilityAccount("010060137450001");
 		return request;
 	}
 
@@ -266,6 +268,63 @@ class ParticipantServiceImplTest {
 
 			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
 			verify(repository, never()).saveAndFlush(any(Participant.class));
+		}
+
+		/**
+		 * The facility account is what the disbursement raises the application on and pays OUT of.
+		 * Without it the integration used to fall back to the settlement account — an OD paying into
+		 * itself, the self-transfer that has never paid a supplier — so a supplier cannot be enabled
+		 * without one. Checked on the RESULTING state like the expiry and rate guards.
+		 */
+		@Test
+		void enablingSupplierWithoutFacilityAccountIsRejected() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+
+			var request = supplierRequest();
+			request.setBankFacilityAccount(null);
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+
+			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Facility account is required");
+
+			verify(repository, never()).saveAndFlush(any(Participant.class));
+		}
+
+		/** A facility-account-only save is a real change: applied, audited, and NOT a BR resync. */
+		@Test
+		void facilityAccountOnlyChangeIsAppliedAndAudited() {
+
+			var participant = supplier();
+			participant.setInvoiceDiscountingSupplierEnabled(true);
+			participant.setBankClientId("012216");
+			participant.setBankLimitId("LIM-1");
+			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			participant.setDiscountingDiscountRate(new BigDecimal("12.00"));
+			participant.setDiscountingFeeRate(new BigDecimal("2.50"));
+			participant.setBankFacilityAccount("010060137450001");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			var request = supplierRequest();
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			request.setBankFacilityAccount("010060137450002");
+
+			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
+
+			assertThat(saved.getBankFacilityAccount()).isEqualTo("010060137450002");
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
+			@SuppressWarnings("unchecked")
+			var details = (org.mockito.ArgumentCaptor<java.util.Map<String, Object>>)
+					(org.mockito.ArgumentCaptor<?>) org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+			verify(auditEventPublisher).publishSuccess(
+					org.mockito.ArgumentMatchers.eq(zw.co.innbucks.online.banking.domain.enums.AuditAction.INVOICE_DISCOUNTING_CONFIG_CHANGED),
+					org.mockito.ArgumentMatchers.eq("Participant"), org.mockito.ArgumentMatchers.eq("client-1"),
+					details.capture());
+			assertThat(String.valueOf(details.getValue().get("changes"))).contains("bankFacilityAccount");
 		}
 
 		@Test

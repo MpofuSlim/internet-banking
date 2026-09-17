@@ -831,25 +831,9 @@ public class TransactionProcessor {
 		}
 	}
 
-	/**
-	 * FAIL-OPEN by design. trustlink-integration runs the same gate at the terminal hop and is the
-	 * actual enforcement point, so a network blip here costs nothing — while failing closed would
-	 * silently hold every RTGS payment of the day on an outage that has nothing to do with the
-	 * calendar. The worst case of proceeding is a message trustlink then holds itself.
-	 *
-	 * Asked fresh on every run, never cached: holidays can be DELETED same-day (a date entered in
-	 * error), and a verdict cached at 09:00 would keep holding the whole day's payments after the
-	 * calendar is corrected — while trustlink's live gate and every screen say the gate is open.
-	 */
+	/** Fail-open, asked fresh every run — see {@link BusinessDayGate}. */
 	private boolean isBusinessDay() {
-		try {
-			var status = holidayService.getBusinessDayStatus();
-			return status == null || status.isBusinessDay();
-		} catch (Exception e) {
-			log.warn("Could not read the RTGS business-day status — proceeding (trustlink enforces the gate): {}",
-					e.getMessage());
-			return true;
-		}
+		return BusinessDayGate.isBusinessDay(holidayService);
 	}
 
 	private void processPendingSwiftMessagesLocked() {

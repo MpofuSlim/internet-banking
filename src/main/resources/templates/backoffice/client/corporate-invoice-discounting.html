@@ -171,8 +171,8 @@
                                         <i class="bi-info-circle-fill me-1"></i>
                                         These two rates are what the supplier is quoted on the submission form, and they
                                         are recorded on each invoice at submission — changing them later re-prices new
-                                        invoices only. The payout itself is the full approved amount; the discount and
-                                        fee are charged on the facility.
+                                        invoices only. The bank deducts the discount and fee at payout and transfers the
+                                        balance to the supplier's settlement account.
                                     </small>
                                 </div>
                             </div>
@@ -188,6 +188,26 @@
                                            th:value="${client.bankClientId}">
                                     <small class="form-text text-muted">
                                         The corporate's client ID at the bank. Required before a supplier limit can be set.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <!-- Facility (OD) account — opened by the bank against the client id when the supplier
+                                 is enabled; credit captures it here. The disbursement raises the application on it
+                                 and pays OUT of it into the settlement account, so it is required for a supplier. -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="bankFacilityAccount">
+                                    Facility Account <span class="text-danger">*</span>
+                                </label>
+                                <div class="col-sm-8">
+                                    <input class="form-control" type="text" maxlength="30" inputmode="numeric"
+                                           id="bankFacilityAccount" placeholder="e.g. 010060137450001"
+                                           th:value="${client.bankFacilityAccount}">
+                                    <div class="invalid-feedback" id="bankFacilityAccountError"></div>
+                                    <small class="form-text text-muted">
+                                        The supplier's overdraft (facility) account at the bank. Discounted invoices are
+                                        paid out of this account into the supplier's settlement account. Required when
+                                        this corporate is enabled as a supplier.
                                     </small>
                                 </div>
                             </div>

@@ -147,6 +147,8 @@ public class ServiceConfig {
 	// only the email recipient lists stay in config-server.
 	private List<String> invoiceReviewNotificationRecipients   = List.of();
 	private List<String> invoiceReviewNotificationCcRecipients = List.of();
+	private List<String> invoiceDisbursementRegisterRecipients   = List.of();
+	private List<String> invoiceDisbursementRegisterCcRecipients = List.of();
 
 	// Tiered approval — whether the initiator's transaction-detail page exposes the names of
 	// pending-tier approvers. Per-participant override may follow if a large corporate requires anonymity.

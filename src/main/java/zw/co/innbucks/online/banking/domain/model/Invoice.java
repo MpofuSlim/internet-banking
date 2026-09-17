@@ -146,8 +146,15 @@ public class Invoice extends AbstractEntity {
 
 	// --- Disbursement audit (set when funds are credited to the supplier's settlement account) ---
 	private LocalDateTime disbursedAt;
+	// What actually reached the settlement account: the per-application balance BR returned at sanction
+	// (the amount less the upfront charge BR deducted) — NOT the gross amount, since the charge is applied
+	// at payout (D4/D8, 2026-09-16).
 	private BigDecimal disbursedAmount;
 	private String disbursementReference;
+	// Read back from the sanction: the limit BR approved on the application and the balance it left after
+	// the charge — the "Sanctioned / Charge deducted / Transferred" rows on the details pages.
+	private BigDecimal bankApprovedLimit;
+	private BigDecimal bankAvailableBalance;
 
 	// --- Recourse terms ---
 	// Snapshot of the recourse wording taken ONCE, when client authorization completes

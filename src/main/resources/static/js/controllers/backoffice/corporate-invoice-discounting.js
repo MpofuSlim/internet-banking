@@ -1,6 +1,6 @@
 let invoiceDiscountingForm, saveBtn;
 let supplierEnabledCheckbox, supplierLimitInput, debtorEnabledCheckbox, debtorLimitInput;
-let bankClientIdInput, supplierLimitExpiryInput;
+let bankClientIdInput, bankFacilityAccountInput, supplierLimitExpiryInput;
 let discountRateInput, feeRateInput;
 
 const fieldMap = {
@@ -9,6 +9,7 @@ const fieldMap = {
     'invoiceDiscountingDebtorEnabled': 'invoiceDiscountingDebtorEnabled',
     'discountingDebtorLimit': 'discountingDebtorLimit',
     'bankClientId': 'bankClientId',
+    'bankFacilityAccount': 'bankFacilityAccount',
     'discountingDiscountRate': 'discountingDiscountRate',
     'discountingFeeRate': 'discountingFeeRate'
 };
@@ -29,6 +30,7 @@ const setup = {
         debtorEnabledCheckbox = $('#invoiceDiscountingDebtorEnabled');
         debtorLimitInput = $('#discountingDebtorLimit');
         bankClientIdInput = $('#bankClientId');
+        bankFacilityAccountInput = $('#bankFacilityAccount');
         discountRateInput = $('#discountingDiscountRate');
         feeRateInput = $('#discountingFeeRate');
     },
@@ -87,6 +89,16 @@ const events = {
             return;
         }
 
+        // ...and the account the payouts come out of. Mirrors the server guard, which is the one that counts.
+        if (supplierEnabledCheckbox.is(':checked') && !bankFacilityAccountInput.val().trim()) {
+            showFieldError('bankFacilityAccount', 'Facility account is required when enabled as a supplier');
+            return;
+        }
+        if (bankFacilityAccountInput.val().trim() && !/^\d+$/.test(bankFacilityAccountInput.val().trim())) {
+            showFieldError('bankFacilityAccount', 'Facility account must be digits only');
+            return;
+        }
+
         const parseOptionalNumber = (raw) => (raw === null || raw === undefined || String(raw).trim() === '')
             ? null : Number(raw);
 
@@ -97,6 +109,7 @@ const events = {
             invoiceDiscountingDebtorEnabled: debtorEnabledCheckbox.is(':checked'),
             discountingDebtorLimit: parseOptionalNumber(debtorLimitInput.val()),
             bankClientId: bankClientIdInput.val().trim() || null,
+            bankFacilityAccount: bankFacilityAccountInput.val().trim() || null,
             discountingDiscountRate: parseOptionalNumber(discountRateInput.val()),
             discountingFeeRate: parseOptionalNumber(feeRateInput.val())
         };

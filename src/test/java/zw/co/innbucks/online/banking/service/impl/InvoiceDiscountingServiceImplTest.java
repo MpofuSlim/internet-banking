@@ -398,6 +398,56 @@ class InvoiceDiscountingServiceImplTest {
 		}
 
 		/**
+		 * Item F (BR-1 option 3, 2026-09-16): the supplier's OD (facility) account credit captured at setup
+		 * is snapshotted onto the invoice at submission — it is what the disbursement raises the
+		 * application on and pays OUT of, and it must be the account of record at the time, not whatever
+		 * the participant holds when the payout finally runs.
+		 */
+		@Test
+		void submissionSnapshotsTheFacilityAccount() {
+
+			var supplier = stubSubmissionPath();
+			supplier.setBankFacilityAccount("010060137450001");
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(BigDecimal.class), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.initiate(submittableInvoice());
+
+			var saved = ArgumentCaptor.forClass(Invoice.class);
+			verify(repository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(saved.capture());
+			assertThat(saved.getAllValues().get(0).getLoanAccount()).isEqualTo("010060137450001");
+		}
+
+		/** An OD paying into itself is the self-transfer that has never paid a supplier — refused up front. */
+		@Test
+		void settlementAccountMayNotBeTheFacilityAccount() {
+
+			// Stubbed minimally: the refusal fires with the settlement account check, before the tenor
+			// rules, the duplicate check and the save are reached.
+			var supplier = new Participant();
+			supplier.setId(TestFixtures.PARTICIPANT_ID);
+			supplier.setInvoiceDiscountingSupplierEnabled(true);
+			supplier.setBankFacilityAccount("010050122160001");   // == the settlement account in the fixture
+			var debtor = new Participant();
+			debtor.setId("debtor-1");
+			debtor.setInvoiceDiscountingDebtorEnabled(true);
+			var settlement = new ClientAccount();
+			settlement.setAccountNumber("010050122160001");
+			settlement.setCurrency(zw.co.innbucks.core.dto.enums.Currency.USD);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
+			when(participantService.get("debtor-1")).thenReturn(Optional.of(debtor));
+			when(debtorSupplierService.isApprovedSupplier("debtor-1", TestFixtures.PARTICIPANT_ID)).thenReturn(true);
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "010050122160001"))
+					.thenReturn(Optional.of(settlement));
+
+			var response = service.initiate(submittableInvoice());
+
+			assertThat(response.getResponseCode()).isEqualTo("06");
+			assertThat(response.getResponseDescription()).contains("cannot be the facility account");
+			verify(authorizationService, never()).initiateAction(any(QueuedAction.class), any(), any());
+		}
+
+		/**
 		 * The anchor-led model: a debtor tells the bank which suppliers it will accept invoices from,
 		 * and an invoice from anyone else is one the anchor never agreed to confirm. The picker only
 		 * offers listed debtors, but the picker is not security — a hand-crafted submit naming an
@@ -997,6 +1047,89 @@ class InvoiceDiscountingServiceImplTest {
 		}
 	}
 
+	// ─── Review is a viewer's sign-off ───────────────────────────────────
+
+	@Nested
+	class ReviewAsViewer {
+
+		/**
+		 * D3 (2026-09-14): credit's first look is approve / hold / reject only. Approve-at-a-lower-amount
+		 * is gone — the debtor confirmed the invoice as raised and the bank's charge is applied at payout —
+		 * so the review sets no approvedAmount and the second leg checks the raised amount.
+		 */
+		@Test
+		void reviewApprovesAsRaisedAndSetsNoAmount() {
+
+			MockSecurityContext.setUserWithIdAndPermissions("reviewer-1", SystemPermission.INVOICE_DISCOUNTING_PROCESS);
+			Invoice invoice = Invoice.builder()
+					.clientId(TestFixtures.PARTICIPANT_ID).invoiceNumber("INV-1")
+					.amount(new BigDecimal("1500.00")).currency(zw.co.innbucks.core.dto.enums.Currency.USD)
+					.status(InvoiceStatus.APPROVED).reference("REF1")
+					.approvedBy(new ArrayList<>()).rejectedBy(new ArrayList<>()).build();
+			invoice.setId("invoice-1");
+			when(repository.findById("invoice-1")).thenReturn(Optional.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+
+			var reviewed = service.boReview("invoice-1");
+
+			assertThat(reviewed.getStatus()).isEqualTo(InvoiceStatus.PENDING_BANK_APPROVAL);
+			assertThat(reviewed.getApprovedAmount()).isNull();
+			assertThat(reviewed.getBoReviewedBy()).isEqualTo("reviewer-1");
+			verify(auditEventPublisher).publishSuccess(eq(AuditAction.INVOICE_DISCOUNTING_BANK_REVIEWED),
+					eq("Invoice"), eq("invoice-1"), any());
+		}
+
+		@Test
+		void reviewIsRefusedOutsideTheReviewQueue() {
+
+			Invoice invoice = Invoice.builder().status(InvoiceStatus.PENDING_DEBTOR_APPROVAL).build();
+			invoice.setId("invoice-1");
+			when(repository.findById("invoice-1")).thenReturn(Optional.of(invoice));
+
+			assertThatThrownBy(() -> service.boReview("invoice-1"))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("not eligible for review");
+		}
+	}
+
+	// ─── Daily disbursement register ─────────────────────────────────────
+
+	@Nested
+	class DisbursementRegister {
+
+		/** Q4's columns, one row per payout, the charge derived from BR's balance — and formula-safe. */
+		@Test
+		void csvCarriesTheRegisterColumns() {
+
+			Invoice paid = Invoice.builder()
+					.supplierName("=Supplier Ltd").invoiceNumber("INV-9")
+					.amount(new BigDecimal("1500.00")).currency(zw.co.innbucks.core.dto.enums.Currency.USD)
+					.status(InvoiceStatus.DISBURSED)
+					.bankAvailableBalance(new BigDecimal("1440.75")).disbursedAmount(new BigDecimal("1440.75"))
+					.disbursedAt(java.time.LocalDateTime.of(2026, 9, 16, 10, 30))
+					.approvedBy(new ArrayList<>()).rejectedBy(new ArrayList<>()).build();
+
+			var csv = new String(service.disbursementRegisterCsv(java.util.List.of(paid)),
+					java.nio.charset.StandardCharsets.UTF_8);
+
+			assertThat(csv).startsWith("Date,Supplier,Invoice Number,Amount Applied,Charge Deducted,Amount Paid,Currency,Status");
+			assertThat(csv).contains("16 Sep 2026 10:30");
+			// a supplier name starting with "=" is escaped, never executed when the sheet opens
+			assertThat(csv).contains("'=Supplier Ltd");
+			assertThat(csv).contains("INV-9,1500.00,59.25,1440.75,USD,DISBURSED");
+		}
+
+		/** An empty day still produces a well-formed file: the header alone. */
+		@Test
+		void emptyWindowYieldsTheHeaderOnly() {
+
+			var csv = new String(service.disbursementRegisterCsv(java.util.List.of()),
+					java.nio.charset.StandardCharsets.UTF_8).trim();
+
+			assertThat(csv).isEqualTo("Date,Supplier,Invoice Number,Amount Applied,Charge Deducted,Amount Paid,Currency,Status");
+		}
+	}
+
 	// ─── BR disbursement pipeline ────────────────────────────────────────
 
 	@Nested
@@ -1011,6 +1144,7 @@ class InvoiceDiscountingServiceImplTest {
 					.currency(zw.co.innbucks.core.dto.enums.Currency.USD)
 					.dueDate(java.time.LocalDate.now().plusDays(30))
 					.settlementAccount("010050122160001")
+					.loanAccount("010060137450001")
 					.status(InvoiceStatus.BANK_APPROVED)
 					.reference("REF1")
 					.initiatedBy("user-1")
@@ -1099,8 +1233,13 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(event.getDetails()).containsEntry("abandoned", true);
 		}
 
+		/**
+		 * D4 (2026-09-16): what was transferred is the per-application balance BR returned after its
+		 * charge, never the gross. The read-back (approved limit, balance) is kept for the details pages.
+		 * A legacy lower approvedAmount on the row no longer decides the payout figure.
+		 */
 		@Test
-		void disbursesApprovedInvoiceWithLowerApprovedAmount() {
+		void disbursedAmountIsTheBalanceBankersRealmReturned() {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
@@ -1116,19 +1255,79 @@ class InvoiceDiscountingServiceImplTest {
 							.applicationId("2026000178")
 							.loanAccountId("010050122160002")
 							.sanctioned(true)
+							.approvedLimit(new BigDecimal("80.00"))
+							.availableBalance(new BigDecimal("76.84"))
 							.build()));
 			when(userService.get("user-1")).thenReturn(Optional.empty());
 
 			service.processPendingDisbursements();
 
 			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.DISBURSED);
-			assertThat(invoice.getDisbursedAmount()).isEqualByComparingTo("80.00");
+			assertThat(invoice.getDisbursedAmount()).isEqualByComparingTo("76.84");
+			assertThat(invoice.getBankApprovedLimit()).isEqualByComparingTo("80.00");
+			assertThat(invoice.getBankAvailableBalance()).isEqualByComparingTo("76.84");
 			assertThat(invoice.getDisbursementReference()).isEqualTo("778899:42");
 			assertThat(invoice.getExternalReference()).isEqualTo("2026000178");
 			assertThat(invoice.getLoanAccount()).isEqualTo("010050122160002");
 			assertThat(invoice.getExternalStatus())
 					.isEqualTo(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED);
 			assertThat(invoice.getDisbursementAttempts()).isEqualTo(1);
+		}
+
+		/** An integration that returns no balance (the pre-v3 shape) still pays the gross, as before. */
+		@Test
+		void withoutABalanceTheGrossIsRecorded() {
+
+			var invoice = boApprovedInvoice();
+			stubQueue(invoice);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			var response = new TransactionDto();
+			response.setResponseCode("000");
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class))).thenReturn(response);
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
+			when(userService.get("user-1")).thenReturn(Optional.empty());
+
+			service.processPendingDisbursements();
+
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.DISBURSED);
+			assertThat(invoice.getDisbursedAmount()).isEqualByComparingTo("80.00");
+		}
+
+		/**
+		 * An invoice raised before the facility account was captured carries none. It takes the
+		 * supplier's CURRENT account, or parks: sending nothing let the integration fall back to the
+		 * settlement account — an OD paying into itself, the self-transfer that has never paid anyone.
+		 */
+		@Test
+		void missingFacilityAccountIsResolvedFromTheSupplierOrParked() {
+
+			var invoice = boApprovedInvoice();
+			invoice.setLoanAccount(null);   // raised before the account was captured
+			stubQueue(invoice);
+			var supplier = brSupplier();
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
+			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
+
+			service.processPendingDisbursements();
+
+			// nothing captured anywhere: parked, BR never called
+			assertThat(invoice.getResponseDescription()).contains("Facility account not set");
+			verify(overdraftFacilityService, never()).disburse(any(Invoice.class), any(Participant.class));
+
+			// captured since: the current account is used and BR is called
+			supplier.setBankFacilityAccount("010060137450001");
+			var response = new TransactionDto();
+			response.setResponseCode("000");
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class))).thenReturn(response);
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
+			when(userService.get("user-1")).thenReturn(Optional.empty());
+			invoice.setStatus(InvoiceStatus.BANK_APPROVED);
+			invoice.setResponseDescription("");
+
+			service.processPendingDisbursements();
+
+			assertThat(invoice.getLoanAccount()).isEqualTo("010060137450001");
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.DISBURSED);
 		}
 
 		@Test
@@ -1687,6 +1886,7 @@ class InvoiceDiscountingServiceImplTest {
 					.amount(new BigDecimal("100.00"))
 					.currency(zw.co.innbucks.core.dto.enums.Currency.USD)
 					.settlementAccount("010050122160001")
+					.loanAccount("010060137450001")
 					.status(InvoiceStatus.ERROR)
 					.reference("REF1")
 					// a payout only ever failed on an invoice the bank had approved
@@ -1726,6 +1926,7 @@ class InvoiceDiscountingServiceImplTest {
 					.amount(new BigDecimal("100.00"))
 					.currency(zw.co.innbucks.core.dto.enums.Currency.USD)
 					.settlementAccount("010050122160001")
+					.loanAccount("010060137450001")
 					.status(InvoiceStatus.BANK_APPROVED)
 					.reference("REF1")
 					.approvedBy(new ArrayList<>())

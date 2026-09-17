@@ -110,6 +110,8 @@ public class InvoiceDto extends BaseDto {
 	private java.time.LocalDateTime disbursedAt;
 	private BigDecimal disbursedAmount;
 	private String disbursementReference;
+	private BigDecimal bankApprovedLimit;
+	private BigDecimal bankAvailableBalance;
 
 	// --- Response ---
 	private String responseCode;
