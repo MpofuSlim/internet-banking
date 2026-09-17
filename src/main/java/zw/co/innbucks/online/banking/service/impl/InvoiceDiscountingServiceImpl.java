@@ -26,6 +26,7 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.AttachmentDto;
+import zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.DebtorOptionDto;
 import zw.co.innbucks.online.banking.domain.dto.FacilityHeadroomDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
@@ -1294,12 +1295,10 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 						"Charge Deducted", "Amount Paid", "Currency", "Status").build())) {
 
 			for (var invoice : disbursed) {
-				// Charge = what was applied for less what BR left after its deduction. An invoice paid before
-				// BR returned a balance (or by an integration that returned none) shows no charge rather
-				// than an invented one.
+				// Charge = the bank's own figure (v3), else what was applied for less what BR left. An invoice
+				// paid before BR returned either shows no charge rather than an invented one.
 				var applied = invoice.resolveDisbursementAmount();
-				var charge = invoice.getBankAvailableBalance() != null
-						? applied.subtract(invoice.getBankAvailableBalance()) : null;
+				var charge = invoice.resolveBankCharge();
 				csvPrinter.printRecord(Stream.of(
 						invoice.getDisbursedAt() != null ? invoice.getDisbursedAt().format(CSV_DATE_FORMAT) : "",
 						invoice.getSupplierName(),
@@ -1837,6 +1836,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			if (details.getApprovedLimit() != null) {
 				invoiceRef.setBankApprovedLimit(details.getApprovedLimit());
 			}
+			if (details.getChargeAmount() != null) {
+				invoiceRef.setBankChargeAmount(details.getChargeAmount());
+			}
 			if (details.getAvailableBalance() != null) {
 				invoiceRef.setBankAvailableBalance(details.getAvailableBalance());
 			}
@@ -1845,10 +1847,14 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		if (TransactionUtil.isSuccessful(response)) {
 			invoice.setStatus(InvoiceStatus.DISBURSED);
 			invoice.setDisbursedAt(LocalDateTime.now());
-			// What was transferred is the per-application balance BR returned after deducting its charge
-			// (D4); the gross amount is only the fallback for an integration that returned no balance.
-			invoice.setDisbursedAmount(invoice.getBankAvailableBalance() != null
-					? invoice.getBankAvailableBalance() : invoice.resolveDisbursementAmount());
+			// What was transferred is THIS application's net after the bank's charge (D4, v3
+			// NetDisbursementAmount); a v2 integration only returned the account balance, and the gross
+			// is the last fallback for one that returned nothing.
+			var transferred = overdraftFacilityService.readDetails(response).map(OverdraftFacilityDetailsDto::getNetDisbursementAmount)
+					.orElse(null);
+			invoice.setDisbursedAmount(transferred != null ? transferred
+					: invoice.getBankAvailableBalance() != null
+							? invoice.getBankAvailableBalance() : invoice.resolveDisbursementAmount());
 			invoice.setDisbursementReference(response.getUpstreamReference());
 			invoice.setResponseCode(response.getResponseCode());
 			invoice.setResponseDescription("Funds disbursed to settlement account");

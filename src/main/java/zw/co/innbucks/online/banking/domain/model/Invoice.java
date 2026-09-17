@@ -158,10 +158,21 @@ public class Invoice extends AbstractEntity {
 	// at payout (D4/D8, 2026-09-16).
 	private BigDecimal disbursedAmount;
 	private String disbursementReference;
-	// Read back from the sanction: the limit BR approved on the application and the balance it left after
-	// the charge — the "Sanctioned / Charge deducted / Transferred" rows on the details pages.
+	// Read back from the sanction: the limit BR approved on the application, the charge it deducted
+	// (v3 — the bank's OWN figure) and the account balance it left — the "Sanctioned / Charge deducted /
+	// Transferred" rows on the details pages. bankChargeAmount is null on a v2 read-back, where the
+	// charge can only be inferred as applied − balance.
 	private BigDecimal bankApprovedLimit;
+	private BigDecimal bankChargeAmount;
 	private BigDecimal bankAvailableBalance;
+
+	/** The bank's charge: its own figure when returned, else inferred from what it left of the amount. */
+	public BigDecimal resolveBankCharge() {
+		if (bankChargeAmount != null) {
+			return bankChargeAmount;
+		}
+		return bankAvailableBalance != null ? resolveDisbursementAmount().subtract(bankAvailableBalance) : null;
+	}
 
 	// --- Recourse terms ---
 	// Snapshot of the recourse wording taken ONCE, when client authorization completes

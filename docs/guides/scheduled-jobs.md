@@ -628,10 +628,11 @@ the recipients per environment.
 
 **Payout inputs (D4, 2026-09-16):** the request carries `upfrontChargePercent` (the ONE flat percent
 BR deducts at sanction — the invoice's quoted discount + fee over its amount, 2 dp) and `expectedNet`;
-bankers-realm-integration transfers the per-application `AvailableBalance` BR returns and refuses the
-transfer when it differs from `expectedNet` by more than 0.01. On success `disbursedAmount` is that
-balance (the gross is only the fallback for an integration that returned none) and
-`bankApprovedLimit` / `bankAvailableBalance` are stored for the details pages. A row with no
+bankers-realm-integration transfers the per-application `NetDisbursementAmount` BR returns (v3; the
+account-level `AvailableBalance` only for a v2 row) and refuses the transfer when it differs from
+`expectedNet` by more than 0.01. On success `disbursedAmount` is that net (the gross is only the
+fallback for an integration that returned none) and `bankApprovedLimit` / `bankChargeAmount` /
+`bankAvailableBalance` are stored for the details pages and the register. A row with no
 `loanAccount` (raised before the facility account was captured) takes the supplier's CURRENT
 `bankFacilityAccount`, else parks with "Facility account not set" — nothing is ever sent without one.
 

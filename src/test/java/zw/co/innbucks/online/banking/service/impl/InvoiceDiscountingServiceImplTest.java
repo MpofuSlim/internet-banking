@@ -1120,7 +1120,9 @@ class InvoiceDiscountingServiceImplTest {
 					.supplierName("=Supplier Ltd").invoiceNumber("INV-9")
 					.amount(new BigDecimal("1500.00")).currency(zw.co.innbucks.core.dto.enums.Currency.USD)
 					.status(InvoiceStatus.DISBURSED)
-					.bankAvailableBalance(new BigDecimal("1440.75")).disbursedAmount(new BigDecimal("1440.75"))
+					// v3: the bank's own charge is the register's figure; the account balance is NOT the net
+					.bankChargeAmount(new BigDecimal("59.25")).bankAvailableBalance(new BigDecimal("9999.99"))
+					.disbursedAmount(new BigDecimal("1440.75"))
 					.disbursedAt(java.time.LocalDateTime.of(2026, 9, 16, 10, 30))
 					.approvedBy(new ArrayList<>()).rejectedBy(new ArrayList<>()).build();
 
@@ -1132,6 +1134,24 @@ class InvoiceDiscountingServiceImplTest {
 			// a supplier name starting with "=" is escaped, never executed when the sheet opens
 			assertThat(csv).contains("'=Supplier Ltd");
 			assertThat(csv).contains("INV-9,1500.00,59.25,1440.75,USD,DISBURSED");
+		}
+
+		/** A v2 read-back (no charge column) still infers the charge as applied less balance. */
+		@Test
+		void aV2ReadBackInfersTheCharge() {
+
+			Invoice paid = Invoice.builder()
+					.supplierName("Supplier Ltd").invoiceNumber("INV-8")
+					.amount(new BigDecimal("1500.00")).currency(zw.co.innbucks.core.dto.enums.Currency.USD)
+					.status(InvoiceStatus.DISBURSED)
+					.bankAvailableBalance(new BigDecimal("1440.75")).disbursedAmount(new BigDecimal("1440.75"))
+					.disbursedAt(java.time.LocalDateTime.of(2026, 9, 16, 10, 30))
+					.approvedBy(new ArrayList<>()).rejectedBy(new ArrayList<>()).build();
+
+			var csv = new String(service.disbursementRegisterCsv(java.util.List.of(paid)),
+					java.nio.charset.StandardCharsets.UTF_8);
+
+			assertThat(csv).contains("INV-8,1500.00,59.25,1440.75,USD,DISBURSED");
 		}
 
 		/** An empty day still produces a well-formed file: the header alone. */
@@ -1254,7 +1274,7 @@ class InvoiceDiscountingServiceImplTest {
 		 * A legacy lower approvedAmount on the row no longer decides the payout figure.
 		 */
 		@Test
-		void disbursedAmountIsTheBalanceBankersRealmReturned() {
+		void disbursedAmountIsTheNetBankersRealmReturned() {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
@@ -1271,7 +1291,11 @@ class InvoiceDiscountingServiceImplTest {
 							.loanAccountId("010050122160002")
 							.sanctioned(true)
 							.approvedLimit(new BigDecimal("80.00"))
-							.availableBalance(new BigDecimal("76.84"))
+							// v3 (BR sample 2026-09-17): the transfer is THIS application's net, never the
+							// account balance (account-level) — so the balance here is deliberately not the net
+							.chargeAmount(new BigDecimal("3.16"))
+							.netDisbursementAmount(new BigDecimal("76.84"))
+							.availableBalance(new BigDecimal("9999.99"))
 							.build()));
 			when(userService.get("user-1")).thenReturn(Optional.empty());
 
@@ -1280,13 +1304,37 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.DISBURSED);
 			assertThat(invoice.getDisbursedAmount()).isEqualByComparingTo("76.84");
 			assertThat(invoice.getBankApprovedLimit()).isEqualByComparingTo("80.00");
-			assertThat(invoice.getBankAvailableBalance()).isEqualByComparingTo("76.84");
+			assertThat(invoice.getBankChargeAmount()).isEqualByComparingTo("3.16");
+			assertThat(invoice.resolveBankCharge()).isEqualByComparingTo("3.16");
+			assertThat(invoice.getBankAvailableBalance()).isEqualByComparingTo("9999.99");
 			assertThat(invoice.getDisbursementReference()).isEqualTo("778899:42");
 			assertThat(invoice.getExternalReference()).isEqualTo("2026000178");
 			assertThat(invoice.getLoanAccount()).isEqualTo("010050122160002");
 			assertThat(invoice.getExternalStatus())
 					.isEqualTo(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED);
 			assertThat(invoice.getDisbursementAttempts()).isEqualTo(1);
+		}
+
+		/** A v2 integration returns only the account balance: that is what it transferred, so that is recorded. */
+		@Test
+		void aV2ReadBackRecordsTheBalanceItTransferred() {
+
+			var invoice = boApprovedInvoice();
+			stubQueue(invoice);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			var response = new TransactionDto();
+			response.setResponseCode("000");
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class))).thenReturn(response);
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.of(
+					OverdraftFacilityDetailsDto.builder().sanctioned(true)
+							.approvedLimit(new BigDecimal("80.00")).availableBalance(new BigDecimal("76.84")).build()));
+			when(userService.get("user-1")).thenReturn(Optional.empty());
+
+			service.processPendingDisbursements();
+
+			assertThat(invoice.getDisbursedAmount()).isEqualByComparingTo("76.84");
+			assertThat(invoice.getBankChargeAmount()).isNull();
+			assertThat(invoice.resolveBankCharge()).isEqualByComparingTo("3.16");
 		}
 
 		/** An integration that returns no balance (the pre-v3 shape) still pays the gross, as before. */

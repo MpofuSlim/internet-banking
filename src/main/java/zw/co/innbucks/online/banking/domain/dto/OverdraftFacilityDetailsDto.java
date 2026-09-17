@@ -48,8 +48,12 @@ public class OverdraftFacilityDetailsDto {
 	 *  shown equals what is paid. */
 	private BigDecimal expectedNet;
 
-	// --- Read back from the sanction result set (v3: per application id) ---
+	// --- Read back from the sanction result set (v3, BR sample 2026-09-17) ---
 	private String sanctionStatus;
+	// the ACCOUNT's balance after the sanction — read-back only; a v2 integration's transfer figure
 	private BigDecimal availableBalance;
 	private BigDecimal approvedLimit;
+	// THIS application's figures: what BR deducted and what it transferred
+	private BigDecimal chargeAmount;
+	private BigDecimal netDisbursementAmount;
 }

@@ -111,6 +111,7 @@ public class InvoiceDto extends BaseDto {
 	private BigDecimal disbursedAmount;
 	private String disbursementReference;
 	private BigDecimal bankApprovedLimit;
+	private BigDecimal bankChargeAmount;
 	private BigDecimal bankAvailableBalance;
 
 	// --- Response ---
