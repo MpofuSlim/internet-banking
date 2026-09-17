@@ -68,21 +68,38 @@ class AuthorizationServiceImplTest {
 	}
 
 	/**
-	 * The debtor's (anchor's) confirmation of a supplier's invoice is decided under its OWN client
-	 * permission. Every other client-side action is decided under APPROVE_TRANSACTION; this one must
-	 * not be, or authority over a company's own payments would silently include vouching for its
-	 * suppliers' invoices — and vice versa.
+	 * The debtor's (anchor's) confirmation of a supplier's invoice is decided by the company's
+	 * transaction approvers (the business's rule: whoever can authorise a payment can confirm) OR by
+	 * a holder of the narrower CONFIRM_INVOICE permission, which never reaches the company's own
+	 * payments. Nobody else, and never the back office.
 	 */
 	@Nested
 	@DisplayName("debtor confirmation permission")
 	class DebtorConfirmation {
 
+		/** The business's rule: whoever can authorise the company's payments can confirm an invoice. */
 		@Test
-		void approveTransactionAloneCannotConfirmAnInvoice() {
+		void transactionApproverConfirmsAnInvoice() {
 			QueuedAction qa = TestFixtures.queuedAction(Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION,
 					AuthType.BASIC, "supplier-initiator");
 			MockSecurityContext.setUserWithIdAndPermissions("anchor-signatory",
 					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+		}
+
+		/** A viewer who can neither approve payments nor confirm invoices is refused. */
+		@Test
+		void aUserWithNeitherPermissionCannotConfirmAnInvoice() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION,
+					AuthType.BASIC, "supplier-initiator");
+			MockSecurityContext.setUserWithIdAndPermissions("anchor-viewer",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
 
 			ActionResponseDto result = service.authorizeAction(
 					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
@@ -126,8 +143,8 @@ class AuthorizationServiceImplTest {
 		void tokenIssueNeedsTheSamePermission() {
 			QueuedAction qa = TestFixtures.queuedAction(Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION,
 					AuthType.BASIC, "supplier-initiator");
-			MockSecurityContext.setUserWithIdAndPermissions("anchor-signatory",
-					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+			MockSecurityContext.setUserWithIdAndPermissions("anchor-viewer",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
 
 			ActionResponseDto result = service.initiateActionApproval(qa);
 

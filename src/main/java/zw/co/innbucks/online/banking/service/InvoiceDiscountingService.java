@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 
@@ -89,6 +90,9 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 	 * inclusive calendar days matched against the invoice's creation timestamp.
 	 */
 	Page<Invoice> getAllInvoices(String search, LocalDate from, LocalDate to, Pageable pageable);
+
+	/** The bank's read of one invoice — empty while it is still with the supplier's own approvers. */
+	Optional<Invoice> getForBackOffice(String invoiceId);
 
 	Page<Invoice> getInvoicesByStatus(InvoiceStatus status, String search, LocalDate from, LocalDate to,
 			Pageable pageable);

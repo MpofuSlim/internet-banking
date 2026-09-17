@@ -111,7 +111,7 @@ public class BackOfficeInvoiceDiscountingApiController {
 	@GetMapping("/{invoiceId}")
 	ResponseEntity<InvoiceDto> getInvoice(@PathVariable String invoiceId) {
 
-		var invoice = service.get(invoiceId)
+		var invoice = service.getForBackOffice(invoiceId)
 				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
 
 		return ResponseEntity.ok(mapper.mapFromDomain(invoice));

@@ -16,6 +16,9 @@ public interface DebtorSupplierRepository extends JpaCrudRepository<DebtorSuppli
 	/** Every anchor that lists this supplier — narrows the debtor picker and seeds the supplier's rates. */
 	List<DebtorSupplier> findAllBySupplierParticipantIdOrderByCreatedAsc(String supplierParticipantId);
 
+	/** The setup gate: has ANY anchor listed this corporate? Nobody is enabled as a supplier otherwise. */
+	boolean existsBySupplierParticipantId(String supplierParticipantId);
+
 	/** The submission gate: may this supplier discount an invoice against this debtor at all? */
 	boolean existsByDebtorParticipantIdAndSupplierParticipantId(String debtorParticipantId,
 	                                                            String supplierParticipantId);

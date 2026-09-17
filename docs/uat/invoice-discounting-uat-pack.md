@@ -45,7 +45,7 @@ Invoice discounting is deliberately a many-hands process. The person who raises 
 | **Set up the anchor and the supplier** (Part 1) | Credit — limits and facilities | beatrice.InnBucks, malcom.InnBucks |
 | **Submit the invoice** (Part 2) | The supplier, ABC Holdings | tim.ABC |
 | **Authorise the submission** (Part 2) | The supplier's own approver | pBanda.ABC |
-| **Confirm the invoice** (Part 3) | The anchor's approvers | **To be confirmed in the channel before the session** — the anchor's users need the Confirm Invoice permission on their mandate |
+| **Confirm the invoice** (Part 3) | The anchor's approvers | **To be confirmed in the channel before the session** — any anchor user who can approve transactions; a Confirm Invoice permission also exists for a user who should confirm without authority over payments |
 | **Review the invoice** (Part 4) | Credit Officer | wmaumbe (Wadzanai), cnyamadzawo (Crispen) |
 | **Approve — the bank's final approval** (Part 4) | Credit Supervisor | dmadya (Denzel), lkuwaza (Luckmore) |
 
@@ -94,11 +94,11 @@ Statuses matter here, because an invoice passes through three separate approval 
 |---|---|---|
 | **Initiated** | Submitted, waiting for the supplier's own approvers | The supplier |
 | **Partially approved** | One of the supplier's approvers has authorised it, and it still needs another. **It is not yet with the anchor.** | The supplier |
-| **Awaiting debtor confirmation** | The supplier's side is finished. The anchor's approvers must now confirm the invoice is genuine. The anchor sees it as **Awaiting your confirmation** | The anchor |
-| **Approved — pending bank review** | The anchor has confirmed it. It is now in the credit team's queue | Credit Officer |
+| **Awaiting debtor confirmation** | The supplier's side is finished. The anchor's approvers must now confirm the invoice is genuine. The anchor sees it as **Awaiting your confirmation** — and this is the FIRST moment the anchor or the bank sees the invoice at all | The anchor |
+| **Approved — pending bank review** | The anchor has confirmed it. It is now in the credit team's queue; the anchor sees **Pending bank review** until the bank decides | Credit Officer |
 | **On hold** | An officer has paused it and asked a question. The supplier has been emailed the reason | The supplier |
-| **Pending bank approval** | An officer has reviewed it. Waiting for a supervisor's approval | Credit Supervisor |
-| **Bank approved** | The bank has approved it. The payout is queued and runs automatically inside the payout window | The system |
+| **Pending bank approval** | An officer has given the first of the bank's two approvals (the bank's queue calls this **Partially approved**). Waiting for a supervisor's | Credit Supervisor |
+| **Bank approved — pending disbursement** | The bank has approved it. The payout is queued and runs automatically inside the payout window; the supplier sees this one label until the money lands | The system |
 | **Disbursed** | The money has landed on the supplier's settlement account | Done |
 | **Rejected** | Turned down by the anchor or the bank, with a reason the supplier can see (an anchor's reason is marked “Debtor:”). Final — the supplier raises a fresh invoice if they want to try again | Final |
 | **Cancelled** | The supplier withdrew it before it was decided. They can resubmit it pre-filled | Final |
@@ -145,14 +145,15 @@ Now find **ABC Holdings** and open its **Invoice Discounting** tab. This is wher
 
 | # | Try this | What you should see | OK? | Your comments |
 |---|---|---|---|---|
-| 1.5 | **Try a limit with no bank client ID.** Enter a supplier limit but leave Bank Client ID empty, and save. | It refuses. The bank client ID is what ties the limit to the facility in Bankers Realm, so it is required before a limit can be set. |   |   |
+| 1.5 | **Look at the tab before the anchor lists this supplier.** Open a corporate no anchor has listed (the spare client 021205 will do), toggle Enabled as Supplier. | The supplier settings unfold under the toggle, and a warning under it says the corporate is not on any anchor's approved supplier list and enabling will be refused. Save with the toggle on to prove it refuses. ABC Holdings, listed in 1.3, shows **Approved supplier of Probrands** instead. |   |   |
+| 1.5a | **Try a limit with no client ID.** On ABC Holdings, enter a supplier limit but leave Client ID empty, and save. | It refuses. The client ID is what ties the limit to the facility in core banking, so it is required before a limit can be set. The field accepts digits only. |   |   |
 | 1.6 | **Try to skip the expiry date.** Enter the bank client ID and a supplier limit, but no expiry date, and save. | It refuses — a supplier limit must carry an expiry date. There is no built-in default any more. |   |   |
 | 1.7 | **Try to skip the facility account.** Enter the bank client ID, a limit, an expiry date and the rates, but leave Facility Account empty, and save. | It refuses — “Facility account is required when enabled as a supplier”. The payout is drawn from this account, so nothing can be enabled without it. |   |   |
-| 1.8 | **Enable ABC Holdings as a supplier.** Enter bank client ID 002624, the facility account, a supplier limit and an expiry date. Watch the rate fields. | The discount and fee rates **pre-fill from the anchor's suggestion** in 1.3; you may keep or change them. It saves and shows the limit, expiry, rates and facility account. The facility is created **at the bank first** — if the Bankers Realm side fails, nothing is saved here either. |   |   |
+| 1.8 | **Enable ABC Holdings as a supplier.** Enter client ID 002624, the facility account, a supplier limit and an expiry date. Watch the rate fields. | The discount and fee rates **pre-fill from the anchor's suggestion** in 1.3; you may keep or change them. It saves and shows the limit, expiry, rates and facility account. The facility is created **at the bank first** — if the Bankers Realm side fails, nothing is saved here either. |   |   |
 | 1.9 | **Try to remove the rates.** Clear the discount rate and save. | It refuses — a supplier that is enabled must carry both rates. Pricing is per supplier; there is no bank-wide default. |   |   |
 | 1.10 | **Change the limit.** Come back and increase (or decrease) the supplier limit, and save. | It saves, and updates the same facility at the bank rather than creating a second one. |   |   |
 | 1.11 | **Change only the facility account.** Correct the facility account and save nothing else. | It saves and the change is recorded on the client's Audit Trail tab with the old and new account. |   |   |
-| 1.12 | **Take ABC off the anchor's list, then put it back.** On the anchor (008350), remove ABC Holdings from Approved Suppliers. In the supplier's browser, start a new invoice. Then re-add ABC on the anchor. | While removed, the supplier's invoice form offers **no debtor to pick** and says why. Re-added, the anchor is selectable again. |   |   |
+| 1.12 | **Take ABC off the anchor's list, then put it back.** On the anchor (008350), remove ABC Holdings from Approved Suppliers. In the supplier's browser, start a new invoice. Then re-add ABC on the anchor. | While removed, the supplier's invoice form offers **no debtor to pick** and says why, and ABC's own tab warns it is no longer listed. Re-added, the anchor is selectable again. |   |   |
 | 1.13 | **Look again as the supplier.** Back in the supplier's browser, refresh Invoice Discounting. | It is now reachable — no need to sign out and back in. The supplier can see the facility you just gave them and the rates they will be charged. |   |   |
 
 ---
@@ -161,7 +162,7 @@ Now find **ABC Holdings** and open its **Invoice Discounting** tab. This is wher
 
 Sign in to the supplier's portal as **tim.ABC**.
 
-Statuses in order: **Initiated** (waiting for ABC's own approver) → **Awaiting debtor confirmation** (with the anchor) → **Approved — pending bank review** (with the credit team) → **Bank approved** (payout on its way) → **Disbursed** (money landed).
+Statuses in order: **Initiated** (waiting for ABC's own approver) → **Awaiting debtor confirmation** (with the anchor) → **Approved — pending bank review** (with the credit team) → **Bank approved — pending disbursement** (payout on its way) → **Disbursed** (money landed).
 
 | # | Try this | What you should see | OK? | Your comments |
 |---|---|---|---|---|
@@ -179,7 +180,7 @@ Statuses in order: **Initiated** (waiting for ABC's own approver) → **Awaiting
 | 2.12 | **Try an issue date in the future.** Set the invoice's issue date to tomorrow. | It refuses — an invoice cannot be issued in the future. |   |   |
 | 2.13 | **Approve it as the second person.** In the other browser, sign in as pBanda.ABC, open the invoice and approve it. | You confirm the recourse terms again. The invoice then shows **Awaiting debtor confirmation** — it is with the anchor, not yet with the bank — and the anchor's confirmers are emailed. |   |   |
 | 2.14 | **Try to approve your own submission.** As tim.ABC, the person who submitted, try to approve it. | You cannot. The initiator is never allowed to be the approver. |   |   |
-| 2.15 | **Cancel one while the anchor has it, then resubmit it.** Submit another invoice, have pBanda.ABC approve it, cancel it while it shows Awaiting debtor confirmation, then choose to resubmit. | It moves to **Cancelled** and disappears from the anchor's Invoices to Confirm. The resubmit form opens pre-filled — only the settlement account and the documents need choosing again. |   |   |
+| 2.15 | **Cancel one while the anchor has it, then resubmit it.** Submit another invoice, have pBanda.ABC approve it, cancel it while it shows Awaiting debtor confirmation, then choose to resubmit. | It moves to **Cancelled** and disappears from the anchor's Supplier Invoices. The resubmit form opens pre-filled — only the settlement account and the documents need choosing again. |   |   |
 | 2.16 | **Check the facility came back.** After the cancellation (and after any rejection in Parts 3 and 4), look at the available facility. | It has gone back up by the amount of the cancelled or rejected invoice. |   |   |
 | 2.17 | **Run one invoice under tiered approval.** Ask in the channel to have ABC switched to tiered approval, with two amount bands. Submit an invoice in the upper band and have it approved. | The band decides how many approvals it needs; after the first it shows **Partially approved** and only after the last does it move to the anchor. An invoice in the lower band moves after one. Ask to be switched back afterwards. |   |   |
 
@@ -187,18 +188,18 @@ Statuses in order: **Initiated** (waiting for ABC's own approver) → **Awaiting
 
 ## G. Part 3 — as the anchor (client 008350)
 
-Sign in to the portal as one of the anchor's users who holds **Confirm Invoice** (A4). The menu item is **Invoices to Confirm**.
+Sign in to the portal as one of the anchor's users who can **approve transactions** (or holds Confirm Invoice — A4). The menu item is **Supplier Invoices** — under Invoice Discounting when the company is also a supplier, at the top level otherwise. An invoice appears here only once the supplier's own approvers have finished with it — never while it is still theirs to approve.
 
 **This is the step that has never been tested before.** The anchor never sees the supplier's pricing — only the invoice, its dates, its documents and who raised it.
 
 | # | Try this | What you should see | OK? | Your comments |
 |---|---|---|---|---|
 | 3.1 | **Check the email.** After 2.13, check the anchor confirmer's mailbox. | An email says a supplier has submitted an invoice against the anchor and asks for confirmation, naming the supplier, invoice number and amount. It tells you where to sign in; it carries no link to click. |   |   |
-| 3.2 | **Open Invoices to Confirm.** | The invoice is listed as **Awaiting your confirmation** with the supplier, invoice number, amount and due date. Invoices already confirmed or declined are listed with their outcome. |   |   |
+| 3.2 | **Open Supplier Invoices.** | The invoice is listed as **Awaiting your confirmation** with the supplier, invoice number, amount and due date. Invoices already confirmed or declined are listed with their outcome. |   |   |
 | 3.3 | **Open it and check what the anchor can see.** | The invoice's number, amount, issue and due dates, the supplier's name, the documents (which you can open and download) and the recourse wording. **No discount rate, fee, estimated payout, settlement account or facility figures** — those are between the supplier and the bank. |   |   |
 | 3.4 | **Confirm it.** Choose Confirm, enter the one-time code that arrives. | It moves to **Approved — pending bank review**. The supplier's page shows **Confirmed by** with the anchor user's name; the supplier and the credit team are emailed. |   |   |
 | 3.5 | **Decline one, with a reason.** On another invoice (submit and approve a fresh one in Part 2), choose Decline with a written reason and the code. | It becomes **Rejected**. The supplier sees the reason marked “Debtor: …” on the portal and by email. It does not come back for correction — the supplier raises a fresh invoice. |   |   |
-| 3.6 | **Try it as an anchor user without the permission.** Sign in as an anchor user who does not hold Confirm Invoice. | They can open Invoices to Confirm and read the invoice, but there is no Confirm or Decline — a note says confirming needs the Confirm Invoice permission and to ask their administrator. |   |   |
+| 3.6 | **Try it as an anchor user who cannot approve transactions.** Sign in as an anchor user with neither Approve Transaction nor Confirm Invoice. | Supplier Invoices is not in their menu, and typing the address gives Access denied. The anchor's pages exist only for the people who confirm. |   |   |
 | 3.7 | **Resend the code.** On a confirmation, ask for the code to be resent, choosing the other channel if offered. | A fresh code arrives; the old one no longer works. |   |   |
 
 ### Under each of the anchor's approval rules
@@ -207,18 +208,18 @@ The anchor confirms under its OWN approval rules, exactly as it approves its own
 
 | # | Try this | What you should see | OK? | Your comments |
 |---|---|---|---|---|
-| 3.8 | **Simple** — one confirmer. | One anchor user with Confirm Invoice confirms, with a code, and the invoice moves to the bank. There is **no automatic confirmation** — someone at the anchor must act. |   |   |
+| 3.8 | **Simple** — one confirmer. | One anchor user who can approve transactions confirms, with a code, and the invoice moves to the bank. There is **no automatic confirmation** — someone at the anchor must act. |   |   |
 | 3.9 | **Basic** — one confirmer, maker-checker. | Same as Simple from the anchor's side: one confirmation moves it on. (The “maker” is the supplier, so the initiator-cannot-approve rule never bites the anchor.) |   |   |
 | 3.10 | **Extended** — two confirmers. | The first anchor user's action records as **verified** and the invoice stays awaiting confirmation; the second user's action confirms it and moves it to the bank. The same user cannot do both. |   |   |
 | 3.11 | **Tiered** — confirmers by amount band. Set two bands on the anchor and submit one invoice inside the lower band and one inside the upper. | Each invoice needs the confirmations its band demands. Then submit one whose amount falls in **no band at all**. |   |   |
 | 3.12 | **The no-band case, from the bank's side.** Open the invoice from 3.11 whose amount fell outside every band, in the back office. | It sits **Awaiting debtor** with a note that the anchor's confirmation could not be requested and why. Fix the anchor's bands, then use **Resend to Debtor** on the invoice — it reaches the anchor's confirmers. |   |   |
-| 3.13 | **Anchor with nobody to confirm.** Remove Confirm Invoice from every user at the anchor, submit and approve an invoice, then look in the back office. | The invoice parks as in 3.12, saying no user at the anchor can confirm it, and the credit team is emailed. Restore the permission and Resend to Debtor. |   |   |
+| 3.13 | **Anchor with nobody to confirm.** Remove Approve Transaction and Confirm Invoice from every user at the anchor, submit and approve an invoice, then look in the back office. | The invoice parks as in 3.12, saying no user at the anchor can confirm it, and the credit team is emailed. Restore the permission and Resend to Debtor. |   |   |
 
 ---
 
 ## H. Part 4 — as the credit team
 
-Back in the back office, open **Invoice Discounting → Invoices**. Invoices the anchor has confirmed land in this queue, and the counts at the top show what is waiting. The **Awaiting Debtor** filter shows what is still with an anchor.
+Back in the back office, open **Invoice Discounting → Invoices**. Invoices the anchor has confirmed land in this queue, and the counts at the top show what is waiting. The **Awaiting Debtor** filter shows what is still with an anchor. An invoice still with the supplier's own approvers is not in this list at all — the bank first sees it when it reaches the anchor.
 
 **Two of you are needed for this part** — one to review, a different one to approve.
 
@@ -230,16 +231,16 @@ Back in the back office, open **Invoice Discounting → Invoices**. Invoices the
 |---|---|---|---|---|
 | 4.1 | **Find the invoice.** Open the Invoices queue after 3.4, and check your team mailbox. | It is there with the supplier, debtor, amount and status, and the counts at the top reflect it. If we have your mailbox, a “pending review” email has arrived for it — check it reads well and carries what you need. |   |   |
 | 4.2 | **Open it and check the detail.** As a Credit Officer (wmaumbe or cnyamadzawo), open the invoice. | Everything the supplier submitted is there, including the documents, which you can open, the exact recourse wording they accepted, the pricing quoted at submission with the **Estimated Payout**, the facility account, and **who at the anchor confirmed it** and when. |   |   |
-| 4.3 | **Review it.** Choose Approve. | A confirmation asks you to approve the invoice **as raised** — there is no amount to change and no reason to give. It moves to **Pending bank approval** with your name as the reviewer. |   |   |
+| 4.3 | **Review it.** Choose Approve. | A confirmation says this is the **first of two approvals** and what to check — there is no amount to change and no reason to give. It moves to **Partially approved** with your name as the reviewer (the supplier sees **Pending bank approval**). |   |   |
 | 4.4 | **Try to approve your own review.** As the same officer, try to give the bank's final approval. | You cannot — the approval must come from a different person. |   |   |
-| 4.5 | **Approve it as the supervisor.** Sign in as dmadya or lkuwaza and approve. | It becomes **Bank approved**, and the record shows who reviewed and who approved. The supplier is emailed. |   |   |
+| 4.5 | **Approve it as the supervisor.** Sign in as dmadya or lkuwaza and approve. | The confirmation says this is the **second of two approvals** and that the payout then runs inside the window. It becomes **Approved — pending disbursement** for you and for the supplier, and **Approved by the bank** for the anchor. The record shows who reviewed and who approved. The supplier is emailed. |   |   |
 | 4.6 | **Put one on hold, then release it.** On another invoice, use Hold with a reason, then Release. | On hold, the supplier is emailed your reason. Released, it returns to the review queue. |   |   |
 | 4.7 | **Check the supplier's side of a hold.** In the supplier's browser, look at that invoice. | The supplier can see it is on hold and why. |   |   |
 | 4.8 | **Reject one, with a reason.** Reject an invoice with a written reason. | The supplier sees **Rejected** and your reason, on the portal and by email. The facility figure goes back up (2.16). |   |   |
 | 4.9 | **Try Resend to Debtor on a live confirmation.** On an invoice that is Awaiting Debtor and has NOT parked, press Resend to Debtor. | It refuses — the anchor already has a live request. Resend is only for a request that could not be made (3.12, 3.13). |   |   |
 | 4.10 | **Watch the money go out.** After an invoice is **Bank approved** inside the window (08:00–17:00, Monday to Friday, not an RTGS holiday), wait. The payout runs roughly **every five minutes**. | The invoice moves to **Disbursed** and the supplier is emailed that the funds have landed. Both the supplier's page and yours show a **Payout** block: **Sanctioned** (the invoice amount), **Charge Deducted** and **Transferred**. If it has not moved within about fifteen minutes inside those hours, tell us — do not wait it out. |   |   |
 | 4.11 | **Check the payout by hand.** Take the Sanctioned, Charge Deducted and Transferred figures from 4.10. | Charge % = (discount + fee) ÷ amount, rounded to two decimals. Charge deducted = amount × charge %. Transferred = amount − charge deducted, and it must equal what landed on the settlement account in Bankers Realm. For the 2.2 example: 223.63 ÷ 5,000 = 4.47%, charge 223.50, **transferred USD 4,776.50** (13 cents more than the estimate, because the bank applies the rounded percentage). **Tick this only if the three figures reconcile and the bank statement agrees.** |   |   |
-| 4.12 | **Approve one outside the window.** Give an invoice its final approval after 17:00, or at a weekend. | It stays **Bank approved** — nothing pays out overnight or at the weekend — and moves to Disbursed within minutes of 08:00 on the next business morning. |   |   |
+| 4.12 | **Approve one outside the window.** Give an invoice its final approval after 17:00, or at a weekend. | The supplier keeps seeing **Bank approved — pending disbursement** — nothing pays out overnight or at the weekend — and it moves to Disbursed within minutes of 08:00 on the next business morning. |   |   |
 | 4.13 | **Check the audit trail.** Open the client's Audit Trail tab. | Every step is recorded — who submitted, who authorised, who at the anchor confirmed, who reviewed, who approved, and the payout — each with a name and a time. |   |   |
 | 4.14 | **Check the register the next morning.** At 07:00 on the next business day, check the register mailbox from A5. | An email lists every payout of the previous business day (Monday's covers Friday to Sunday): date, supplier, invoice number, amount applied, charge deducted, amount paid, currency and status, as an attached spreadsheet. On a day with no payouts it still arrives, saying so. |   |   |
 | 4.15 | **Export the invoices.** As a Credit Supervisor, use Export on the invoices list with a date range; then try it as a Credit Officer. | The supervisor gets a spreadsheet for the range (the range has a maximum length and says so). The officer is refused — export is a separate permission. |   |   |
@@ -305,7 +306,7 @@ Some of these came back blank in Round 1, and some are new to this model. They a
 | J7 | **The two mailboxes** — asked for in A5 and configured during setup. Confirm here the addresses for **production**, for the pending-review notification and for the daily register. | Whatever you sent us in A5 |   |
 | J8 | **What should the supplier be told while they wait?** Between the bank approving and the money landing, the supplier sees **Bank approved** and gets no further message until the funds arrive. Is that enough? And if a payout fails and needs us, who should be told — the supplier, your team, or both? | Nothing sent between approval and arrival; failures go to the review mailbox |   |
 | J9 | **Should an unconfirmed invoice expire?** Today it waits with the anchor indefinitely. Tell us if it should lapse after a number of days, or if the anchor should be reminded. | Waits indefinitely |   |
-| J10 | **Who should hold which role** in production — who sizes facilities (limits, rates, facility account), who reviews, who approves, who may export, and who at each anchor holds Confirm Invoice. |   |   |
+| J10 | **Who should hold which role** in production — who sizes facilities (limits, rates, facility account), who reviews, who approves, who may export, and whether every transaction approver at an anchor should confirm invoices or only named users (Confirm Invoice). |   |   |
 
 ---
 

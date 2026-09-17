@@ -47,7 +47,9 @@ class ClientInvoiceConfirmationControllerTest {
 	void setUp() {
 		mockMvc = MockMvcBuilders.standaloneSetup(new ClientInvoiceConfirmationController(
 				invoiceMapper, invoiceService, participantService, clientFeatureService)).build();
-		MockSecurityContext.setDefaultUser();
+		// the pages are for the people who confirm: a transaction approver (or CONFIRM_INVOICE holder)
+		MockSecurityContext.setUserWithPermissions(zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT,
+				zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
 	}
 
 	@AfterEach
@@ -75,6 +77,17 @@ class ClientInvoiceConfirmationControllerTest {
 				.andExpect(redirectedUrl("/"));
 
 		verify(participantService, never()).get(any());
+	}
+
+	/** A debtor user who can neither approve transactions nor confirm invoices has nothing to do here. */
+	@Test
+	void aUserWhoCannotConfirmIsDenied() throws Exception {
+		when(clientFeatureService.isEnabledForCurrentClient(ClientFeature.INVOICE_DISCOUNTING)).thenReturn(true);
+		MockSecurityContext.setDefaultUser();   // ROLE_CLIENT + INITIATE_TRANSACTION only
+
+		mockMvc.perform(get("/invoice-confirmations"))
+				.andExpect(status().isOk())
+				.andExpect(view().name("error/access-denied"));
 	}
 
 	/** A client credit has not enabled as a DEBTOR gets access denied — supplier enablement is irrelevant here. */

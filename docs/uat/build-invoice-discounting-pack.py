@@ -323,8 +323,9 @@ table(["Stage", "Who", "Logins"],
        ["**Submit the invoice** (Part 2)", "The supplier, ABC Holdings", "tim.ABC"],
        ["**Authorise the submission** (Part 2)", "The supplier's own approver", "pBanda.ABC"],
        ["**Confirm the invoice** (Part 3)", "The anchor's approvers",
-        "**To be confirmed in the channel before the session** — the anchor's users need "
-        "the Confirm Invoice permission on their mandate"],
+        "**To be confirmed in the channel before the session** — any anchor user who can "
+        "approve transactions; a Confirm Invoice permission also exists for a user who should "
+        "confirm without authority over payments"],
        ["**Review the invoice** (Part 4)", "Credit Officer",
         "wmaumbe (Wadzanai), cnyamadzawo (Crispen)"],
        ["**Approve — the bank's final approval** (Part 4)", "Credit Supervisor",
@@ -411,17 +412,20 @@ table(["What you see", "What it means", "Who has it"],
         "**It is not yet with the anchor.**", "The supplier"],
        ["**Awaiting debtor confirmation**",
         "The supplier's side is finished. The anchor's approvers must now confirm the invoice "
-        "is genuine. The anchor sees it as **Awaiting your confirmation**", "The anchor"],
+        "is genuine. The anchor sees it as **Awaiting your confirmation** \u2014 and this is the "
+        "FIRST moment the anchor or the bank sees the invoice at all", "The anchor"],
        ["**Approved — pending bank review**",
-        "The anchor has confirmed it. It is now in the credit team's queue", "Credit Officer"],
+        "The anchor has confirmed it. It is now in the credit team's queue; the anchor sees "
+        "**Pending bank review** until the bank decides", "Credit Officer"],
        ["**On hold**",
         "An officer has paused it and asked a question. The supplier has been emailed the "
         "reason", "The supplier"],
        ["**Pending bank approval**",
-        "An officer has reviewed it. Waiting for a supervisor's approval", "Credit Supervisor"],
-       ["**Bank approved**",
+        "An officer has given the first of the bank's two approvals (the bank's queue calls "
+        "this **Partially approved**). Waiting for a supervisor's", "Credit Supervisor"],
+       ["**Bank approved \u2014 pending disbursement**",
         "The bank has approved it. The payout is queued and runs automatically inside the "
-        "payout window", "The system"],
+        "payout window; the supplier sees this one label until the money lands", "The system"],
        ["**Disbursed**",
         "The money has landed on the supplier's settlement account", "Done"],
        ["**Rejected**",
@@ -493,10 +497,16 @@ rich([("Now find ", False), ("ABC Holdings", True), (" and open its ", False),
       (" tab. This is where the bank decides who may discount invoices, up to how much, "
        "at what price, and from which facility.", False)], after=6)
 scenarios([
-    ["1.5", "**Try a limit with no bank client ID.** Enter a supplier limit but leave Bank "
-            "Client ID empty, and save.",
-     "It refuses. The bank client ID is what ties the limit to the facility in Bankers "
-     "Realm, so it is required before a limit can be set."],
+    ["1.5", "**Look at the tab before the anchor lists this supplier.** Open a corporate no "
+            "anchor has listed (the spare client 021205 will do), toggle Enabled as Supplier.",
+     "The supplier settings unfold under the toggle, and a warning under it says the corporate "
+     "is not on any anchor's approved supplier list and enabling will be refused. Save with the "
+     "toggle on to prove it refuses. ABC Holdings, listed in 1.3, shows **Approved supplier of "
+     "Probrands** instead."],
+    ["1.5a", "**Try a limit with no client ID.** On ABC Holdings, enter a supplier limit but "
+             "leave Client ID empty, and save.",
+     "It refuses. The client ID is what ties the limit to the facility in core banking, so it "
+     "is required before a limit can be set. The field accepts digits only."],
     ["1.6", "**Try to skip the expiry date.** Enter the bank client ID and a supplier "
             "limit, but no expiry date, and save.",
      "It refuses — a supplier limit must carry an expiry date. There is no built-in "
@@ -505,7 +515,7 @@ scenarios([
             "expiry date and the rates, but leave Facility Account empty, and save.",
      "It refuses — “Facility account is required when enabled as a supplier”. "
      "The payout is drawn from this account, so nothing can be enabled without it."],
-    ["1.8", "**Enable ABC Holdings as a supplier.** Enter bank client ID 002624, the "
+    ["1.8", "**Enable ABC Holdings as a supplier.** Enter client ID 002624, the "
             "facility account, a supplier limit and an expiry date. Watch the rate fields.",
      "The discount and fee rates **pre-fill from the anchor's suggestion** in 1.3; you may "
      "keep or change them. It saves and shows the limit, expiry, rates and facility account. "
@@ -525,8 +535,8 @@ scenarios([
     ["1.12", "**Take ABC off the anchor's list, then put it back.** On the anchor "
              "(008350), remove ABC Holdings from Approved Suppliers. In the supplier's "
              "browser, start a new invoice. Then re-add ABC on the anchor.",
-     "While removed, the supplier's invoice form offers **no debtor to pick** and says why. "
-     "Re-added, the anchor is selectable again."],
+     "While removed, the supplier's invoice form offers **no debtor to pick** and says why, and "
+     "ABC's own tab warns it is no longer listed. Re-added, the anchor is selectable again."],
     ["1.13", "**Look again as the supplier.** Back in the supplier's browser, refresh "
              "Invoice Discounting.",
      "It is now reachable — no need to sign out and back in. The supplier can see the "
@@ -541,7 +551,7 @@ rich([("Statuses in order: ", False), ("Initiated", True),
       (" (waiting for ABC's own approver) → ", False),
       ("Awaiting debtor confirmation", True), (" (with the anchor) → ", False),
       ("Approved — pending bank review", True), (" (with the credit team) → ", False),
-      ("Bank approved", True), (" (payout on its way) → ", False), ("Disbursed", True),
+      ("Bank approved — pending disbursement", True), (" (payout on its way) → ", False), ("Disbursed", True),
       (" (money landed).", False)], after=6)
 scenarios([
     ["2.1", "**Submit an invoice, end to end.** Pick the anchor, the settlement account, "
@@ -605,7 +615,7 @@ scenarios([
     ["2.15", "**Cancel one while the anchor has it, then resubmit it.** Submit another "
              "invoice, have pBanda.ABC approve it, cancel it while it shows Awaiting debtor "
              "confirmation, then choose to resubmit.",
-     "It moves to **Cancelled** and disappears from the anchor's Invoices to Confirm. The "
+     "It moves to **Cancelled** and disappears from the anchor's Supplier Invoices. The "
      "resubmit form opens pre-filled — only the settlement account and the documents "
      "need choosing again."],
     ["2.16", "**Check the facility came back.** After the cancellation (and after any "
@@ -622,9 +632,11 @@ scenarios([
 # ---- G ---------------------------------------------------------------------
 page_break()
 heading("G.  Part 3 — as the anchor (client 008350)", space_before=0)
-rich([("Sign in to the portal as one of the anchor's users who holds ", False),
-      ("Confirm Invoice", True), (" (A4). The menu item is ", False),
-      ("Invoices to Confirm", True), (".", False)])
+rich([("Sign in to the portal as one of the anchor's users who can ", False),
+      ("approve transactions", True), (" (or holds Confirm Invoice \u2014 A4). The menu item is ", False),
+      ("Supplier Invoices", True), (" \u2014 under Invoice Discounting when the company is also a "
+       "supplier, at the top level otherwise. An invoice appears here only once the supplier's own "
+       "approvers have finished with it \u2014 never while it is still theirs to approve.", False)])
 rich([("This is the step that has never been tested before. ", True),
       ("The anchor never sees the supplier's pricing — only the invoice, its dates, its "
        "documents and who raised it.", False)], after=6)
@@ -633,7 +645,7 @@ scenarios([
      "An email says a supplier has submitted an invoice against the anchor and asks for "
      "confirmation, naming the supplier, invoice number and amount. It tells you where to "
      "sign in; it carries no link to click."],
-    ["3.2", "**Open Invoices to Confirm.**",
+    ["3.2", "**Open Supplier Invoices.**",
      "The invoice is listed as **Awaiting your confirmation** with the supplier, invoice "
      "number, amount and due date. Invoices already confirmed or declined are listed with "
      "their outcome."],
@@ -651,11 +663,10 @@ scenarios([
      "It becomes **Rejected**. The supplier sees the reason marked “Debtor: …” on "
      "the portal and by email. It does not come back for correction — the supplier "
      "raises a fresh invoice."],
-    ["3.6", "**Try it as an anchor user without the permission.** Sign in as an anchor "
-            "user who does not hold Confirm Invoice.",
-     "They can open Invoices to Confirm and read the invoice, but there is no Confirm or "
-     "Decline — a note says confirming needs the Confirm Invoice permission and to ask "
-     "their administrator."],
+    ["3.6", "**Try it as an anchor user who cannot approve transactions.** Sign in as an "
+            "anchor user with neither Approve Transaction nor Confirm Invoice.",
+     "Supplier Invoices is not in their menu, and typing the address gives Access denied. "
+     "The anchor's pages exist only for the people who confirm."],
     ["3.7", "**Resend the code.** On a confirmation, ask for the code to be resent, "
             "choosing the other channel if offered.",
      "A fresh code arrives; the old one no longer works."],
@@ -668,8 +679,8 @@ para("The anchor confirms under its OWN approval rules, exactly as it approves i
      "a scenario: tick it when the behaviour matches.", after=6)
 scenarios([
     ["3.8", "**Simple** — one confirmer.",
-     "One anchor user with Confirm Invoice confirms, with a code, and the invoice moves to "
-     "the bank. There is **no automatic confirmation** — someone at the anchor must act."],
+     "One anchor user who can approve transactions confirms, with a code, and the invoice "
+     "moves to the bank. There is **no automatic confirmation** — someone at the anchor must act."],
     ["3.9", "**Basic** — one confirmer, maker-checker.",
      "Same as Simple from the anchor's side: one confirmation moves it on. (The "
      "“maker” is the supplier, so the initiator-cannot-approve rule never bites "
@@ -687,8 +698,9 @@ scenarios([
      "It sits **Awaiting debtor** with a note that the anchor's confirmation could not be "
      "requested and why. Fix the anchor's bands, then use **Resend to Debtor** on the "
      "invoice — it reaches the anchor's confirmers."],
-    ["3.13", "**Anchor with nobody to confirm.** Remove Confirm Invoice from every user at "
-             "the anchor, submit and approve an invoice, then look in the back office.",
+    ["3.13", "**Anchor with nobody to confirm.** Remove Approve Transaction and Confirm "
+             "Invoice from every user at the anchor, submit and approve an invoice, then look "
+             "in the back office.",
      "The invoice parks as in 3.12, saying no user at the anchor can confirm it, and the "
      "credit team is emailed. Restore the permission and Resend to Debtor."],
 ])
@@ -699,7 +711,8 @@ heading("H.  Part 4 — as the credit team", space_before=0)
 rich([("Back in the back office, open ", False), ("Invoice Discounting → Invoices", True),
       (". Invoices the anchor has confirmed land in this queue, and the counts at the top "
        "show what is waiting. The **Awaiting Debtor** filter shows what is still with an "
-       "anchor.", False)])
+       "anchor. An invoice still with the supplier's own approvers is not in this list at all "
+       "— the bank first sees it when it reaches the anchor.", False)])
 rich([("Two of you are needed for this part", True),
       (" — one to review, a different one to approve.", False)], after=6)
 
@@ -723,15 +736,17 @@ scenarios([
      "the **Estimated Payout**, the facility account, and **who at the anchor confirmed it** "
      "and when."],
     ["4.3", "**Review it.** Choose Approve.",
-     "A confirmation asks you to approve the invoice **as raised** — there is no amount "
-     "to change and no reason to give. It moves to **Pending bank approval** with your name "
-     "as the reviewer."],
+     "A confirmation says this is the **first of two approvals** and what to check — there is "
+     "no amount to change and no reason to give. It moves to **Partially approved** with your "
+     "name as the reviewer (the supplier sees **Pending bank approval**)."],
     ["4.4", "**Try to approve your own review.** As the same officer, try to give the "
             "bank's final approval.",
      "You cannot — the approval must come from a different person."],
     ["4.5", "**Approve it as the supervisor.** Sign in as dmadya or lkuwaza and approve.",
-     "It becomes **Bank approved**, and the record shows who reviewed and who approved. "
-     "The supplier is emailed."],
+     "The confirmation says this is the **second of two approvals** and that the payout then "
+     "runs inside the window. It becomes **Approved \u2014 pending disbursement** for you and for the "
+     "supplier, and **Approved by the bank** for the anchor. The record shows who reviewed and "
+     "who approved. The supplier is emailed."],
     ["4.6", "**Put one on hold, then release it.** On another invoice, use Hold with a "
             "reason, then Release.",
      "On hold, the supplier is emailed your reason. Released, it returns to the review "
@@ -763,8 +778,9 @@ scenarios([
      "three figures reconcile and the bank statement agrees.**"],
     ["4.12", "**Approve one outside the window.** Give an invoice its final approval after "
              "17:00, or at a weekend.",
-     "It stays **Bank approved** — nothing pays out overnight or at the weekend — and "
-     "moves to Disbursed within minutes of 08:00 on the next business morning."],
+     "The supplier keeps seeing **Bank approved — pending disbursement** — nothing pays "
+     "out overnight or at the weekend — and it moves to Disbursed within minutes of 08:00 "
+     "on the next business morning."],
     ["4.13", "**Check the audit trail.** Open the client's Audit Trail tab.",
      "Every step is recorded — who submitted, who authorised, who at the anchor "
      "confirmed, who reviewed, who approved, and the payout — each with a name and a "
@@ -878,7 +894,8 @@ table(["#", "What we need", "Currently", "Your answer"],
               "anchor should be reminded.", "Waits indefinitely", ""],
        ["J10", "**Who should hold which role** in production — who sizes facilities "
                "(limits, rates, facility account), who reviews, who approves, who may export, "
-               "and who at each anchor holds Confirm Invoice.", "", ""]],
+               "and whether every transaction approver at an anchor should confirm invoices "
+               "or only named users (Confirm Invoice).", "", ""]],
       widths=[1.0, 8.0, 4.2, 3.8], answer_cols=(3,))
 
 # ---- K ---------------------------------------------------------------------

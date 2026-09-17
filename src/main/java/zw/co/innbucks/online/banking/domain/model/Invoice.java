@@ -98,6 +98,13 @@ public class Invoice extends AbstractEntity {
 	@Convert(converter = StringListConverter.class)
 	private List<String> debtorConfirmedBy = new ArrayList<>();
 
+	// When the supplier's OWN approval chain finished and the invoice left the supplier's hands
+	// (the debtor leg opened). Neither the anchor nor the bank may see an invoice before this: an
+	// invoice still with its maker's approvers is the supplier's internal business. Nullable — rows
+	// raised before the debtor leg existed carry none, so the visibility rule also admits the
+	// post-supplier statuses by name (see InvoiceRepository.LEFT_SUPPLIER).
+	private LocalDateTime supplierApprovedAt;
+
 	// --- Back Office Review ---
 	private String boReviewedBy;
 	private String boReviewedByName;

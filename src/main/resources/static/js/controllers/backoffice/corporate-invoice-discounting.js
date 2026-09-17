@@ -31,6 +31,14 @@ const setup = {
         debtorLimitInput = $('#discountingDebtorLimit');
         bankClientIdInput = $('#bankClientId');
         bankFacilityAccountInput = $('#bankFacilityAccount');
+        // core-banking identifiers are digits: drop anything else as it is typed or pasted, so the
+        // "digits only" validation below is a backstop rather than the first thing the user hears
+        bankClientIdInput.add(bankFacilityAccountInput).on('input', function () {
+            const digits = this.value.replace(/\D/g, '');
+            if (digits !== this.value) {
+                this.value = digits;
+            }
+        });
         discountRateInput = $('#discountingDiscountRate');
         feeRateInput = $('#discountingFeeRate');
     },
@@ -54,10 +62,13 @@ const setup = {
 
         supplierEnabledCheckbox.on('change', function () {
             $(this).siblings('.toggle-label').text(this.checked ? 'Enabled' : 'Disabled');
+            // the supplier's settings only mean something once it is one
+            toggleElementVisibility('supplierFields', this.checked);
         });
 
         debtorEnabledCheckbox.on('change', function () {
             $(this).siblings('.toggle-label').text(this.checked ? 'Enabled' : 'Disabled');
+            toggleElementVisibility('debtorFields', this.checked);
         });
     }
 };

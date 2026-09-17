@@ -37,12 +37,13 @@ const setup = {
         // charge is applied at payout), so a confirmation replaces the old amount form.
         reviewBtn.on('click', function () {
             confirmationPrompt(events.submitReview, 'Approve Invoice',
-                'Approve this invoice as raised? A second back-office user must approve before the bank approval is final.');
+                'This is the first of two approvals. Confirm the invoice, its documents and the debtor\'s confirmation are in order — it then moves to a supervisor for the second approval.');
         });
 
         approveBtn.on('click', function () {
+            // the telegraphic-transfer two-approval wording, so both queues speak the same way
             confirmationPrompt(events.approveInvoice, 'Approve Invoice',
-                'This invoice has already been reviewed. Approving it now completes the bank approval.');
+                'This is the second of two approvals. It completes the bank\'s approval; the payout then runs automatically inside the payout window.');
         });
 
         rejectForm.on('submit', function (e) {

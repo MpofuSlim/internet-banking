@@ -36,7 +36,7 @@ public class BackOfficeInvoiceDiscountingController {
 	@GetMapping("/{invoiceId}")
 	public ModelAndView invoiceDetails(@PathVariable String invoiceId) {
 
-		var invoiceOptional = service.get(invoiceId);
+		var invoiceOptional = service.getForBackOffice(invoiceId);
 
 		if (invoiceOptional.isEmpty()) {
 			return new ModelAndView("redirect:/back-office/invoice-discounting");

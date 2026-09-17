@@ -21,6 +21,7 @@ import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
+import zw.co.innbucks.online.banking.repository.DebtorSupplierRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
@@ -47,6 +48,8 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	final ApprovalTierRepository approvalTierRepository;
 	// Repository (not UserService) for the same reason: UserService -> ParticipantService.
 	final UserRepository userRepository;
+	// Repository (not DebtorSupplierService): that service depends on this one.
+	final DebtorSupplierRepository debtorSupplierRepository;
 	final AuditEventPublisher auditEventPublisher;
 
 	// @Lazy on the overdraft service: it drags in the BankersRealm Feign client, whose creation
@@ -57,12 +60,14 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	                              @Lazy OverdraftFacilityService overdraftFacilityService,
 	                              ApprovalTierRepository approvalTierRepository,
 	                              UserRepository userRepository,
+	                              DebtorSupplierRepository debtorSupplierRepository,
 	                              AuditEventPublisher auditEventPublisher) {
 
 		this.repository = repository;
 		this.overdraftFacilityService = overdraftFacilityService;
 		this.approvalTierRepository = approvalTierRepository;
 		this.userRepository = userRepository;
+		this.debtorSupplierRepository = debtorSupplierRepository;
 		this.auditEventPublisher = auditEventPublisher;
 	}
 
@@ -361,6 +366,17 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 			throw new ValidationException("No changes detected");
 		}
 
+		// Anchor-led: a corporate is enabled as a supplier only because an anchor has named it on its
+		// approved-supplier list (business, Round 3). Enabling one nobody lists would create a facility
+		// at the bank for a supplier who can never submit — the picker offers no debtor. Checked on the
+		// RESULTING state like the guards below, so a delisted supplier's next config save is refused
+		// until an anchor lists it again (disabling it is always allowed).
+		if (participant.isInvoiceDiscountingSupplierEnabled()
+				&& !debtorSupplierRepository.existsBySupplierParticipantId(participant.getId())) {
+			throw new ValidationException("This corporate is not on any anchor's approved supplier list"
+					+ " — capture it on the anchor's Invoice Discounting tab before enabling it as a supplier");
+		}
+
 		// A supplier facility must always carry an expiry: it cascades to the bank limit
 		// (p_AddRDLimitClients @ExpiryDate) and caps the invoice due dates a supplier may discount.
 		if (participant.isInvoiceDiscountingSupplierEnabled()
@@ -403,7 +419,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 						|| participant.getBankLimitId() == null)) {
 
 			if (!StringUtils.hasText(participant.getBankClientId())) {
-				throw new ValidationException("BR client ID is required before a supplier limit can be set");
+				throw new ValidationException("Client ID is required before a supplier limit can be set");
 			}
 
 			try {

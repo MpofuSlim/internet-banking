@@ -772,6 +772,10 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	private Invoice requestDebtorConfirmation(Invoice invoice) {
 
 		invoice.setStatus(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+		// the supplier's side is finished from here on — this is what lets the anchor and the bank see it
+		if (invoice.getSupplierApprovedAt() == null) {
+			invoice.setSupplierApprovedAt(LocalDateTime.now());
+		}
 
 		var queuedAction = QueuedAction.builder()
 				.resourceId(invoice.getId())
@@ -860,8 +864,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	@SneakyThrows
 	@Transactional(readOnly = true)
 	public Invoice getDebtorInvoice(String invoiceId) {
-		// Scoped to the signed-in debtor: an invoice raised against anyone else is simply not found.
-		return repository.findFirstByIdAndDebtorParticipantId(invoiceId, WebUtil.getParticipantId())
+		// Scoped to the signed-in debtor, and only once the supplier's side is finished: an invoice
+		// raised against anyone else, or still with the supplier's approvers, is simply not found.
+		return repository.findVisibleByIdAndDebtorParticipantId(invoiceId, WebUtil.getParticipantId())
 				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
 	}
 
@@ -1155,6 +1160,30 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	@Override
 	public Page<Invoice> getAllInvoices(String search, LocalDate from, LocalDate to, Pageable pageable) {
 		return getInvoicesByStatus(null, search, from, to, pageable);
+	}
+
+	/**
+	 * The bank's read of one invoice. An invoice still inside the supplier's own approval chain is
+	 * the supplier's business and is not found here — the list never shows it, and the page must
+	 * not be reachable by id either. Mirrors {@code InvoiceRepository.LEFT_SUPPLIER}.
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public Optional<Invoice> getForBackOffice(String invoiceId) {
+		return get(invoiceId).filter(InvoiceDiscountingServiceImpl::hasLeftSupplier);
+	}
+
+	static boolean hasLeftSupplier(Invoice invoice) {
+		var status = invoice.getStatus();
+		if (status == InvoiceStatus.INITIATED || status == InvoiceStatus.PARTIALLY_APPROVED) {
+			return false;
+		}
+		if (status == InvoiceStatus.CANCELLED || status == InvoiceStatus.REJECTED) {
+			// a withdrawal or refusal that happened before the debtor leg opened never left the supplier;
+			// a bank rejection predating the marker is told apart by who rejected it
+			return invoice.getSupplierApprovedAt() != null || invoice.getBoRejectedBy() != null;
+		}
+		return true;
 	}
 
 	@Override
@@ -2075,13 +2104,12 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	/** The debtor's users who may confirm: "an invoice from {supplier} awaits your confirmation". */
 	private void notifyDebtorConfirmers(Invoice invoice) {
 
-		var confirmers = userService.getClientUsersByPermission(invoice.getDebtorParticipantId(),
-				SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE);
+		var confirmers = debtorConfirmers(invoice.getDebtorParticipantId());
 
 		if (confirmers.isEmpty()) {
 			// Nobody at the debtor can act — say so loudly; the invoice will otherwise sit in the leg
 			// until somebody notices. The pack tells credit to check the anchor's mandates at setup.
-			log.warn("Debtor {} has no user holding CONFIRM_INVOICE — invoice {} cannot be confirmed",
+			log.warn("Debtor {} has no user who may confirm (APPROVE_TRANSACTION or CONFIRM_INVOICE) — invoice {} cannot be confirmed",
 					invoice.getDebtorName(), invoice.getReference());
 			return;
 		}
@@ -2132,6 +2160,23 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	}
 
 	// --- Email templates ---
+
+	/**
+	 * Who at the debtor may confirm — its transaction approvers OR a CONFIRM_INVOICE holder, the same
+	 * rule the approval engine applies ({@code AuthorizationServiceImpl.isClientApprover}). One user
+	 * holding both is listed once.
+	 */
+	private List<User> debtorConfirmers(String debtorParticipantId) {
+
+		var byId = new LinkedHashMap<String, User>();
+		for (var permission : List.of(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION,
+				SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE)) {
+			for (var user : userService.getClientUsersByPermission(debtorParticipantId, permission)) {
+				byId.putIfAbsent(user.getId(), user);
+			}
+		}
+		return new ArrayList<>(byId.values());
+	}
 
 	private String getDebtorConfirmationRequiredEmailBody(Invoice invoice) {
 

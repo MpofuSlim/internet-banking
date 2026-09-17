@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}" xmlns:sec="http://www.w3.org/1999/xhtml">
 <head>
-    <title th:text="${#authentication?.principal?.participantName + ' - Invoices to Confirm'}">Invoices to Confirm</title>
+    <title th:text="${#authentication?.principal?.participantName + ' - Supplier Invoices'}">Supplier Invoices</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -11,7 +11,7 @@
     <div class="page-header transactions-background mb-3">
         <div class="row align-items-center">
             <div class="col">
-                <h1 class="page-header-title fw-normal text-white m-lg-8">Invoices to Confirm</h1>
+                <h1 class="page-header-title fw-normal text-white m-lg-8">Supplier Invoices</h1>
             </div>
         </div>
     </div>

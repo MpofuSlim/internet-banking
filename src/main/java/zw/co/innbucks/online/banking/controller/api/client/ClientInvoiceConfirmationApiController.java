@@ -70,6 +70,7 @@ public class ClientInvoiceConfirmationApiController {
 			@RequestParam("length") int length,
 			@RequestParam(value = "search", required = false) String search) {
 
+		requireConfirmer();
 		Pageable pageable = PageUtil.toPageable(start, length, "created");
 		var page = service.getDebtorInvoices(WebUtil.getParticipantId(), search, pageable);
 
@@ -121,7 +122,19 @@ public class ClientInvoiceConfirmationApiController {
 	/** The supplier's supporting documents, which the debtor must be able to read before confirming. */
 	@GetMapping("{invoiceId}/documents")
 	ResponseEntity<List<AttachmentDto>> documents(@PathVariable String invoiceId) {
+		requireConfirmer();
 		return ResponseEntity.ok(service.getDebtorInvoiceDocuments(invoiceId));
+	}
+
+	/**
+	 * The reads are for the people who confirm (the decision itself is gated again by the approval
+	 * engine). A client user with neither permission has no business reading the anchor's queue.
+	 */
+	private static void requireConfirmer() {
+		if (!zw.co.innbucks.online.banking.controller.ClientControllerAdvice.canConfirmInvoices()) {
+			throw new org.springframework.security.access.AccessDeniedException(
+					"Confirming invoices needs the Approve Transaction or Confirm Invoice permission");
+		}
 	}
 
 	@SneakyThrows
@@ -131,6 +144,7 @@ public class ClientInvoiceConfirmationApiController {
 	                                             @RequestParam(required = false, defaultValue = "false")
 	                                             boolean preview) {
 
+		requireConfirmer();
 		var attachment = service.getDebtorInvoiceDocument(invoiceId, attachmentId);
 		accessLogger.log(attachment, preview ? AttachmentAccessLogger.Kind.PREVIEW
 				: AttachmentAccessLogger.Kind.DOWNLOAD);

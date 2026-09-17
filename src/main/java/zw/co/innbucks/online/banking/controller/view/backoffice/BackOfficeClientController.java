@@ -143,6 +143,7 @@ public class BackOfficeClientController {
 		// The rates each anchor suggested for THIS corporate as a supplier. The form pre-fills its own
 		// rate fields from the first one only while the supplier has no rates of its own, and names the
 		// anchor beside the field so credit knows the figure is a suggestion, not a saved price.
+		modelView.addObject("listingDebtors", debtorSupplierService.getListingDebtorNames(corporateId));
 		modelView.addObject("supplierRateSuggestions", debtorSupplierService.getRateSuggestions(corporateId));
 		return modelView;
 	}

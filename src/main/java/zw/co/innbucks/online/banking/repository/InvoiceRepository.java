@@ -26,15 +26,38 @@ public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 	 */
 	Optional<Invoice> findFirstByIdAndDebtorParticipantId(String id, String debtorParticipantId);
 
-	/** Everything raised against this debtor — the anchor's "invoices to confirm" list. */
-	Page<Invoice> findAllByDebtorParticipantId(String debtorParticipantId, Pageable pageable);
+	/**
+	 * "The supplier's side is finished" — the one rule deciding what the ANCHOR and the BANK may see.
+	 * An invoice still inside the supplier's own approval chain (INITIATED, PARTIALLY_APPROVED) is the
+	 * supplier's internal business; a cancellation or refusal from before the debtor leg opened never
+	 * left the supplier either. {@code supplierApprovedAt} is stamped when the leg opens; rows raised
+	 * before it existed have none, so the post-supplier statuses admit themselves by name and a legacy
+	 * bank rejection by who rejected it. Same rule in Java: {@code InvoiceDiscountingServiceImpl.hasLeftSupplier}.
+	 */
+	String LEFT_SUPPLIER = "i.status NOT IN (" +
+			"zw.co.innbucks.online.banking.domain.enums.InvoiceStatus.INITIATED, " +
+			"zw.co.innbucks.online.banking.domain.enums.InvoiceStatus.PARTIALLY_APPROVED) " +
+			"AND (i.status NOT IN (" +
+			"zw.co.innbucks.online.banking.domain.enums.InvoiceStatus.CANCELLED, " +
+			"zw.co.innbucks.online.banking.domain.enums.InvoiceStatus.REJECTED) " +
+			"OR i.supplierApprovedAt IS NOT NULL OR i.boRejectedBy IS NOT NULL) ";
 
-	@Query("SELECT i FROM Invoice i WHERE i.debtorParticipantId = :debtorParticipantId " +
+	/** Everything raised against this debtor that has left the supplier — the anchor's list. */
+	@Query("SELECT i FROM Invoice i WHERE i.debtorParticipantId = :debtorParticipantId AND " + LEFT_SUPPLIER)
+	Page<Invoice> findAllByDebtorParticipantId(@Param("debtorParticipantId") String debtorParticipantId,
+			Pageable pageable);
+
+	@Query("SELECT i FROM Invoice i WHERE i.debtorParticipantId = :debtorParticipantId AND " + LEFT_SUPPLIER +
 			"AND (LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', :search, '%')) " +
 			"OR LOWER(i.supplierName) LIKE LOWER(CONCAT('%', :search, '%')) " +
 			"OR LOWER(i.reference) LIKE LOWER(CONCAT('%', :search, '%')))")
 	Page<Invoice> searchByDebtorParticipantId(@Param("debtorParticipantId") String debtorParticipantId,
 			@Param("search") String search, Pageable pageable);
+
+	/** The anchor's read of one invoice — never one still with the supplier's approvers. */
+	@Query("SELECT i FROM Invoice i WHERE i.id = :id AND i.debtorParticipantId = :debtorParticipantId AND " + LEFT_SUPPLIER)
+	Optional<Invoice> findVisibleByIdAndDebtorParticipantId(@Param("id") String id,
+			@Param("debtorParticipantId") String debtorParticipantId);
 
 	/** The daily disbursement register: everything paid out inside [from, to), in payout order. */
 	List<Invoice> findAllByDisbursedAtGreaterThanEqualAndDisbursedAtLessThanOrderByDisbursedAtAsc(
@@ -112,9 +135,12 @@ public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 	 * The window is half-open on the upper bound: callers pass the START of the day AFTER {@code to},
 	 * so an invoice created at 14:30 on the last day of the range is still inside it. A closed
 	 * {@code <=} on a date-at-midnight silently drops the final day.
+	 * <p>
+	 * Leads with {@link #LEFT_SUPPLIER}: the bank never lists an invoice still with the supplier's own
+	 * approvers.
 	 */
-	@Query("SELECT i FROM Invoice i WHERE " +
-			"(:status IS NULL OR i.status = :status) " +
+	@Query("SELECT i FROM Invoice i WHERE " + LEFT_SUPPLIER +
+			"AND (:status IS NULL OR i.status = :status) " +
 			"AND (:search IS NULL OR " +
 			"LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%')) " +
 			"OR LOWER(i.debtorName) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%')) " +

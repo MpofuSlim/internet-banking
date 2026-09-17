@@ -85,13 +85,12 @@
                                       th:if="${invoice.status.name() eq 'PENDING_BANK_APPROVAL'}">
                                     <span class="legend-indicator bg-info"></span>PENDING BANK APPROVAL
                                 </span>
+                                <!-- One state from the bank's approval until the money lands: the in-flight
+                                     payout (SUBMITTED) and a payout being re-driven (PROCESSING_PAYOUT) are
+                                     the bank's business. Same words as invoices.js. -->
                                 <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
-                                      th:if="${invoice.status.name() eq 'BANK_APPROVED'}">
-                                    <span class="legend-indicator bg-success"></span>BANK APPROVED
-                                </span>
-                                <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
-                                      th:if="${invoice.status.name() eq 'SUBMITTED'}">
-                                    <span class="legend-indicator bg-success"></span>SUBMITTED FOR DISCOUNTING
+                                      th:if="${invoice.status.name() eq 'BANK_APPROVED' or invoice.status.name() eq 'SUBMITTED' or invoice.clientDisplayStatus eq 'PROCESSING_PAYOUT'}">
+                                    <span class="legend-indicator bg-success"></span>BANK APPROVED - PENDING DISBURSEMENT
                                 </span>
                                 <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
                                       th:if="${invoice.status.name() eq 'DISBURSED'}">
@@ -117,10 +116,6 @@
                                      InvoiceMapper): bank-approved with the payout being re-driven is an
                                      in-flight state, not an alarm; a submission that never queued is a
                                      failure THEY can act on (resubmit). BO keeps NEEDS ATTENTION. -->
-                                <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
-                                      th:if="${invoice.clientDisplayStatus eq 'PROCESSING_PAYOUT'}">
-                                    <span class="legend-indicator bg-info"></span>PROCESSING PAYOUT
-                                </span>
                                 <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
                                       th:if="${invoice.clientDisplayStatus eq 'SUBMISSION_FAILED'}">
                                     <span class="legend-indicator bg-danger"></span>SUBMISSION FAILED

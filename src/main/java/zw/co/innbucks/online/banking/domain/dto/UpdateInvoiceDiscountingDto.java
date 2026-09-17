@@ -39,7 +39,7 @@ public class UpdateInvoiceDiscountingDto {
 	@PositiveOrZero(message = "Debtor limit cannot be negative")
 	private BigDecimal discountingDebtorLimit;
 
-	@Size(max = 50, message = "Bank client ID must not exceed 50 characters")
+	@Size(max = 50, message = "Client ID must not exceed 50 characters")
 	private String bankClientId;
 
 	// The supplier's OD (facility) account at the bank. Required whenever the corporate is enabled as a

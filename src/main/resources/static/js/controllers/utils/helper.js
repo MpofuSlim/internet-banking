@@ -215,7 +215,8 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false, 
         legendColor = 'bg-warning';
         badgeColor = 'bg-soft-warning text-warning';
     } else if (state === 'BANK_APPROVED') {
-        displayText = 'BANK APPROVED';
+        // the caller supplies the wording: the supplier reads it as "pending disbursement", the
+        // anchor as "approved by the bank", the bank as plain "approved"
         legendColor = 'bg-success';
         badgeColor = 'bg-soft-success text-success';
     } else if (state === 'SUBMITTED') {

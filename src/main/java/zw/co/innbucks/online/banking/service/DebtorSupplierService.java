@@ -34,4 +34,7 @@ public interface DebtorSupplierService {
 
 	/** The rates each anchor suggested for this supplier — the pre-fill on its setup form. */
 	List<SupplierRateSuggestionDto> getRateSuggestions(String supplierParticipantId);
+
+	/** The names of every anchor that lists this corporate — what the supplier's setup tab shows. */
+	List<String> getListingDebtorNames(String supplierParticipantId);
 }

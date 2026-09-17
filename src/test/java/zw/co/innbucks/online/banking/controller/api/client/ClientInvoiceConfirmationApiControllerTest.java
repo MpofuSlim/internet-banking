@@ -59,7 +59,22 @@ class ClientInvoiceConfirmationApiControllerTest {
 	void setUp() {
 		mockMvc = MockMvcBuilders.standaloneSetup(new ClientInvoiceConfirmationApiController(
 				invoiceMapper, service, authorizationService, attachmentService, accessLogger)).build();
-		MockSecurityContext.setDefaultUser();
+		// the reads are for the people who confirm: a transaction approver (or CONFIRM_INVOICE holder)
+		MockSecurityContext.setUserWithPermissions(zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT,
+				zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE);
+	}
+
+	/** A client user with neither permission has no business reading the anchor's queue. */
+	@Test
+	void aUserWhoCannotConfirmIsRefusedTheList() {
+		MockSecurityContext.setDefaultUser();   // ROLE_CLIENT + INITIATE_TRANSACTION only
+
+		org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+						mockMvc.perform(get(BASE + "/all").param("draw", "1").param("start", "0").param("length", "10")))
+				.hasCauseInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+		org.mockito.Mockito.verify(service, org.mockito.Mockito.never())
+				.getDebtorInvoices(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+						org.mockito.ArgumentMatchers.any());
 	}
 
 	@AfterEach

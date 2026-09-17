@@ -171,6 +171,16 @@ public class DebtorSupplierServiceImpl implements DebtorSupplierService {
 
 	@Override
 	@Transactional(readOnly = true)
+	public List<String> getListingDebtorNames(String supplierParticipantId) {
+
+		return repository.findAllBySupplierParticipantIdOrderByCreatedAsc(supplierParticipantId).stream()
+				.map(entry -> participantService.get(entry.getDebtorParticipantId())
+						.map(Participant::getName).orElse("Unknown debtor"))
+				.toList();
+	}
+
+	@Override
+	@Transactional(readOnly = true)
 	public List<SupplierRateSuggestionDto> getRateSuggestions(String supplierParticipantId) {
 
 		// Only entries that actually carry a rate: an anchor that listed the supplier without pricing

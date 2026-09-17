@@ -57,8 +57,26 @@
                                     <small class="form-text text-muted">
                                         Lets this corporate submit invoices for discounting against approved debtors.
                                     </small>
+                                    <!-- Anchor-led: the listing is the precondition for enabling, so say up front whether
+                                         it holds rather than let the save be the first to mention it. -->
+                                    <small class="form-text d-block mt-2" id="listingDebtorsNote"
+                                           th:if="${!listingDebtors.isEmpty()}">
+                                        <i class="bi-check-circle text-success me-1"></i>
+                                        Approved supplier of
+                                        <strong th:text="${#strings.listJoin(listingDebtors, ', ')}">Anchor Ltd</strong>.
+                                    </small>
+                                    <small class="form-text d-block mt-2 text-warning" id="listingDebtorsNote"
+                                           th:if="${listingDebtors.isEmpty()}">
+                                        <i class="bi-exclamation-triangle me-1"></i>
+                                        Not on any anchor's approved supplier list — capture it on the anchor's
+                                        Invoice Discounting tab first; enabling as a supplier is refused until then.
+                                    </small>
                                 </div>
                             </div>
+
+                            <!-- The supplier's settings show only once the toggle is on (and stay hidden for a
+                                 corporate that is a debtor only) — the JS mirrors the toggle live. -->
+                            <div id="supplierFields" th:classappend="${client.invoiceDiscountingSupplierEnabled} ? '' : 'd-none'">
 
                             <!-- Supplier limit -->
                             <div class="row mb-4">
@@ -180,14 +198,15 @@
                             <!-- Bank client ID -->
                             <div class="row mb-4">
                                 <label class="col-sm-4 col-form-label form-label" for="bankClientId">
-                                    Bank Client ID
+                                    Client ID
                                 </label>
                                 <div class="col-sm-8">
-                                    <input class="form-control" type="text" maxlength="50"
+                                    <input class="form-control" type="text" maxlength="50" inputmode="numeric"
                                            id="bankClientId" placeholder="e.g. 012216"
                                            th:value="${client.bankClientId}">
                                     <small class="form-text text-muted">
-                                        The corporate's client ID at the bank. Required before a supplier limit can be set.
+                                        The corporate's client ID in the core banking system, as linked to its accounts.
+                                        Required before a supplier limit can be set.
                                     </small>
                                 </div>
                             </div>
@@ -205,9 +224,9 @@
                                            th:value="${client.bankFacilityAccount}">
                                     <div class="invalid-feedback" id="bankFacilityAccountError"></div>
                                     <small class="form-text text-muted">
-                                        The supplier's overdraft (facility) account at the bank. Discounted invoices are
-                                        paid out of this account into the supplier's settlement account. Required when
-                                        this corporate is enabled as a supplier.
+                                        The supplier's overdraft (facility) account number in the core banking system.
+                                        Discounted invoices are paid out of this account into the supplier's settlement
+                                        account. Required when this corporate is enabled as a supplier.
                                     </small>
                                 </div>
                             </div>
@@ -215,16 +234,19 @@
                             <!-- Bank overdraft ID / ref — populated by the bank once the facility is registered -->
                             <div class="row mb-4" th:if="${client.bankLimitId != null and !client.bankLimitId.isEmpty()}">
                                 <label class="col-sm-4 col-form-label form-label" for="bankLimitIdDisplay">
-                                    Bank Overdraft ID
+                                    Facility ID
                                 </label>
                                 <div class="col-sm-8">
                                     <input class="form-control-plaintext" type="text" id="bankLimitIdDisplay" readonly
                                            th:value="${client.bankLimitId + (client.bankLimitRefNo != null and !client.bankLimitRefNo.isEmpty() ? ' (ref ' + client.bankLimitRefNo + ')' : '')}">
                                     <small class="form-text text-muted">
-                                        The bank's ID for the overdraft facility. Tracked automatically for limit updates.
+                                        The core banking system's ID for this facility, assigned when the limit is first
+                                        set. Tracked automatically for limit updates.
                                     </small>
                                 </div>
                             </div>
+
+                            </div><!-- /supplierFields -->
 
                             <hr/>
 
@@ -250,7 +272,8 @@
                                 </div>
                             </div>
 
-                            <!-- Debtor limit -->
+                            <!-- Debtor limit — shown once the debtor toggle is on -->
+                            <div id="debtorFields" th:classappend="${client.invoiceDiscountingDebtorEnabled} ? '' : 'd-none'">
                             <div class="row mb-4">
                                 <label class="col-sm-4 col-form-label form-label" for="discountingDebtorLimit">
                                     Debtor Limit (USD)
@@ -267,6 +290,7 @@
                                     </small>
                                 </div>
                             </div>
+                            </div><!-- /debtorFields -->
 
                             <div class="d-flex justify-content-end"
                                  sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_LIMITS_MANAGE')">

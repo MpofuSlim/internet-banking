@@ -341,9 +341,9 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 							.build();
 				}
 			}
-			// The debtor's own users only, holding CONFIRM_INVOICE (isClientApprover resolves the
-			// action-specific permission). No back office arm: the bank has its own review leg after this
-			// one, and a bank officer confirming on the anchor's behalf would collapse the two.
+			// The debtor's own users only — its transaction approvers or a CONFIRM_INVOICE holder
+			// (isClientApprover). No back office arm: the bank has its own review leg after this one,
+			// and a bank officer confirming on the anchor's behalf would collapse the two.
 			case INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION -> {
 				if (!isClientApprover) {
 					return ActionResponseDto.builder()
@@ -676,17 +676,22 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 	/**
 	 * A client user's authority to decide {@code action}. Every client-side action is decided under
-	 * APPROVE_TRANSACTION except the debtor's confirmation of a supplier's invoice, which carries its own
-	 * permission: confirming somebody else's invoice is not authority over the company's own payments.
-	 * ROLE_CLIENT is the base membership and is always required alongside.
+	 * APPROVE_TRANSACTION. The debtor's confirmation of a supplier's invoice is decided by the
+	 * company's transaction approvers too (the business's ask: whoever can authorise a payment can
+	 * confirm an invoice) OR by a holder of CONFIRM_INVOICE — the narrower grant for a user who
+	 * vouches for invoices without authority over the company's own payments. ROLE_CLIENT is the base
+	 * membership and is always required alongside.
 	 */
 	private static boolean isClientApprover(Action action) {
 
-		var permission = Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION == action
-				? SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE
-				: SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION;
-		return WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
-				&& WebUtil.hasPermission(String.valueOf(permission));
+		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))) {
+			return false;
+		}
+		var approver = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION));
+		if (Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION == action) {
+			return approver || WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE));
+		}
+		return approver;
 	}
 
 	// Back office authority over the maker-checker actions, by granular permission.

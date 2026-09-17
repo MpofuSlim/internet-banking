@@ -18,11 +18,11 @@ const debtorDisplayNames = {
     INITIATED: 'WITH SUPPLIER',
     PARTIALLY_APPROVED: 'WITH SUPPLIER',
     PENDING_DEBTOR_APPROVAL: 'AWAITING YOUR CONFIRMATION',
-    // "WITH THE BANK", not "CONFIRMED": invoices that reached the bank before this leg existed were
-    // never confirmed by anyone here, and the details page names the confirmer when there is one.
-    APPROVED: 'WITH THE BANK',
-    ON_HOLD: 'WITH THE BANK',
-    PENDING_BANK_APPROVAL: 'WITH THE BANK',
+    // "PENDING BANK REVIEW", not "CONFIRMED": invoices that reached the bank before this leg existed
+    // were never confirmed by anyone here, and the details page names the confirmer when there is one.
+    APPROVED: 'PENDING BANK REVIEW',
+    ON_HOLD: 'PENDING BANK REVIEW',
+    PENDING_BANK_APPROVAL: 'PENDING BANK REVIEW',
     BANK_APPROVED: 'APPROVED BY THE BANK',
     SUBMITTED: 'APPROVED BY THE BANK',
     DISBURSED: 'DISCOUNTED',

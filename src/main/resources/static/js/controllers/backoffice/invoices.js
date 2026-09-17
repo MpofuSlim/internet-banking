@@ -146,8 +146,11 @@ const events = {
                     const displayNames = {
                         PENDING_DEBTOR_APPROVAL: 'AWAITING DEBTOR',
                         APPROVED: 'PENDING REVIEW',
-                        PENDING_BANK_APPROVAL: 'PENDING APPROVAL',
-                        BANK_APPROVED: 'APPROVED',
+                        PENDING_BANK_APPROVAL: 'PARTIALLY APPROVED',
+                        // one name from the bank's approval until the money lands — the in-flight
+                        // payout (SUBMITTED) is a job detail, not a state an officer acts on
+                        BANK_APPROVED: 'APPROVED - PENDING DISBURSEMENT',
+                        SUBMITTED: 'APPROVED - PENDING DISBURSEMENT',
                         ERROR: 'NEEDS ATTENTION'
                     };
                     return getTranDisplayBadge(displayNames[data] || data.replaceAll('_', ' '), data, '');

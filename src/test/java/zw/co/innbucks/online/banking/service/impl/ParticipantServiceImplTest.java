@@ -42,10 +42,19 @@ class ParticipantServiceImplTest {
 	@Mock private OverdraftFacilityService overdraftFacilityService;
 	@Mock private ApprovalTierRepository approvalTierRepository;
 	@Mock private UserRepository userRepository;
+	@Mock private zw.co.innbucks.online.banking.repository.DebtorSupplierRepository debtorSupplierRepository;
 	@Mock private zw.co.innbucks.online.banking.audit.AuditEventPublisher auditEventPublisher;
 
 	@InjectMocks
 	private ParticipantServiceImpl service;
+
+	@org.junit.jupiter.api.BeforeEach
+	void listedByAnAnchor() {
+		// Anchor-led: every supplier request below is for a corporate some anchor has listed; the one
+		// test about an UNLISTED corporate overrides this.
+		org.mockito.Mockito.lenient().when(debtorSupplierRepository.existsBySupplierParticipantId("client-1"))
+				.thenReturn(true);
+	}
 
 	private Participant supplier() {
 		var participant = new Participant();
@@ -96,7 +105,7 @@ class ParticipantServiceImplTest {
 
 			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
 					.isInstanceOf(ValidationException.class)
-					.hasMessageContaining("BR client ID is required");
+					.hasMessageContaining("Client ID is required");
 
 			// BR-first: nothing persists when the sync precondition fails
 			verify(repository, never()).saveAndFlush(any(Participant.class));
@@ -276,6 +285,27 @@ class ParticipantServiceImplTest {
 		 * itself, the self-transfer that has never paid a supplier — so a supplier cannot be enabled
 		 * without one. Checked on the RESULTING state like the expiry and rate guards.
 		 */
+		/**
+		 * Anchor-led (Round 3): a corporate becomes a supplier because an anchor named it. Enabling one
+		 * nobody lists would create a facility at the bank for a supplier who can never submit.
+		 */
+		@Test
+		void enablingAnUnlistedSupplierIsRefused() {
+
+			var participant = supplier();
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(debtorSupplierRepository.existsBySupplierParticipantId("client-1")).thenReturn(false);
+
+			var request = supplierRequest();
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+
+			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("not on any anchor's approved supplier list");
+			org.mockito.Mockito.verify(overdraftFacilityService, org.mockito.Mockito.never())
+					.syncSupplierLimit(any(Participant.class));
+		}
+
 		@Test
 		void enablingSupplierWithoutFacilityAccountIsRejected() {
 

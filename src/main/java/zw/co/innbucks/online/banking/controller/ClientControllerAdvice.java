@@ -87,15 +87,31 @@ public class ClientControllerAdvice {
 				.orElse(false);
 	}
 
-	/** The debtor-side twin of the above: shows the anchor its "Invoices to Confirm" entry. Same live read. */
+	/**
+	 * The debtor-side twin of the above: shows the anchor its "Supplier Invoices" entry. Same live read,
+	 * AND only for a user who may act there — the pages are for the people who confirm, so a user who
+	 * cannot has nothing to do on them (business, 2026-09-17). The controllers refuse regardless.
+	 */
 	@ModelAttribute("isInvoiceDiscountingDebtor")
 	public boolean isInvoiceDiscountingDebtor() {
 		var auth = SecurityContextHolder.getContext().getAuthentication();
 		if (auth == null || !(auth.getPrincipal() instanceof AuthenticatedUser user)) return false;
-		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))) return false;
+		if (!canConfirmInvoices()) return false;
 		return participantRepository.findById(user.getParticipantId())
 				.map(zw.co.innbucks.online.banking.domain.model.Participant::isInvoiceDiscountingDebtorEnabled)
 				.orElse(false);
+	}
+
+	/**
+	 * Who may confirm a supplier's invoice at the anchor: the company's transaction approvers, or a
+	 * holder of the narrower CONFIRM_INVOICE — the same rule the approval engine applies
+	 * ({@code AuthorizationServiceImpl.isClientApprover}). Shared by the menu and both confirmation
+	 * controllers so the link and the page can never disagree.
+	 */
+	public static boolean canConfirmInvoices() {
+		return WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
+				&& (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION))
+						|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE)));
 	}
 
 	@ModelAttribute("hasZimraAccounts")

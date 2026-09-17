@@ -150,7 +150,8 @@ public enum SystemPermission {
 	// A real description, unlike its siblings above: the mandate screen renders the DESCRIPTION column,
 	// and the older client rows had theirs set by hand on each environment. On an environment that has
 	// already seeded this row, docs/db/invoice-discounting-confirm-invoice-permission.sql refreshes it.
-	ROLE_CLIENT_CONFIRM_INVOICE("Allows you to confirm invoices that suppliers submit against your organisation for discounting",
+	ROLE_CLIENT_CONFIRM_INVOICE("Allows you to confirm invoices that suppliers submit against your organisation for discounting"
+			+ " (users who can approve transactions can confirm without it)",
 			CLIENT, null),
 
 	// ----- legacy back office bundles (kept so existing DB rows resolve while the

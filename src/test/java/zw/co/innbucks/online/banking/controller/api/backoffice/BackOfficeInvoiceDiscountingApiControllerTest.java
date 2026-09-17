@@ -214,7 +214,7 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 		@Test
 		void existingInvoiceReturns200() throws Exception {
 			Invoice invoice = new Invoice();
-			when(service.get("inv-1")).thenReturn(Optional.of(invoice));
+			when(service.getForBackOffice("inv-1")).thenReturn(Optional.of(invoice));
 			when(mapper.mapFromDomain(invoice)).thenReturn(new InvoiceDto());
 
 			mockMvc.perform(get(BASE + "/inv-1")).andExpect(status().isOk());
@@ -222,14 +222,14 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 
 		@Test
 		void missingInvoiceThrowsResourceNotFound() throws Exception {
-			when(service.get(anyString())).thenReturn(Optional.empty());
+			when(service.getForBackOffice(anyString())).thenReturn(Optional.empty());
 
 			try {
 				mockMvc.perform(get(BASE + "/missing"));
 			} catch (Exception ignored) {
 				// no global advice in standalone setup — assert delegation instead
 			}
-			verify(service).get("missing");
+			verify(service).getForBackOffice("missing");
 		}
 	}
 

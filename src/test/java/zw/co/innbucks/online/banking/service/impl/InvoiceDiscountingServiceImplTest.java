@@ -50,6 +50,7 @@ import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -821,6 +822,8 @@ class InvoiceDiscountingServiceImplTest {
 
 			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
 			assertThat(result.getResponseCode()).isEqualTo("003");
+			// the marker that lets the anchor and the bank see it from here on
+			assertThat(result.getSupplierApprovedAt()).isNotNull();
 
 			var queued = ArgumentCaptor.forClass(QueuedAction.class);
 			verify(authorizationService).initiateAction(queued.capture(),
@@ -837,19 +840,29 @@ class InvoiceDiscountingServiceImplTest {
 					eq(AuditAction.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION_REQUESTED), eq("Invoice"), eq("invoice-1"), any());
 		}
 
+		/**
+		 * Whoever can authorise the anchor's payments can confirm (the business's rule), and so can a
+		 * CONFIRM_INVOICE holder; a user holding both is written to once.
+		 */
 		@Test
 		void debtorConfirmersAreEmailedWhenTheLegOpens() {
 
-			var confirmer = new User();
-			confirmer.setEmail("cfo@anchor.co.zw");
+			var signatory = new User();
+			signatory.setId("u-cfo");
+			signatory.setEmail("cfo@anchor.co.zw");
+			var clerk = new User();
+			clerk.setId("u-clerk");
+			clerk.setEmail("payables@anchor.co.zw");
+			when(userService.getClientUsersByPermission(DEBTOR_ID, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION))
+					.thenReturn(java.util.List.of(signatory));
 			when(userService.getClientUsersByPermission(DEBTOR_ID, SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE))
-					.thenReturn(java.util.List.of(confirmer));
+					.thenReturn(java.util.List.of(signatory, clerk));
 
 			supplierFinalApproval(ActionResponseDto.builder().responseCode("00").build());
 
 			var recipients = ArgumentCaptor.forClass(String[].class);
 			verify(notificationService).sendEmail(recipients.capture(), anyString(), anyString(), eq(true));
-			assertThat(recipients.getValue()).containsExactly("cfo@anchor.co.zw");
+			assertThat(recipients.getValue()).containsExactly("cfo@anchor.co.zw", "payables@anchor.co.zw");
 		}
 
 		/**
@@ -872,6 +885,8 @@ class InvoiceDiscountingServiceImplTest {
 			// credit and the supplier's initiator are told; the debtor's confirmers are not (nothing queued)
 			verify(userService, never()).getClientUsersByPermission(anyString(),
 					eq(SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE));
+			verify(userService, never()).getClientUsersByPermission(anyString(),
+					eq(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION));
 		}
 
 		/** The pending-action cap THROWS rather than answering; it must be treated as the same refusal. */
@@ -1034,7 +1049,7 @@ class InvoiceDiscountingServiceImplTest {
 		void debtorDocumentDownloadIsScopedToTheInvoice() {
 
 			var invoice = invoiceIn(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
-			when(repository.findFirstByIdAndDebtorParticipantId("invoice-1", TestFixtures.PARTICIPANT_ID))
+			when(repository.findVisibleByIdAndDebtorParticipantId("invoice-1", TestFixtures.PARTICIPANT_ID))
 					.thenReturn(Optional.of(invoice));
 			var other = new zw.co.innbucks.online.banking.domain.model.Attachment();
 			other.setOwnerType(zw.co.innbucks.online.banking.domain.enums.OwnerType.INVOICE);
@@ -1982,6 +1997,55 @@ class InvoiceDiscountingServiceImplTest {
 			// The retry itself must still stand — a timeline is a record of the work, never a
 			// precondition for it.
 			assertThat(retried.getStatus()).isEqualTo(InvoiceStatus.SUBMITTED);
+		}
+	}
+
+	/**
+	 * The bank sees an invoice only once the supplier's own approval chain has finished. An invoice still
+	 * with the supplier's approvers is not found by id either — the list rule and the page rule agree.
+	 */
+	@Nested
+	class BankVisibility {
+
+		private Invoice withStatus(InvoiceStatus status) {
+			return Invoice.builder().id("invoice-1").clientId(TestFixtures.PARTICIPANT_ID).status(status).build();
+		}
+
+		@Test
+		void anInvoiceStillWithTheSuppliersApproversIsNotFound() {
+			for (var status : List.of(InvoiceStatus.INITIATED, InvoiceStatus.PARTIALLY_APPROVED)) {
+				when(repository.findById("invoice-1")).thenReturn(Optional.of(withStatus(status)));
+				assertThat(service.getForBackOffice("invoice-1")).as(status.name()).isEmpty();
+			}
+		}
+
+		@Test
+		void everythingFromTheDebtorLegOnwardsIsVisible() {
+			for (var status : List.of(InvoiceStatus.PENDING_DEBTOR_APPROVAL, InvoiceStatus.APPROVED,
+					InvoiceStatus.ON_HOLD, InvoiceStatus.PENDING_BANK_APPROVAL, InvoiceStatus.BANK_APPROVED,
+					InvoiceStatus.SUBMITTED, InvoiceStatus.DISBURSED, InvoiceStatus.ERROR)) {
+				when(repository.findById("invoice-1")).thenReturn(Optional.of(withStatus(status)));
+				assertThat(service.getForBackOffice("invoice-1")).as(status.name()).isPresent();
+			}
+		}
+
+		/** A withdrawal or refusal from before the leg opened never left the supplier; one after it did. */
+		@Test
+		void aCancellationOrRejectionIsVisibleOnlyOnceTheSupplierHadApproved() {
+			var early = withStatus(InvoiceStatus.CANCELLED);
+			assertThat(InvoiceDiscountingServiceImpl.hasLeftSupplier(early)).isFalse();
+
+			var late = withStatus(InvoiceStatus.CANCELLED);
+			late.setSupplierApprovedAt(java.time.LocalDateTime.now());
+			assertThat(InvoiceDiscountingServiceImpl.hasLeftSupplier(late)).isTrue();
+
+			var refusedBySupplier = withStatus(InvoiceStatus.REJECTED);
+			assertThat(InvoiceDiscountingServiceImpl.hasLeftSupplier(refusedBySupplier)).isFalse();
+
+			// a bank rejection from before the marker existed is told apart by who rejected it
+			var refusedByBank = withStatus(InvoiceStatus.REJECTED);
+			refusedByBank.setBoRejectedBy("officer-1");
+			assertThat(InvoiceDiscountingServiceImpl.hasLeftSupplier(refusedByBank)).isTrue();
 		}
 	}
 }

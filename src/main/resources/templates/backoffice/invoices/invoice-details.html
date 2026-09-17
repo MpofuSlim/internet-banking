@@ -49,12 +49,14 @@
                             </span>
                             <span class="badge bg-soft-info text-info"
                                   th:if="${invoice.status.name() eq 'PENDING_BANK_APPROVAL'}">
-                                <span class="legend-indicator bg-info"></span>PENDING APPROVAL
+                                <!-- the telegraphic-transfer name for "first of two approvals given" -->
+                                <span class="legend-indicator bg-info"></span>PARTIALLY APPROVED
                             </span>
                             <span class="badge bg-soft-success text-success"
                                   th:if="${invoice.status.name() eq 'BANK_APPROVED' or invoice.status.name() eq 'COMPLETED' or invoice.status.name() eq 'DISBURSED' or invoice.status.name() eq 'SUBMITTED'}">
                                 <span class="legend-indicator bg-success"></span>
-                                <span th:text="${invoice.status.name() eq 'BANK_APPROVED' ? 'APPROVED' : #strings.replace(invoice.status.name(), '_', ' ')}"></span>
+                                <!-- BANK_APPROVED and the in-flight SUBMITTED wear the list's one name -->
+                                <span th:text="${invoice.status.name() eq 'BANK_APPROVED' or invoice.status.name() eq 'SUBMITTED' ? 'APPROVED - PENDING DISBURSEMENT' : #strings.replace(invoice.status.name(), '_', ' ')}"></span>
                             </span>
                             <span class="badge bg-soft-danger text-danger"
                                   th:if="${invoice.status.name() eq 'REJECTED' or invoice.status.name() eq 'CANCELLED' or invoice.status.name() eq 'ERROR' or invoice.status.name() eq 'OVERDUE'}">

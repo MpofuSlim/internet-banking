@@ -70,8 +70,10 @@ public class ClientInvoiceConfirmationController {
 		return modelView;
 	}
 
+	/** Debtor-enabled company AND a user who may confirm there — the pages exist for nobody else. */
 	private boolean isDebtorEnabled() {
-		return participantService.get(WebUtil.getParticipantId())
+		return zw.co.innbucks.online.banking.controller.ClientControllerAdvice.canConfirmInvoices()
+				&& participantService.get(WebUtil.getParticipantId())
 				.map(Participant::isInvoiceDiscountingDebtorEnabled)
 				.orElse(false);
 	}
