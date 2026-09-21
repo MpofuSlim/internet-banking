@@ -472,7 +472,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		// the duplicate check compares it and before it is saved for every future transfer to reuse.
 		// The mid-transfer save path needs no check: its account already passed initiate().
 		beneficiary.setAccountNumber(AccountNumbers.normalize(beneficiary.getAccountNumber()));
-		var accountDefect = AccountNumbers.defect(beneficiary.getAccountNumber());
+		var accountDefect = AccountNumbers.defect(beneficiary.getAccountNumber(), AccountNumbers.Source.FORM);
 		if (accountDefect.isPresent()) {
 			throw new ValidationException("Account number " + accountDefect.get());
 		}

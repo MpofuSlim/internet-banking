@@ -1478,7 +1478,7 @@ class TransactionServiceImplTest {
 				assertThatThrownBy(() -> service.initiate(tx))
 						.isInstanceOf(ValidationException.class)
 						.hasMessageContaining("Beneficiary account '9.14E+12'")
-						.hasMessageContaining("Format the account column as Text");
+						.hasMessageContaining("Enter the full account number");
 				verify(repository, never()).saveAndFlush(any(Transaction.class));
 			}
 
