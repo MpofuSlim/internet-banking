@@ -280,6 +280,40 @@ class BeneficiaryServiceImplTest {
 					.hasMessageContaining("Bank is required");
 		}
 
+		// A saved beneficiary is reused by every future transfer, so a spreadsheet number that has lost
+		// digits ("9.14E+12") is refused before the duplicate check and before anything is stored.
+		// It fails ahead of the participant/limit lookups, hence no stubs.
+		@Test
+		void spreadsheetFormattedAccountNumberThrows() {
+			Beneficiary b = TestFixtures.rtgsBeneficiary();
+			b.setAccountNumber("9.14E+12");
+
+			assertThatThrownBy(() -> service.create(b))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Account number '9.14E+12'")
+					.hasMessageContaining("Enter the full account number");
+			verify(repository, never()).saveAndFlush(any(Beneficiary.class));
+		}
+
+		// Spacing and a trailing ".00" are repaired, and the repaired number is what the duplicate
+		// check compares (and what would be saved).
+		@Test
+		void accountNumberIsRepairedBeforeTheDuplicateCheck() {
+			Beneficiary b = TestFixtures.rtgsBeneficiary();
+			b.setAccountNumber(" 9140008952328.00 ");
+
+			when(systemSettingService.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+					anyString(), eq("9140008952328"), any(), any(), anyList())).thenReturn(true);
+			when(participantService.get(anyString()))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
+
+			assertThatThrownBy(() -> service.create(b))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("already exists");
+		}
+
 		@Test
 		void internalAccountInquiryFailureThrows() {
 			Beneficiary b = TestFixtures.internalBeneficiary();

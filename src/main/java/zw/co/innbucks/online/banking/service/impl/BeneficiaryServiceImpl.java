@@ -40,6 +40,7 @@ import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.AccountNumbers;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -458,13 +459,22 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 
 	/**
 	 * Shared validation for direct beneficiary creation (throws on violation).
-	 * Checks permission, participant, limit, and duplicate.
+	 * Checks permission, account shape, participant, limit, and duplicate.
 	 */
 	@SneakyThrows
 	private Participant validateAndGetParticipant(Beneficiary beneficiary) {
 
 		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
 			throw new ValidationException("You do not have permission to create beneficiaries");
+		}
+
+		// Same rule as a transfer: repair what a spreadsheet did, then refuse what it cannot repair BEFORE
+		// the duplicate check compares it and before it is saved for every future transfer to reuse.
+		// The mid-transfer save path needs no check: its account already passed initiate().
+		beneficiary.setAccountNumber(AccountNumbers.normalize(beneficiary.getAccountNumber()));
+		var accountDefect = AccountNumbers.defect(beneficiary.getAccountNumber(), AccountNumbers.Source.FORM);
+		if (accountDefect.isPresent()) {
+			throw new ValidationException("Account number " + accountDefect.get());
 		}
 
 		var participant = participantService.get(WebUtil.getParticipantId())

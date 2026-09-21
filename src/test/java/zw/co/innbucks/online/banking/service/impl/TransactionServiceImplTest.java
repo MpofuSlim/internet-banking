@@ -1456,6 +1456,32 @@ class TransactionServiceImplTest {
 						.hasMessageContaining("details are required");
 			}
 
+			// An account pasted from a spreadsheet in scientific notation ("9.14E+12") has already lost
+			// digits; it used to go all the way to the receiving bank, which rejected it after the
+			// client had been debited. Every transfer rail refuses it at initiation instead. (A
+			// repairable ".00" is cleaned by normalizeBeneficiaryAccount — see AccountNumbersTest.)
+			@Test
+			void rejectsSpreadsheetFormattedBeneficiaryAccount() {
+				stubInitiateScaffolding();
+				var tx = Transaction.builder()
+						.type(TranType.TRANSFER)
+						.extendedType(ExtendedType.RTGS)
+						.amount(new BigDecimal("1594.78"))
+						.currency(Currency.USD)
+						.clientId("participant-1")
+						.sourceAccountId("ACC-001")
+						.beneficiaryName("Rollett Bradley")
+						.beneficiaryAccount("9.14E+12")
+						.beneficiaryBankName("Stanbic")
+						.build();
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Beneficiary account '9.14E+12'")
+						.hasMessageContaining("Enter the full account number");
+				verify(repository, never()).saveAndFlush(any(Transaction.class));
+			}
+
 			@Test
 			void rejectsInvalidSwiftCode() {
 				stubInitiateScaffolding();

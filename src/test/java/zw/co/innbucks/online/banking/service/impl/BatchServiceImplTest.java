@@ -580,5 +580,116 @@ class BatchServiceImplTest {
 			assertThat(result.getResponseDescription()).contains("NOPE");
 			verify(transactionService, never()).postBatchTransactions(any(), any(), any());
 		}
+
+		// A salary file saved with the account column formatted as a number reached Nedbank as
+		// ":59:/11992257670.00" and was rejected AFTER the client had been debited (26 Aug 2026). The
+		// digits are intact, so the upload repairs it — along with stray spacing and a text marker — and
+		// what is posted (and shown to the approver) is the clean number.
+		@Test
+		void spreadsheetDamageIsRepairedBeforePosting() {
+			MockMultipartFile csv = csvFile(
+					"beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ "607995,11992257670.00,Rollett Bradley,salary,1594.78\n"
+							+ "607995,9140000 996202,Jane Doe,salary,100.00\n"
+							+ "607995,'8740103636800,John Doe,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+			when(repository.saveAndFlush(any(Batch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			ArgumentCaptor<Batch> posted = ArgumentCaptor.forClass(Batch.class);
+
+			ActionResponseDto result = service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.RTGS_TRANSFER, "BANK", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.of(Currency.USD), false);
+
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.SUCCESS);
+			verify(transactionService).postBatchTransactions(posted.capture(), any(), any());
+			assertThat(posted.getValue().getRtgsTransferEntries())
+					.extracting("beneficiaryAccount")
+					.containsExactly("11992257670", "9140000996202", "8740103636800");
+		}
+
+		// Scientific notation has already lost digits — nothing can recover the account, so the file
+		// goes back to the uploader with the row named. The upload is the only point before approval
+		// where the person who can fix the file is on screen.
+		@Test
+		void scientificNotationAccountRejectsRtgsUploadNamingTheRow() {
+			MockMultipartFile csv = csvFile(
+					"beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ "607995,0432617931220,Ncube Maud,salary,100.00\n"
+							+ "607995,9.14E+12,Rollett Bradley,salary,1594.78\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+
+			ActionResponseDto result = service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.RTGS_TRANSFER, "BANK", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.of(Currency.USD), false);
+
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(result.getResponseDescription())
+					.startsWith("Row 3: Beneficiary account '9.14E+12'")
+					.contains("Format the account column as Text");
+			verify(repository, never()).saveAndFlush(any(Batch.class));
+			verify(transactionService, never()).postBatchTransactions(any(), any(), any());
+		}
+
+		// A name in the account column is a file whose columns are shifted. The repair step removes the
+		// space first, so what the guard sees is "RollettBradley" — a plausible alphanumeric account
+		// except that it has no digit, which is what refuses it.
+		@Test
+		void nameInTheAccountColumnRejectsTheUploadNamingTheRow() {
+			MockMultipartFile csv = csvFile(
+					"beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ "607995,Rollett Bradley,0432617931220,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+
+			ActionResponseDto result = service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.RTGS_TRANSFER, "BANK", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.of(Currency.USD), false);
+
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(result.getResponseDescription())
+					.startsWith("Row 2: Beneficiary account 'RollettBradley' has no digits")
+					.contains("template's order");
+			verify(repository, never()).saveAndFlush(any(Batch.class));
+			verify(transactionService, never()).postBatchTransactions(any(), any(), any());
+		}
+
+		// An amount in the account column (real decimals) is not repairable either. Internal batches are
+		// covered the same as RTGS/ZIPIT.
+		@Test
+		void realDecimalsInAccountRejectInternalUpload() {
+			MockMultipartFile csv = csvFile(
+					"beneficiary_account,narration,amount\n"
+							+ "287.5,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+
+			ActionResponseDto result = service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.INTERNAL_TRANSFER, "None", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.of(Currency.ZWG), false);
+
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(result.getResponseDescription()).startsWith("Row 2: Beneficiary account '287.5'");
+			verify(transactionService, never()).postBatchTransactions(any(), any(), any());
+		}
+
+		// The source column on a multi-source file is an account too, and Excel mangles it the same way.
+		@Test
+		void mangledSourceAccountRejectsMultiSourceUpload() {
+			MockMultipartFile csv = csvFile(
+					"source_account,beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ ":0155578956601,607995,2000000002,Jane Doe,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+
+			ActionResponseDto result = service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.RTGS_TRANSFER, "BANK", DebitMode.INDIVIDUAL,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.of(Currency.USD), true);
+
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(result.getResponseDescription())
+					.startsWith("Row 2: Source account ':0155578956601'")
+					.contains("characters that cannot be part of an account number");
+			verify(transactionService, never()).postBatchTransactions(any(), any(), any());
+		}
 	}
 }

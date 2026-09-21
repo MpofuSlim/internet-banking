@@ -72,6 +72,7 @@ import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.util.AccountNumbers;
 import zw.co.innbucks.online.banking.util.MsisdnUtil;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
@@ -870,10 +871,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	private static final BigDecimal PAYMENT_MIN_AMOUNT = new BigDecimal("0.50");
 	private static final BigDecimal PAYMENT_MAX_AMOUNT = new BigDecimal("500");
 
-	// Every whitespace character (ASCII or Unicode separator) plus invisible format characters
-	// (zero-width marks, BOM) — nothing an account identifier may legitimately contain.
-	private static final Pattern ACCOUNT_NOISE = Pattern.compile("[\\s\\p{Z}\\p{Cf}]");
-
 	/**
 	 * Account identifiers never contain whitespace, but values pasted from emails and spreadsheets
 	 * arrive with stray spaces — including invisible ones (NBSP, zero-width) — which the receiving
@@ -881,13 +878,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	 * account of " 4827…"). Strip them up front so the number the approver sees is the number the
 	 * rails accept. The JSON boundary (JacksonConfig) already trims the edges of every incoming
 	 * string; this belt also removes INTERIOR spacing (e.g. an IBAN pasted in display groups) and
-	 * covers beneficiary-sourced values saved before the boundary sanitizer existed.
+	 * covers beneficiary-sourced values saved before the boundary sanitizer existed. The SHAPE of
+	 * what is left is judged in validateTransaction, once the rail is known. The repair runs on
+	 * PAYMENT references too (a ZIMRA assessment number, an airtime msisdn) although the shape check
+	 * does not: none of those formats can end in ".0" or start with a text marker, so the repair is
+	 * a no-op there — deliberate, so a pasted reference loses its stray spacing the same way.
 	 */
 	private void normalizeBeneficiaryAccount(Transaction transaction) {
-		if (StringUtils.hasText(transaction.getBeneficiaryAccount())) {
-			transaction.setBeneficiaryAccount(
-					ACCOUNT_NOISE.matcher(transaction.getBeneficiaryAccount()).replaceAll(""));
-		}
+		transaction.setBeneficiaryAccount(AccountNumbers.normalize(transaction.getBeneficiaryAccount()));
 	}
 
 	/**
@@ -911,6 +909,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	private void validateTransaction(Transaction transaction, Currency sourceAccountCurrency) {
 		if (transaction.getAmount() == null || transaction.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
 			throw new ValidationException("Amount must be greater than 0");
+		}
+
+		// Every transfer rail (bank account, wallet msisdn, IBAN) takes a destination the user typed or
+		// pasted; a spreadsheet-mangled one ("11992257670.00", "9.14E+12") used to pass straight to the
+		// rails and bounce after the debit. Payments are excluded: their "account" is a provider
+		// reference (a ZIMRA assessment number, an airtime msisdn) with its own format rules.
+		if (TranType.TRANSFER == transaction.getType()) {
+			var accountDefect = AccountNumbers.defect(transaction.getBeneficiaryAccount(), AccountNumbers.Source.FORM);
+			if (accountDefect.isPresent()) {
+				throw new ValidationException("Beneficiary account " + accountDefect.get());
+			}
 		}
 
 		if (ExtendedType.PAYMENT == transaction.getExtendedType()

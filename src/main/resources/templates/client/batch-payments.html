@@ -234,7 +234,10 @@
                             <input type="file" class="form-control form-control-light" name="batchCsvFile"
                                    id="batchCsvFile" required
                                    accept=".csv, text/csv, application/vnd.ms-excel, application/csv">
-                            <span class="invalid-feedback">Please upload a CSV file.</span>
+                            <!-- Also carries a server-side row error (a bad account on row N): a toast alone
+                                 auto-hides before a two-sentence instruction can be read, so the message
+                                 stays on the field until a new file is chosen. -->
+                            <span class="invalid-feedback" id="batchCsvFileError">Please upload a CSV file.</span>
                         </div>
                     </div>
                     <div class="modal-footer">
