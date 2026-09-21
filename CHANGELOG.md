@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-09-21
+
 ### Fixed
 - Account numbers damaged by a spreadsheet are repaired where possible and refused otherwise, before anything is approved or paid
   - A file whose account column was saved as a number arrives with the accounts rewritten: "11992257670.00", or "9.14E+12" with the digits lost. Until now such a file uploaded, was approved and debited, and the receiving bank rejected the credit days later
@@ -1185,7 +1187,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.9...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.3.0...HEAD
+[1.3.0]: https://github.com/innbucks/online-banking/compare/1.2.9...1.3.0
 [1.2.9]: https://github.com/innbucks/online-banking/compare/1.2.8...1.2.9
 [1.2.8]: https://github.com/innbucks/online-banking/compare/1.2.7...1.2.8
 [1.2.7]: https://github.com/innbucks/online-banking/compare/1.2.6...1.2.7
