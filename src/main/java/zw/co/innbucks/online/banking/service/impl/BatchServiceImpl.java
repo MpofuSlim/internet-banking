@@ -665,8 +665,8 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 	private Optional<ActionResponseDto> rowAccountDefect(int index, String sourceAccount, String beneficiaryAccount) {
 
-		var reason = AccountNumbers.defect(sourceAccount).map(defect -> "Source account " + defect)
-				.or(() -> AccountNumbers.defect(beneficiaryAccount).map(defect -> "Beneficiary account " + defect));
+		var reason = AccountNumbers.defect(sourceAccount, AccountNumbers.Source.FILE).map(defect -> "Source account " + defect)
+				.or(() -> AccountNumbers.defect(beneficiaryAccount, AccountNumbers.Source.FILE).map(defect -> "Beneficiary account " + defect));
 
 		// The header is line 1, so index + 2 is the row number the uploader sees in their spreadsheet —
 		// the same numbering CsvUploadErrors uses for a parse failure.

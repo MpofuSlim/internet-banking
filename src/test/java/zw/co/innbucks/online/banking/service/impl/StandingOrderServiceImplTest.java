@@ -8,6 +8,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -284,7 +285,7 @@ class StandingOrderServiceImplTest {
 			assertThatThrownBy(() -> service.initiate(order))
 					.isInstanceOf(ValidationException.class)
 					.hasMessageContaining("Beneficiary account '9.14E+12'")
-					.hasMessageContaining("Format the account column as Text");
+					.hasMessageContaining("Enter the full account number");
 			verify(repository, never()).saveAndFlush(any(StandingOrder.class));
 		}
 
@@ -722,6 +723,52 @@ class StandingOrderServiceImplTest {
 			assertThat(order.getConsecutiveFailures()).isZero();
 			assertThat(order.getCurrentRetryCount()).isZero();
 			assertThat(order.getNextMonthlyDate()).isEqualTo(originalMonthly.plusMonths(1));
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.ACTIVE);
+		}
+
+		// An order saved before the account guard existed is the template for every occurrence, and
+		// nothing downstream can repair "9.14E+12". It is paused before any row is written or money
+		// moves — not retried, since no retry can succeed — and the initiator is told why.
+		@Test
+		void legacyOrderWithDamagedBeneficiaryAccountIsPausedBeforeAnyMoneyMoves() {
+			stubLockAcquired();
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
+			order.setBeneficiaryAccount("9.14E+12");
+			int occurrencesBefore = order.getCompletedOccurrences();
+
+			when(repository.findById(order.getId())).thenReturn(Optional.of(order));
+			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
+			when(userService.get(anyString())).thenReturn(Optional.of(TestFixtures.user()));
+
+			service.executeOrder(order);
+
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.PAUSED);
+			assertThat(order.getCompletedOccurrences()).isEqualTo(occurrencesBefore);
+			assertThat(order.getCurrentRetryCount()).isZero();
+			verify(transactionRepository, never()).save(any(Transaction.class));
+			verify(transactionService, never()).processApprovedTransaction(any());
+		}
+
+		// A legacy order whose account carries only what normalize repairs (spacing, ".00") still runs,
+		// and the occurrence carries the repaired number — the one the rails accept.
+		@Test
+		void legacyOrderWithRepairableBeneficiaryAccountRunsWithTheRepairedNumber() {
+			stubLockAcquired();
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
+			order.setBeneficiaryAccount(" 11992257670.00 ");
+
+			when(repository.findById(order.getId())).thenReturn(Optional.of(order));
+			when(transactionRepository.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			Transaction processed = TestFixtures.transferTransaction();
+			processed.setResponseCode("000");
+			when(transactionService.processApprovedTransaction(any())).thenReturn(processed);
+			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.executeOrder(order);
+
+			ArgumentCaptor<Transaction> saved = ArgumentCaptor.forClass(Transaction.class);
+			verify(transactionRepository).save(saved.capture());
+			assertThat(saved.getValue().getBeneficiaryAccount()).isEqualTo("11992257670");
 			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.ACTIVE);
 		}
 

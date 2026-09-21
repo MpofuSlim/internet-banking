@@ -633,6 +633,28 @@ class BatchServiceImplTest {
 			verify(transactionService, never()).postBatchTransactions(any(), any(), any());
 		}
 
+		// A name in the account column is a file whose columns are shifted. The repair step removes the
+		// space first, so what the guard sees is "RollettBradley" — a plausible alphanumeric account
+		// except that it has no digit, which is what refuses it.
+		@Test
+		void nameInTheAccountColumnRejectsTheUploadNamingTheRow() {
+			MockMultipartFile csv = csvFile(
+					"beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ "607995,Rollett Bradley,0432617931220,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+
+			ActionResponseDto result = service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.RTGS_TRANSFER, "BANK", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.of(Currency.USD), false);
+
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(result.getResponseDescription())
+					.startsWith("Row 2: Beneficiary account 'RollettBradley' has no digits")
+					.contains("template's order");
+			verify(repository, never()).saveAndFlush(any(Batch.class));
+			verify(transactionService, never()).postBatchTransactions(any(), any(), any());
+		}
+
 		// An amount in the account column (real decimals) is not repairable either. Internal batches are
 		// covered the same as RTGS/ZIPIT.
 		@Test

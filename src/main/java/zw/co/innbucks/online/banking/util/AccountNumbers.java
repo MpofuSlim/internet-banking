@@ -18,6 +18,15 @@ import java.util.regex.Pattern;
  */
 public final class AccountNumbers {
 
+	/**
+	 * Where the value came from — it decides the remedy a refusal names. A file's fix is in the
+	 * spreadsheet ("format the column as Text"); telling someone who typed into a form to re-save a
+	 * file they never uploaded sends them looking for one.
+	 */
+	public enum Source {
+		FILE, FORM
+	}
+
 	// Every whitespace character (ASCII or Unicode separator) plus invisible format characters
 	// (zero-width marks, BOM) — nothing an account identifier may legitimately contain.
 	private static final Pattern NOISE = Pattern.compile("[\\s\\p{Z}\\p{Cf}]");
@@ -40,6 +49,11 @@ public final class AccountNumbers {
 	// have been accepted on the rails). Anything else — a '.', a quote, a colon, a text marker — is
 	// never part of an account.
 	private static final Pattern ACCEPTED = Pattern.compile("^\\+?[A-Za-z0-9-]+$");
+
+	// Every account on every rail carries at least one digit. A value with none is a name that has
+	// landed in the account column (the file's columns are shifted) — and once normalize has removed
+	// the space from "Rollett Bradley" it would otherwise pass as an alphanumeric account.
+	private static final Pattern ANY_DIGIT = Pattern.compile("\\d");
 
 	private static final int MAX_VALUE_PREVIEW = 40;
 
@@ -64,25 +78,40 @@ public final class AccountNumbers {
 	}
 
 	/**
-	 * Why the value cannot be an account identifier, worded for the person who entered it, or empty
-	 * when it can. Blank is not judged here — whether the field is required belongs to the caller.
-	 * Callers pass the value through {@link #normalize} first; what that repairs is never refused.
+	 * Why the value cannot be an account identifier, worded for the person who entered it and ending
+	 * with what they can do about it, or empty when it can. Blank is not judged here — whether the
+	 * field is required belongs to the caller. Callers pass the value through {@link #normalize}
+	 * first; what that repairs is never refused.
 	 */
-	public static Optional<String> defect(String account) {
+	public static Optional<String> defect(String account, Source source) {
 
 		if (!StringUtils.hasText(account)) {
 			return Optional.empty();
 		}
+		// Short enough to read before a toast auto-hides, and each names the fix, not just the fault.
 		if (SPREADSHEET_NUMBER.matcher(account).matches()) {
-			// Short enough to read before a toast auto-hides, and it names the fix, not just the fault.
 			return Optional.of(String.format(
-					"'%s' is a spreadsheet number, not an account number, and its digits are lost. "
-							+ "Format the account column as Text, enter the account again and save the file.",
-					preview(account)));
+					"'%s' is a spreadsheet number, not an account number, and its digits are lost. %s",
+					preview(account),
+					source == Source.FILE
+							? "Format the account column as Text, enter the account again and save the file."
+							: "Enter the full account number."));
 		}
 		if (!ACCEPTED.matcher(account).matches()) {
 			return Optional.of(String.format(
-					"'%s' contains characters that cannot be part of an account number.", preview(account)));
+					"'%s' contains characters that cannot be part of an account number. %s",
+					preview(account),
+					source == Source.FILE
+							? "Correct it in the file and upload the file again."
+							: "Enter the account number again."));
+		}
+		if (!ANY_DIGIT.matcher(account).find()) {
+			return Optional.of(String.format(
+					"'%s' has no digits, so it cannot be an account number. %s",
+					preview(account),
+					source == Source.FILE
+							? "Check that the file's columns are in the template's order."
+							: "Enter the account number again."));
 		}
 		return Optional.empty();
 	}

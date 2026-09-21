@@ -879,7 +879,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	 * rails accept. The JSON boundary (JacksonConfig) already trims the edges of every incoming
 	 * string; this belt also removes INTERIOR spacing (e.g. an IBAN pasted in display groups) and
 	 * covers beneficiary-sourced values saved before the boundary sanitizer existed. The SHAPE of
-	 * what is left is judged in validateTransaction, once the rail is known.
+	 * what is left is judged in validateTransaction, once the rail is known. The repair runs on
+	 * PAYMENT references too (a ZIMRA assessment number, an airtime msisdn) although the shape check
+	 * does not: none of those formats can end in ".0" or start with a text marker, so the repair is
+	 * a no-op there — deliberate, so a pasted reference loses its stray spacing the same way.
 	 */
 	private void normalizeBeneficiaryAccount(Transaction transaction) {
 		transaction.setBeneficiaryAccount(AccountNumbers.normalize(transaction.getBeneficiaryAccount()));
@@ -913,7 +916,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// rails and bounce after the debit. Payments are excluded: their "account" is a provider
 		// reference (a ZIMRA assessment number, an airtime msisdn) with its own format rules.
 		if (TranType.TRANSFER == transaction.getType()) {
-			var accountDefect = AccountNumbers.defect(transaction.getBeneficiaryAccount());
+			var accountDefect = AccountNumbers.defect(transaction.getBeneficiaryAccount(), AccountNumbers.Source.FORM);
 			if (accountDefect.isPresent()) {
 				throw new ValidationException("Beneficiary account " + accountDefect.get());
 			}

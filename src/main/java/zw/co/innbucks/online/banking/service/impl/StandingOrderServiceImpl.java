@@ -135,7 +135,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 		// never through the transfer form's validation — so the destination is judged HERE, once, or a
 		// spreadsheet-mangled account would be paid to month after month.
 		order.setBeneficiaryAccount(AccountNumbers.normalize(order.getBeneficiaryAccount()));
-		var accountDefect = AccountNumbers.defect(order.getBeneficiaryAccount());
+		var accountDefect = AccountNumbers.defect(order.getBeneficiaryAccount(), AccountNumbers.Source.FORM);
 		if (accountDefect.isPresent()) {
 			throw new ValidationException("Beneficiary account " + accountDefect.get());
 		}
@@ -446,6 +446,22 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			return;
 		}
 
+		// An order set up before the account guard existed may carry a destination the rails will
+		// reject ("9.14E+12" — the digits are gone). Setup is the gate for new orders, but the stored
+		// order is the template for every occurrence, so a legacy one is judged here too. No retry can
+		// succeed, so it is paused on the spot — before a row is written or any money moves — and the
+		// initiator is told why; resuming it hits the same guard until the order is re-created.
+		var accountDefect = AccountNumbers.defect(
+				AccountNumbers.normalize(order.getBeneficiaryAccount()), AccountNumbers.Source.FORM);
+		if (accountDefect.isPresent()) {
+			log.error("Standing order {} paused: beneficiary account {}", order.getId(), accountDefect.get());
+			order.setStatus(StandingOrderStatus.PAUSED);
+			put(order);
+			notifyInitiator(order, "Standing Order Auto-Paused",
+					getStandingOrderAutoPausedEmailNotification(order, "Beneficiary account " + accountDefect.get()));
+			return;
+		}
+
 		try {
 			Transaction transaction = buildTransactionFromTemplate(order);
 
@@ -687,7 +703,9 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 				.sourceAccount(order.getSourceAccount())
 				.sourceAccountName(order.getSourceAccountName())
 				.sourceAccountId(order.getSourceAccountId())
-				.beneficiaryAccount(order.getBeneficiaryAccount())
+				// Repaired, not raw: an order saved before the guard existed may still carry the spacing
+				// or ".00" that setup now strips, and the rails reject those after the debit.
+				.beneficiaryAccount(AccountNumbers.normalize(order.getBeneficiaryAccount()))
 				.beneficiaryName(order.getBeneficiaryName())
 				.beneficiaryBankName(order.getBeneficiaryBankName())
 				.beneficiaryBankId(order.getBeneficiaryBankId())
