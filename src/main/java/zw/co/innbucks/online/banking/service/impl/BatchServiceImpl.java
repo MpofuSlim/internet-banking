@@ -48,6 +48,7 @@ import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.AccountNumbers;
 import zw.co.innbucks.online.banking.util.CsvUploadErrors;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -493,6 +494,13 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			return branchValidation.get();
 		}
 
+		// Refuse a spreadsheet-mangled account number here, where the uploader can fix the file. Left
+		// alone it is approved, debited and only then bounced by the receiving bank.
+		var accountValidation = validateEntryAccounts(batch, batchType);
+		if (accountValidation.isPresent()) {
+			return accountValidation.get();
+		}
+
 		batch = this.post(batch);
 
 		//initiate action
@@ -612,6 +620,60 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 						"Unknown %s branch code '%s' for account %s. Use a branch code from the template's reference list, "
 								+ "or leave it blank to derive it from the account number.", side, branchCode, account))
 				.build();
+	}
+
+	/**
+	 * Repairs every account in the file (spacing, a text marker, a trailing ".00"), then refuses the upload on the first
+	 * account that still cannot be one — the "9.14E+12" a spreadsheet leaves once it has thrown digits away, or a name in
+	 * the account column. Covers the beneficiary account on every batch type and the source account on multi-source
+	 * rows. Rows that fail isValidRequest are skipped here because the posting step skips them too.
+	 */
+	private Optional<ActionResponseDto> validateEntryAccounts(Batch batch, BatchType batchType) {
+
+		if (BatchType.INTERNAL_TRANSFER == batchType) {
+			var entries = batch.getInternalTransferEntries();
+			for (int i = 0; i < entries.size(); i++) {
+				var entry = entries.get(i);
+				entry.setSourceAccount(AccountNumbers.normalize(entry.getSourceAccount()));
+				entry.setBeneficiaryAccount(AccountNumbers.normalize(entry.getBeneficiaryAccount()));
+				if (!entry.isValidRequest()) {
+					continue;
+				}
+				var defect = rowAccountDefect(i, entry.getSourceAccount(), entry.getBeneficiaryAccount());
+				if (defect.isPresent()) {
+					return defect;
+				}
+			}
+			return Optional.empty();
+		}
+
+		var entries = batch.getRtgsTransferEntries();
+		for (int i = 0; i < entries.size(); i++) {
+			var entry = entries.get(i);
+			entry.setSourceAccount(AccountNumbers.normalize(entry.getSourceAccount()));
+			entry.setBeneficiaryAccount(AccountNumbers.normalize(entry.getBeneficiaryAccount()));
+			if (!entry.isValidRequest()) {
+				continue;
+			}
+			var defect = rowAccountDefect(i, entry.getSourceAccount(), entry.getBeneficiaryAccount());
+			if (defect.isPresent()) {
+				return defect;
+			}
+		}
+		return Optional.empty();
+	}
+
+	private Optional<ActionResponseDto> rowAccountDefect(int index, String sourceAccount, String beneficiaryAccount) {
+
+		var reason = AccountNumbers.defect(sourceAccount).map(defect -> "Source account " + defect)
+				.or(() -> AccountNumbers.defect(beneficiaryAccount).map(defect -> "Beneficiary account " + defect));
+
+		// The header is line 1, so index + 2 is the row number the uploader sees in their spreadsheet —
+		// the same numbering CsvUploadErrors uses for a parse failure.
+		return reason.map(text -> ActionResponseDto.builder()
+				.responseCode(ResponseCodes.INVALID_REQUEST)
+				.responseDescription(String.format("Row %d: %s", index + 2, text))
+				.build());
 	}
 
 	@Override

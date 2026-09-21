@@ -49,6 +49,7 @@ import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.AccountNumbers;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -128,6 +129,15 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 		// while its page is hidden, so withdraw the feature only after the client's orders are dealt with.
 		if (!clientFeatureService.isEnabled(ClientFeature.STANDING_ORDERS, participant)) {
 			throw new ValidationException("Standing orders are not available on this profile");
+		}
+
+		// Every occurrence is built from this order and saved directly (buildTransactionFromTemplate),
+		// never through the transfer form's validation — so the destination is judged HERE, once, or a
+		// spreadsheet-mangled account would be paid to month after month.
+		order.setBeneficiaryAccount(AccountNumbers.normalize(order.getBeneficiaryAccount()));
+		var accountDefect = AccountNumbers.defect(order.getBeneficiaryAccount());
+		if (accountDefect.isPresent()) {
+			throw new ValidationException("Beneficiary account " + accountDefect.get());
 		}
 
 		validateSchedule(order);

@@ -46,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Since 1.1.4 the health check was sent to the login page, so every instance showed as "Unauthorized" and nobody could tell a healthy node from a dead one
   - Only the health and info checks are open; every other diagnostic page stays closed to everyone, exactly as the earlier security tightening intended
   - Existing environments: the accompanying configuration change (online-banking in config-vault) narrows what is published to those two checks and reports health as up/down only — switch the detail back on temporarily when an environment needs debugging
+- Account numbers damaged by a spreadsheet are repaired where possible and refused otherwise, before anything is approved or paid
+  - A file whose account column was saved as a number arrives with the accounts rewritten: "11992257670.00", or "9.14E+12" with the digits lost. Until now such a file uploaded, was approved and debited, and the receiving bank rejected the credit days later
+  - A trailing ".00", stray spaces and a leading quote mark are cleaned off on upload, so the batch goes through and the approver sees the clean number. Nothing is changed after approval
+  - An account whose digits are already lost ("9.14E+12") or that is plainly not an account (an amount, a name) stops the upload, naming the row and what to do ("format the account column as Text, enter the account again and save the file"); the message stays under the file field until a new file is chosen, and nothing is submitted for approval. The same applies to the source account column on a multi-source file
+  - The transfer form, the Beneficiaries page and standing-order setup clean and refuse account numbers the same way, so a damaged one cannot be saved for reuse or paid to every month
 
 ## [1.2.9] - 2026-09-07
 

@@ -328,6 +328,19 @@ public ResponseEntity<?> uploadBatch(@RequestParam("file") MultipartFile file,
 }
 ```
 
+⚠️ **Every account that arrives from a file or a form goes through `AccountNumbers`** (`util/`):
+`normalize` REPAIRS what is unambiguous (visible/invisible spacing, a leading `'`/`` ` `` text marker, a
+trailing `.00` — the digits are intact, so refusing it only bounces the client back to Excel), then
+`defect` REFUSES what cannot be repaired (`9.14E+12` has already LOST digits; `287.5` is an amount) and
+any other stray character. The repaired number is what the approver sees — nothing changes after approval.
+Four entry points, ONE rule: `validateEntryAccounts` on batch upload (beneficiary
+account on every batch type + the source column on multi-source rows, with a row number), `validateTransaction`
+on every `TranType.TRANSFER` (payments are excluded — a ZIMRA assessment number is not an account),
+`validateAndGetParticipant` on beneficiary creation, and `StandingOrderServiceImpl.initiate` (each occurrence
+is built from the stored order and saved DIRECTLY, never through the transfer form — so setup is the only gate). Nothing downstream can repair these — a salary file with
+17 such rows was debited and bounced by Nedbank days later (26 Aug 2026) — so a new account-bearing input MUST
+call both, and NEVER widen `ACCEPTED` without checking the rails accept the new character.
+
 ### Notification Emails — free text and deep links
 Bodies are hand-built HTML strings in `ServiceUtils`. Two rules, both load-bearing:
 

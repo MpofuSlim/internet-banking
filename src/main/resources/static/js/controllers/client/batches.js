@@ -1,6 +1,6 @@
 let batchUploadModal, batchUploadForm, accountVerificationSwitch, bulkDebitSwitch, includeBeneficiaryDetailsSwitch;
 let csvFileInput, sourceAccountInput, batchReferenceInput, batchTypeInput, batchImttWaiverReasonInput;
-let formResetBtn, formSubmitBtn;
+let formResetBtn, formSubmitBtn, csvFileDefaultFeedback;
 let batchDataTableInstance;
 
 const setup = {
@@ -14,6 +14,7 @@ const setup = {
         formResetBtn = $('#formResetBtn');
         formSubmitBtn = $('#formSubmitBtn');
         csvFileInput = $('#batchCsvFile');
+        csvFileDefaultFeedback = $('#batchCsvFileError').text();
         accountVerificationSwitch = $('#accountVerificationSwitch');
         bulkDebitSwitch = $('#bulkDebitSwitch');
         includeBeneficiaryDetailsSwitch = $('#includeBeneficiaryDetailsSwitch');
@@ -78,7 +79,10 @@ const setup = {
             batchImttWaiverReasonInput.value = "";
             batchTypeInput.value = "";
             csvFileInput.val('');
-        })
+            events.clearFileError();
+        });
+        // A new file is the fix for a row error, so choosing one clears the old message.
+        csvFileInput.on('change', events.clearFileError);
     }
 }
 
@@ -161,6 +165,13 @@ const events = {
                     redirectToUrl(`/batch-payments/${response.resourceId}`);
                 } else {
                     displayToaster('Request failed', response.responseDescription, 'error');
+                    // The refusal names a row and what to do about it — too long to read before the
+                    // toast auto-hides, so it also stays on the file field until a new file is chosen.
+                    // Drop the browser-validation state first: `.was-validated :valid` outranks
+                    // `.is-invalid`, so the field would keep its green border under a red message.
+                    // HSBsValidation puts the class back on the next submit.
+                    batchUploadForm.removeClass('was-validated');
+                    showFieldError('batchCsvFile', response.responseDescription);
                 }
             },
             error: function (xhr) {
@@ -171,7 +182,10 @@ const events = {
                 disableFormSubmit(false, formResetBtn);
             }
         });
-
+    },
+    clearFileError: () => {
+        csvFileInput.removeClass('is-invalid');
+        $('#batchCsvFileError').text(csvFileDefaultFeedback);
     }
 }
 
