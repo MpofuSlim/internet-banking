@@ -270,6 +270,24 @@ class StandingOrderServiceImplTest {
 					.hasMessageContaining("MONTHLY");
 		}
 
+		// Each occurrence is built from the stored order and saved directly, bypassing the transfer
+		// form's checks — so a spreadsheet number that has lost digits is refused at setup, once,
+		// rather than paid to every month.
+		@Test
+		void spreadsheetFormattedBeneficiaryAccountThrows() {
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
+
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.INITIATED);
+			order.setBeneficiaryAccount("9.14E+12");
+
+			assertThatThrownBy(() -> service.initiate(order))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Beneficiary account '9.14E+12'")
+					.hasMessageContaining("Format the account column as Text");
+			verify(repository, never()).saveAndFlush(any(StandingOrder.class));
+		}
+
 		@Test
 		void startDateBeforeNextBusinessDayThrows() {
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
