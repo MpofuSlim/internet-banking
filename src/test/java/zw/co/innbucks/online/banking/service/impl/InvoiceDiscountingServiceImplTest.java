@@ -1307,6 +1307,7 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(invoice.getBankChargeAmount()).isEqualByComparingTo("3.16");
 			assertThat(invoice.resolveBankCharge()).isEqualByComparingTo("3.16");
 			assertThat(invoice.getBankAvailableBalance()).isEqualByComparingTo("9999.99");
+			assertThat(invoice.getBankNetDisbursementAmount()).isEqualByComparingTo("76.84");
 			assertThat(invoice.getDisbursementReference()).isEqualTo("778899:42");
 			assertThat(invoice.getExternalReference()).isEqualTo("2026000178");
 			assertThat(invoice.getLoanAccount()).isEqualTo("010050122160002");
@@ -1417,6 +1418,43 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(invoice.getExternalStatus())
 					.isEqualTo(InvoiceDiscountingServiceImpl.BR_STAGE_APPLIED);
 			assertThat(invoice.getResponseDescription()).contains("BR timeout");
+		}
+
+		/**
+		 * The D14 path (2026-09-22): a transfer that fails AFTER the sanction must keep the net the bank
+		 * returned, because the retry resumes past the sanction and pays whatever net it is handed —
+		 * v3 reports the account balance as 0.00, so a retry without the net was refused for ever.
+		 */
+		@Test
+		void sanctionedFailureKeepsTheBankNetForTheRetry() {
+
+			var invoice = boApprovedInvoice();
+			stubQueue(invoice);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
+
+			var response = new TransactionDto();
+			response.setResponseCode("002");
+			response.setResponseDescription("Insufficient Funds");
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+					.thenReturn(response);
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.of(
+					OverdraftFacilityDetailsDto.builder()
+							.applicationId("2026000226").sanctioned(true)
+							.approvedLimit(new BigDecimal("2000.00"))
+							.chargeAmount(new BigDecimal("89.40"))
+							.netDisbursementAmount(new BigDecimal("1910.60"))
+							.availableBalance(BigDecimal.ZERO)
+							.build()));
+
+			service.processPendingDisbursements();
+
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.SUBMITTED);
+			assertThat(invoice.getExternalStatus())
+					.isEqualTo(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED);
+			assertThat(invoice.getBankNetDisbursementAmount()).isEqualByComparingTo("1910.60");
+			assertThat(invoice.getBankChargeAmount()).isEqualByComparingTo("89.40");
+			assertThat(invoice.resolveBankNet()).isEqualByComparingTo("1910.60");
 		}
 
 		@Test

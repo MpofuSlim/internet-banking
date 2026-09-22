@@ -441,7 +441,7 @@
                                         </li>
                                         <!-- The sanction's read-back (D4): the limit BR approved on the application and
                                              the charge it deducted. The disbursed figure below is the balance transferred. -->
-                                        <li class="list-group-item text-dark" th:if="${invoice.bankAvailableBalance != null}">
+                                        <li class="list-group-item text-dark" th:if="${invoice.bankAvailableBalance != null or invoice.bankApprovedLimit != null or invoice.bankChargeAmount != null or invoice.bankNetDisbursementAmount != null}">
                                             <div class="row gy-3">
                                                 <div class="col-6" th:if="${invoice.bankApprovedLimit != null}">
                                                     <span class="text-muted small d-block mb-1">Sanctioned</span>
@@ -449,7 +449,7 @@
                                                 </div>
                                                 <div class="col-6">
                                                     <span class="text-muted small d-block mb-1">Charge Deducted</span>
-                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.bankChargeAmount != null ? invoice.bankChargeAmount : invoice.amount.subtract(invoice.bankAvailableBalance), invoice.currency?.name())}"></span>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.bankChargeAmount != null ? invoice.bankChargeAmount : (invoice.bankAvailableBalance != null ? invoice.amount.subtract(invoice.bankAvailableBalance) : null), invoice.currency?.name())}"></span>
                                                 </div>
                                             </div>
                                         </li>

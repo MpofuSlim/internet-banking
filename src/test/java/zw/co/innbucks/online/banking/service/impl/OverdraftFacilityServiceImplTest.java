@@ -162,6 +162,8 @@ class OverdraftFacilityServiceImplTest {
 		 * D4 (2026-09-16): BR deducts ONE flat percent at sanction and returns the balance. The percent is
 		 * the pricing snapshot the supplier was quoted (discount + fee over the amount), and the expected
 		 * net rides with it so the integration can refuse a balance that differs from what was shown.
+		 * Four decimals (2026-09-22): at two, 3.9467 % went as 3.95 % and the bank charged 59.25 against
+		 * the 59.20 the supplier was shown.
 		 */
 		@Test
 		void sendsTheQuotedChargeAsOnePercentAndTheExpectedNet() {
@@ -183,10 +185,107 @@ class OverdraftFacilityServiceImplTest {
 			org.mockito.Mockito.verify(bankClient).postTransaction(captor.capture());
 			var details = (zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto)
 					captor.getValue().getAdditionalData().get(OverdraftFacilityServiceImpl.DETAILS_KEY);
-			// (21.70 + 37.50) / 1500 = 3.9466…% → 3.95; 1500 − 1500 × 3.95% = 1440.75
-			assertThat(details.getUpfrontChargePercent()).isEqualByComparingTo("3.95");
-			assertThat(details.getExpectedNet()).isEqualByComparingTo("1440.75");
+			// (21.70 + 37.50) / 1500 = 3.94666…% → 3.9467; 1500 − 1500 × 3.9467 % = 1500 − 59.20 = 1440.80,
+			// exactly the net the supplier was quoted
+			assertThat(details.getUpfrontChargePercent()).isEqualByComparingTo("3.9467");
+			assertThat(details.getExpectedNet()).isEqualByComparingTo("1440.80");
 			assertThat(details.getLoanAccountId()).isEqualTo("010060137450001");
+		}
+
+		/**
+		 * A retry after a failed transfer resumes past the sanction, so the integration pays whatever net
+		 * the caller hands it. v3 returns the account balance as 0.00 beside a real net; a resume that
+		 * carried only the balance was refused on every attempt (2026-09-22) — the net must ride along.
+		 */
+		@Test
+		void resumedAttemptCarriesTheSanctionedNetAndCharge() {
+			var invoice = new Invoice();
+			invoice.setInvoiceNumber("INV1");
+			invoice.setAmount(new BigDecimal("2000.00"));
+			invoice.setCurrency(Currency.USD);
+			invoice.setDueDate(LocalDate.of(2026, 11, 21));
+			invoice.setReference("REF1");
+			invoice.setSettlementAccount("ACC1");
+			invoice.setLoanAccount("010061056050001");
+			invoice.setExternalReference("2026000226");
+			invoice.setExternalStatus(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED);
+			invoice.setBankApprovedLimit(new BigDecimal("2000.00"));
+			invoice.setBankChargeAmount(new BigDecimal("89.40"));
+			invoice.setBankAvailableBalance(BigDecimal.ZERO);
+			invoice.setBankNetDisbursementAmount(new BigDecimal("1910.60"));
+			when(bankClient.postTransaction(any(TransactionDto.class))).thenReturn(new TransactionDto());
+
+			service.disburse(invoice, Participant.builder().bankClientId("105605").build());
+
+			var captor = ArgumentCaptor.forClass(TransactionDto.class);
+			org.mockito.Mockito.verify(bankClient).postTransaction(captor.capture());
+			var details = (zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto)
+					captor.getValue().getAdditionalData().get(OverdraftFacilityServiceImpl.DETAILS_KEY);
+			assertThat(details.isSanctioned()).isTrue();
+			assertThat(details.getApplicationId()).isEqualTo("2026000226");
+			assertThat(details.getNetDisbursementAmount()).isEqualByComparingTo("1910.60");
+			assertThat(details.getChargeAmount()).isEqualByComparingTo("89.40");
+			assertThat(details.getAvailableBalance()).isEqualByComparingTo("0.00");
+		}
+
+		/**
+		 * On a resumed chain the expected net is the net the BANK returned, not today's recomputed quote:
+		 * an invoice sanctioned under the 2-dp percent (net 1440.75) retried under the 4-dp one would
+		 * otherwise be refused by the integration's ±0.01 guard on every attempt.
+		 */
+		@Test
+		void resumedAttemptExpectsTheSanctionedNetNotARecomputedQuote() {
+			var invoice = new Invoice();
+			invoice.setInvoiceNumber("INV1");
+			invoice.setAmount(new BigDecimal("1500.00"));
+			invoice.setDiscountAmount(new BigDecimal("21.70"));
+			invoice.setFeeAmount(new BigDecimal("37.50"));
+			invoice.setCurrency(Currency.USD);
+			invoice.setDueDate(LocalDate.of(2026, 10, 30));
+			invoice.setReference("REF1");
+			invoice.setSettlementAccount("ACC1");
+			invoice.setLoanAccount("010061056050001");
+			invoice.setExternalReference("2026000226");
+			invoice.setExternalStatus(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED);
+			invoice.setBankNetDisbursementAmount(new BigDecimal("1440.75"));
+			when(bankClient.postTransaction(any(TransactionDto.class))).thenReturn(new TransactionDto());
+
+			service.disburse(invoice, Participant.builder().bankClientId("105605").build());
+
+			var captor = ArgumentCaptor.forClass(TransactionDto.class);
+			org.mockito.Mockito.verify(bankClient).postTransaction(captor.capture());
+			var details = (zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto)
+					captor.getValue().getAdditionalData().get(OverdraftFacilityServiceImpl.DETAILS_KEY);
+			// the 4-dp quote would say 1440.80; the sanction said 1440.75 and that is what must match
+			assertThat(details.getExpectedNet()).isEqualByComparingTo("1440.75");
+			assertThat(details.getNetDisbursementAmount()).isEqualByComparingTo("1440.75");
+		}
+
+		/** An invoice read back before the net was persisted still resumes with limit − charge, never 0.00. */
+		@Test
+		void resumedAttemptDerivesTheNetWhenOnlyLimitAndChargeWerePersisted() {
+			var invoice = new Invoice();
+			invoice.setInvoiceNumber("INV1");
+			invoice.setAmount(new BigDecimal("2000.00"));
+			invoice.setCurrency(Currency.USD);
+			invoice.setDueDate(LocalDate.of(2026, 11, 21));
+			invoice.setReference("REF1");
+			invoice.setSettlementAccount("ACC1");
+			invoice.setLoanAccount("010061056050001");
+			invoice.setExternalReference("2026000226");
+			invoice.setExternalStatus(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED);
+			invoice.setBankApprovedLimit(new BigDecimal("2000.00"));
+			invoice.setBankChargeAmount(new BigDecimal("89.40"));
+			invoice.setBankAvailableBalance(BigDecimal.ZERO);
+			when(bankClient.postTransaction(any(TransactionDto.class))).thenReturn(new TransactionDto());
+
+			service.disburse(invoice, Participant.builder().bankClientId("105605").build());
+
+			var captor = ArgumentCaptor.forClass(TransactionDto.class);
+			org.mockito.Mockito.verify(bankClient).postTransaction(captor.capture());
+			var details = (zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto)
+					captor.getValue().getAdditionalData().get(OverdraftFacilityServiceImpl.DETAILS_KEY);
+			assertThat(details.getNetDisbursementAmount()).isEqualByComparingTo("1910.60");
 		}
 
 		/** A rate-less invoice (enabled before rates were mandatory) charges nothing, not an invented figure. */

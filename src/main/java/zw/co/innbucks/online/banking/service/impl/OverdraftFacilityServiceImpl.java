@@ -81,21 +81,34 @@ public class OverdraftFacilityServiceImpl implements OverdraftFacilityService {
 	public TransactionDto disburse(Invoice invoice, Participant supplier) {
 
 		var chargePercent = upfrontChargePercent(invoice);
+		var sanctioned = InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED
+				.equalsIgnoreCase(invoice.getExternalStatus());
+		// The net the integration must see before it transfers. On a FIRST attempt it is the quote
+		// (the guard against a bank charge that differs from what the supplier was shown). On a
+		// RESUMED chain the sanction has already happened and was accepted: the figure to match is
+		// the net the bank actually returned, not a quote recomputed today — a rounding change to the
+		// percent (2 dp → 4 dp, 2026-09-22) would otherwise make every in-flight retry disagree with
+		// its own sanction by cents and be refused for ever.
+		var sanctionedNet = sanctioned ? invoice.resolveBankNet() : null;
 		var details = OverdraftFacilityDetailsDto.builder()
 				.clientId(supplier.getBankClientId())
 				.applicationId(invoice.getExternalReference())
 				.loanAccountId(invoice.getLoanAccount())
-				.sanctioned(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED
-						.equalsIgnoreCase(invoice.getExternalStatus()))
+				.sanctioned(sanctioned)
 				// the OD bridges the supplier until the debtor pays — its life is the invoice's life
 				.expiryDate(invoice.getDueDate().toString())
 				// the charge BR deducts at sanction, and the balance we expect it to leave (D4)
 				.upfrontChargePercent(chargePercent)
-				.expectedNet(expectedNet(invoice.resolveDisbursementAmount(), chargePercent))
-				// a RETRY after a failed transfer skips the sanction, so the balance BR already left on the
-				// application rides back in — the integration transfers it, and refuses without one
+				.expectedNet(sanctionedNet != null ? sanctionedNet
+						: expectedNet(invoice.resolveDisbursementAmount(), chargePercent))
+				// a RETRY after a failed transfer skips the sanction, so the sanction's read-back rides back
+				// in — the integration pays the net it is given (v3), else the balance (v2), and refuses
+				// without either. The net MUST travel: v3 returns the balance as 0.00, and a retry carrying
+				// only that was refused as "bank balance differs from the quoted charge" (2026-09-22).
 				.availableBalance(invoice.getBankAvailableBalance())
 				.approvedLimit(invoice.getBankApprovedLimit())
+				.chargeAmount(invoice.getBankChargeAmount())
+				.netDisbursementAmount(invoice.resolveBankNet())
 				.build();
 
 		var request = baseRequest(ExtendedTypeDto.DISBURSEMENT, details);
@@ -140,10 +153,19 @@ public class OverdraftFacilityServiceImpl implements OverdraftFacilityService {
 		return request;
 	}
 
+	// BR's @UpfrontPecent takes up to four decimals (Dickson via the user, 2026-09-22 — the proc's
+	// declared scale is not in our hands, so the first live payout after this change must show a
+	// 4-dp charge; a proc that silently rounds to 2 dp would make BR-int's ±0.01 net guard refuse every
+	// new disbursement whose percent is not 2-dp-exact). At two decimals the charge the bank applied
+	// could differ from the quote by cents (5,000 over 60 days: 4.4726 % quoted, 4.47 % sent, 223.50
+	// charged against 223.63 estimated); at four the two agree to the cent on any invoice under
+	// USD 20,000 and to within a cent well beyond that.
+	private static final int CHARGE_PERCENT_SCALE = 4;
+
 	/**
 	 * The ONE flat percent BR deducts at sanction, derived from the pricing the supplier was quoted at
-	 * submission (discount + fee over the amount, 2 dp). A rate-less invoice (enabled before rates were
-	 * mandatory) charges nothing rather than an invented figure.
+	 * submission (discount + fee over the amount, {@value #CHARGE_PERCENT_SCALE} dp). A rate-less invoice
+	 * (enabled before rates were mandatory) charges nothing rather than an invented figure.
 	 */
 	static BigDecimal upfrontChargePercent(Invoice invoice) {
 
@@ -154,7 +176,7 @@ public class OverdraftFacilityServiceImpl implements OverdraftFacilityService {
 		var fee = invoice.getFeeAmount() == null ? BigDecimal.ZERO : invoice.getFeeAmount();
 		return discount.add(fee)
 				.multiply(BigDecimal.valueOf(100))
-				.divide(invoice.getAmount(), 2, RoundingMode.HALF_UP);
+				.divide(invoice.getAmount(), CHARGE_PERCENT_SCALE, RoundingMode.HALF_UP);
 	}
 
 	/** amount less amount x percent, 2 dp — the figure the supplier was shown as the net. */

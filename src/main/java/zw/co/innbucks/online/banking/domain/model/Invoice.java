@@ -94,6 +94,9 @@ public class Invoice extends AbstractEntity {
 	// --- Debtor (anchor) confirmation — the debtor's own users who confirmed the invoice, prepended like
 	//     approvedBy. A decline lands in rejectedBy/rejectedReason with the debtor named, so the supplier's
 	//     page tells a refusal by its own approvers apart from one by the debtor. ---
+	// Marks a rejectedBy entry / rejectedReason as the DEBTOR's decision. The supplier's copy of the
+	// invoice (InvoiceMapper.mapForSupplier) recognises it to swap the person for the company.
+	public static final String DEBTOR_DECISION_PREFIX = "Debtor: ";
 	@Column(columnDefinition = "text")
 	@Convert(converter = StringListConverter.class)
 	private List<String> debtorConfirmedBy = new ArrayList<>();
@@ -165,6 +168,29 @@ public class Invoice extends AbstractEntity {
 	private BigDecimal bankApprovedLimit;
 	private BigDecimal bankChargeAmount;
 	private BigDecimal bankAvailableBalance;
+	// The net BR said it would pay (v3 NetDisbursementAmount). Persisted so a RETRY after a failed
+	// transfer can hand it back: the integration resumes past the sanction and pays whatever net it
+	// is given, falling back to the balance — which v3 returns as 0.00, so without this every retry
+	// was refused as "bank balance differs from the quoted charge" (found live 2026-09-22).
+	private BigDecimal bankNetDisbursementAmount;
+
+	/**
+	 * The net the bank pays: its own figure when returned, else the limit it approved less the charge it
+	 * deducted (how BR arrives at it — covers an invoice read back before the net was persisted), else
+	 * null. Deliberately NOT the account balance: v3 reports it as 0.00 on a live sanction.
+	 * <p>
+	 * ApprovedLimit is THIS application's sanctioned amount, not the facility: application 2026000226
+	 * (2026-09-22) returned 2,000.00 for a 2,000 invoice on a 60,000 facility, and the 17 Sep sample
+	 * 750,000 for a 750,000 application. Were it ever the facility, BR-int's expected-net guard would
+	 * refuse the transfer rather than pay it — the derivation can mislead a display, never a payment.
+	 */
+	public BigDecimal resolveBankNet() {
+		if (bankNetDisbursementAmount != null) {
+			return bankNetDisbursementAmount;
+		}
+		return bankApprovedLimit != null && bankChargeAmount != null
+				? bankApprovedLimit.subtract(bankChargeAmount) : null;
+	}
 
 	/** The bank's charge: its own figure when returned, else inferred from what it left of the amount. */
 	public BigDecimal resolveBankCharge() {

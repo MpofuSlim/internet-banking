@@ -1051,12 +1051,12 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			// Named as the DEBTOR's refusal, so the supplier's page never reads it as one of its own
 			// approvers declining. A decline closes the invoice; nothing is returned for resubmission.
 			var rejectedBy = new ArrayList<String>();
-			rejectedBy.add("Debtor: " + WebUtil.getUserFullName());
+			rejectedBy.add(Invoice.DEBTOR_DECISION_PREFIX + WebUtil.getUserFullName());
 			if (invoice.getRejectedBy() != null) {
 				rejectedBy.addAll(invoice.getRejectedBy());
 			}
 			invoice.setRejectedBy(rejectedBy);
-			invoice.setRejectedReason("Debtor: " + (StringUtils.hasText(request.getMessage())
+			invoice.setRejectedReason(Invoice.DEBTOR_DECISION_PREFIX + (StringUtils.hasText(request.getMessage())
 					? request.getMessage() : "No reason provided"));
 			invoice.setStatus(InvoiceStatus.REJECTED);
 			invoice.setResponseCode(authResponse.getResponseCode());
@@ -1841,6 +1841,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			}
 			if (details.getAvailableBalance() != null) {
 				invoiceRef.setBankAvailableBalance(details.getAvailableBalance());
+			}
+			if (details.getNetDisbursementAmount() != null) {
+				invoiceRef.setBankNetDisbursementAmount(details.getNetDisbursementAmount());
 			}
 		});
 
