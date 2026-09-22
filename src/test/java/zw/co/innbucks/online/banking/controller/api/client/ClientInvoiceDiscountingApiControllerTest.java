@@ -67,7 +67,7 @@ class ClientInvoiceDiscountingApiControllerTest {
 		void delegatesToClientScopedQuery() throws Exception {
 			when(service.getClientInvoices(anyString(), isNull(), any()))
 					.thenReturn(new PageImpl<>(List.of()));
-			when(invoiceMapper.mapFromDomainList(List.of())).thenReturn(List.of());
+			when(invoiceMapper.mapForSupplierList(List.of())).thenReturn(List.of());
 
 			mockMvc.perform(get(BASE + "/all")
 							.param("draw", "1").param("start", "0").param("length", "10"))
@@ -121,7 +121,8 @@ class ClientInvoiceDiscountingApiControllerTest {
 		void cancelDelegatesByRequestId() throws Exception {
 			Invoice invoice = new Invoice();
 			when(service.cancel("inv-1")).thenReturn(invoice);
-			when(invoiceMapper.mapFromDomain(invoice)).thenReturn(new InvoiceDto());
+			// the supplier's copy of the invoice — the debtor company, never the debtor's staff
+			when(invoiceMapper.mapForSupplier(invoice)).thenReturn(new InvoiceDto());
 
 			mockMvc.perform(post(BASE + "/cancel")
 							.contentType(MediaType.APPLICATION_JSON)

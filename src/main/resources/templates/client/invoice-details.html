@@ -216,7 +216,7 @@
                             <!-- The payout as the bank actually made it (D4): what it sanctioned, the charge it
                                  deducted, and what reached the settlement account. Shown only once BR has
                                  answered; the indicative block above stays as the quote it was. -->
-                            <th:block th:if="${invoice.bankAvailableBalance != null}">
+                            <th:block th:if="${invoice.bankAvailableBalance != null or invoice.bankApprovedLimit != null or invoice.bankChargeAmount != null or invoice.bankNetDisbursementAmount != null}">
                                 <small class="text-cap mb-2">Payout</small>
                                 <ul class="list-group mb-4">
                                     <li class="list-group-item text-dark">
@@ -227,16 +227,28 @@
                                             </div>
                                             <div class="col-6">
                                                 <span class="text-muted small d-block mb-1">Charge Deducted</span>
-                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.bankChargeAmount != null ? invoice.bankChargeAmount : invoice.amount.subtract(invoice.bankAvailableBalance), invoice.currency?.name())}"></span>
+                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.bankChargeAmount != null ? invoice.bankChargeAmount : (invoice.bankAvailableBalance != null ? invoice.amount.subtract(invoice.bankAvailableBalance) : null), invoice.currency?.name())}"></span>
                                             </div>
                                         </div>
                                     </li>
-                                    <li class="list-group-item list-group-item-light text-dark">
-                                        <span class="text-muted small d-block mb-1"
-                                              th:text="${invoice.disbursedAt != null ? 'Transferred' : 'To Be Transferred'}">Transferred</span>
-                                        <span class="h5 mb-0 d-block"
-                                              th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.disbursedAmount != null ? invoice.disbursedAmount : invoice.bankAvailableBalance, invoice.currency?.name())}"></span>
-                                    </li>
+                                    <!-- Before the transfer the figure is what the bank sanctioned NET of its charge —
+                                         the amount BR-int moves (NetDisbursementAmount). The account balance is only the
+                                         v2 fallback: v3 returned it as 0.00 on a live sanction (2026-09-22), which read
+                                         as "To Be Transferred USD 0.00". No figure at all → no line, never a zero.
+                                         th:block carries the th:with: on one element th:if is evaluated first. -->
+                                    <th:block th:with="payout=${invoice.disbursedAmount != null ? invoice.disbursedAmount
+                                            : (invoice.bankNetDisbursementAmount != null ? invoice.bankNetDisbursementAmount
+                                            : (invoice.bankApprovedLimit != null and invoice.bankChargeAmount != null
+                                                ? invoice.bankApprovedLimit.subtract(invoice.bankChargeAmount)
+                                                : invoice.bankAvailableBalance))}">
+                                        <li class="list-group-item list-group-item-light text-dark"
+                                            th:if="${payout != null and payout.signum() > 0}">
+                                            <span class="text-muted small d-block mb-1"
+                                                  th:text="${invoice.disbursedAt != null ? 'Transferred' : 'To Be Transferred'}">Transferred</span>
+                                            <span class="h5 mb-0 d-block"
+                                                  th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(payout, invoice.currency?.name())}"></span>
+                                        </li>
+                                    </th:block>
                                 </ul>
                             </th:block>
 
@@ -263,12 +275,12 @@
                                     </div>
                                 </li>
                                 <!-- The debtor's (anchor's) confirmation — its own leg between this company's
-                                     approvers and the bank. Names the debtor's users, since the supplier is
-                                     entitled to know who at its customer stood behind the invoice. -->
+                                     approvers and the bank. Names the debtor COMPANY only: who at the
+                                     debtor pressed the button is the debtor's business, not the supplier's
+                                     (the mapper's supplier copy already substitutes the company). -->
                                 <li class="list-group-item text-dark"
                                     th:if="${invoice.debtorConfirmedBy != null and !invoice.debtorConfirmedBy.isEmpty()}">
-                                    <span class="text-muted small d-block mb-1"
-                                          th:text="${'Confirmed by ' + invoice.debtorName}">Confirmed by debtor</span>
+                                    <span class="text-muted small d-block mb-1">Debtor confirmation</span>
                                     <span class="d-block" th:each="user : ${invoice.debtorConfirmedBy}">
                                         <span th:text="${user}"></span>
                                         <i class="bi-patch-check-fill text-success"

@@ -49,12 +49,47 @@ public abstract class InvoiceMapper extends BaseMapper<InvoiceDto, Invoice> {
 		dto.setBoRejectedByName(null);
 		dto.setBoRejectedReason(null);
 		dto.setHoldReason(null);
+		// what the bank sanctioned, charged and paid the supplier is the supplier's arrangement too
+		dto.setBankApprovedLimit(null);
+		dto.setBankChargeAmount(null);
+		dto.setBankAvailableBalance(null);
+		dto.setBankNetDisbursementAmount(null);
+		dto.setDisbursedAmount(null);
+		dto.setDisbursementReference(null);
 		return dto;
 	}
 
 	@Named("forDebtorList")
 	public List<InvoiceDto> mapForDebtorList(List<Invoice> invoices) {
 		return invoices.stream().map(this::mapForDebtor).toList();
+	}
+
+	/**
+	 * The SUPPLIER's copy. Its counterparty is the debtor COMPANY: which of the debtor's staff confirmed
+	 * or declined is the debtor's own control detail (kept on the debtor's page, the bank's timeline and
+	 * the audit trail) and is not disclosed to a third party (user, 2026-09-22). Both lists are rewritten
+	 * to name the company, so the confirmation row and the "Debtor: …" rejection line stay distinguishable
+	 * from the supplier's own approvers without naming anyone.
+	 */
+	@Named("forSupplier")
+	public InvoiceDto mapForSupplier(Invoice invoice) {
+		var dto = mapFromDomain(invoice);
+		if (dto.getDebtorConfirmedBy() != null && !dto.getDebtorConfirmedBy().isEmpty()) {
+			dto.setDebtorConfirmedBy(List.of(dto.getDebtorName()));
+		}
+		if (dto.getRejectedBy() != null) {
+			dto.setRejectedBy(dto.getRejectedBy().stream()
+					.map(actor -> actor.startsWith(Invoice.DEBTOR_DECISION_PREFIX)
+							? Invoice.DEBTOR_DECISION_PREFIX + dto.getDebtorName() : actor)
+					.distinct()
+					.toList());
+		}
+		return dto;
+	}
+
+	@Named("forSupplierList")
+	public List<InvoiceDto> mapForSupplierList(List<Invoice> invoices) {
+		return invoices.stream().map(this::mapForSupplier).toList();
 	}
 
 	@AfterMapping

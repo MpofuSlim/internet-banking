@@ -71,4 +71,80 @@ class InvoiceMapperTest {
 				"unmasked settlement account leaked onto the wire");
 		assertTrue(dto.getSettlementAccount().indexOf('*') >= 0);
 	}
+
+	/**
+	 * The supplier's copy names the debtor COMPANY, never the debtor's staff (user decision 2026-09-22):
+	 * the confirmation list collapses to the company, the debtor's "Debtor: <person>" refusal becomes
+	 * "Debtor: <company>", and the supplier's own approvers stay named.
+	 */
+	@Test
+	@DisplayName("supplier copy substitutes the debtor company for its staff")
+	void supplierCopyNamesTheDebtorCompanyOnly() {
+
+		var invoice = new Invoice();
+		invoice.setDebtorName("Probrands");
+		invoice.setDebtorConfirmedBy(new java.util.ArrayList<>(java.util.List.of("Peter Johns", "Jane Doe")));
+		invoice.setRejectedBy(new java.util.ArrayList<>(java.util.List.of(
+				Invoice.DEBTOR_DECISION_PREFIX + "Peter Johns", "Munya Brown")));
+
+		var dto = mapper.mapForSupplier(invoice);
+
+		assertEquals(java.util.List.of("Probrands"), dto.getDebtorConfirmedBy());
+		assertEquals(java.util.List.of(Invoice.DEBTOR_DECISION_PREFIX + "Probrands", "Munya Brown"),
+				dto.getRejectedBy());
+		// the other copies are untouched
+		assertEquals(java.util.List.of("Peter Johns", "Jane Doe"), mapper.mapFromDomain(invoice).getDebtorConfirmedBy());
+	}
+
+	@Test
+	@DisplayName("supplier copy leaves empty decision lists alone")
+	void supplierCopyLeavesEmptyListsAlone() {
+
+		var invoice = new Invoice();
+		invoice.setDebtorName("Probrands");
+
+		var dto = mapper.mapForSupplier(invoice);
+
+		assertTrue(dto.getDebtorConfirmedBy().isEmpty());
+		assertTrue(dto.getRejectedBy().isEmpty());
+	}
+
+	/** The debtor's copy withholds the supplier's bank figures as well as its pricing. */
+	@Test
+	@DisplayName("debtor copy withholds what the bank paid the supplier")
+	void debtorCopyWithholdsTheBankFigures() {
+
+		var invoice = new Invoice();
+		invoice.setBankApprovedLimit(new java.math.BigDecimal("2000.00"));
+		invoice.setBankChargeAmount(new java.math.BigDecimal("89.40"));
+		invoice.setBankNetDisbursementAmount(new java.math.BigDecimal("1910.60"));
+		invoice.setDisbursedAmount(new java.math.BigDecimal("1910.60"));
+		invoice.setDisbursementReference("1626856:1541806");
+
+		var dto = mapper.mapForDebtor(invoice);
+
+		assertTrue(dto.getBankApprovedLimit() == null && dto.getBankChargeAmount() == null
+				&& dto.getBankNetDisbursementAmount() == null && dto.getDisbursedAmount() == null
+				&& dto.getDisbursementReference() == null, "bank figures leaked to the debtor");
+	}
+
+	/** resolveBankNet: the bank's own net wins; else limit − charge; else nothing (never the balance). */
+	@Test
+	@DisplayName("resolveBankNet prefers the bank's net, derives from limit − charge, else null")
+	void resolveBankNetBranches() {
+
+		var invoice = new Invoice();
+		invoice.setBankAvailableBalance(java.math.BigDecimal.ZERO);
+		assertEquals(null, invoice.resolveBankNet(), "no figures → no net, never the balance");
+
+		invoice.setBankApprovedLimit(new java.math.BigDecimal("2000.00"));
+		assertEquals(null, invoice.resolveBankNet(), "limit without a charge is not a net");
+
+		invoice.setBankChargeAmount(new java.math.BigDecimal("89.40"));
+		assertEquals(0, new java.math.BigDecimal("1910.60").compareTo(invoice.resolveBankNet()));
+
+		invoice.setBankNetDisbursementAmount(new java.math.BigDecimal("1910.55"));
+		assertEquals(0, new java.math.BigDecimal("1910.55").compareTo(invoice.resolveBankNet()),
+				"the bank's own figure wins over the derivation");
+	}
 }

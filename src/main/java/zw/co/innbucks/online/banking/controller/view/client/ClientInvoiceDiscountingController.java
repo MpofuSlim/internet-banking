@@ -80,7 +80,8 @@ public class ClientInvoiceDiscountingController {
 					.filter(inv -> WebUtil.getParticipantId().equals(inv.getClientId()))
 					.filter(inv -> inv.getStatus() == InvoiceStatus.REJECTED
 							|| inv.getStatus() == InvoiceStatus.CANCELLED)
-					.ifPresent(inv -> modelView.addObject("prefill", invoiceMapper.mapFromDomain(inv)));
+					// the whole DTO is inlined into the page as the prefill, so it is the supplier's copy
+					.ifPresent(inv -> modelView.addObject("prefill", invoiceMapper.mapForSupplier(inv)));
 		}
 
 		// load bank accounts for settlement account dropdown — wallets cannot
@@ -109,9 +110,12 @@ public class ClientInvoiceDiscountingController {
 		// date pickers: today as upper bound for issue date,
 		// today + minTenorDays as lower bound for due date
 		var today = java.time.LocalDate.now();
+		var minTenorDays = systemSettingService.getInvoiceDiscountingMinTenorDays();
 		modelView.addObject("today", today.toString());
-		modelView.addObject("minDueDate",
-				today.plusDays(systemSettingService.getInvoiceDiscountingMinTenorDays()).toString());
+		modelView.addObject("minDueDate", today.plusDays(minTenorDays).toString());
+		// the inline refusal quotes the same number the service's refusal does, so the form and the
+		// server never disagree about how far out a due date must be
+		modelView.addObject("minTenorDays", minTenorDays);
 
 		// supplier facility headroom — shown above the wizard so initiator sees capacity before submitting
 		modelView.addObject("facilityHeadroom",
@@ -148,7 +152,7 @@ public class ClientInvoiceDiscountingController {
 			return modelView;
 		}
 
-		modelView.addObject("invoice", invoiceMapper.mapFromDomain(invoice));
+		modelView.addObject("invoice", invoiceMapper.mapForSupplier(invoice));
 
 		// live recourse wording shown to approvers in the authorization modal; the binding
 		// snapshot is taken server-side when the final approver accepts
