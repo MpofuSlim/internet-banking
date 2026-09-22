@@ -615,9 +615,10 @@ scenarios([
     ["2.15", "**Cancel one while the anchor has it, then resubmit it.** Submit another "
              "invoice, have pBanda.ABC approve it, cancel it while it shows Awaiting debtor "
              "confirmation, then choose to resubmit.",
-     "It moves to **Cancelled** and disappears from the anchor's Supplier Invoices. The "
-     "resubmit form opens pre-filled — only the settlement account and the documents "
-     "need choosing again."],
+     "It moves to **Cancelled**. The anchor, who had already been asked to confirm it, "
+     "sees it as **Withdrawn by supplier** with nothing left to do. The resubmit form "
+     "opens pre-filled — only the settlement account and the documents need choosing "
+     "again."],
     ["2.16", "**Check the facility came back.** After the cancellation (and after any "
              "rejection in Parts 3 and 4), look at the available facility.",
      "It has gone back up by the amount of the cancelled or rejected invoice."],

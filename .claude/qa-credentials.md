@@ -124,6 +124,16 @@ raise a request, and confirm `prod.InnBucks` sees `0 Awaiting approval`. Move th
 re-tag requests already raised.
 
 
+### pJohns.ProBrands — Probrands home user, the invoice-discounting ANCHOR confirmer
+- **Username:** pJohns.ProBrands
+- **Password:** Password12#
+- **Client:** Probrands (`3c0f7a36-91d0-43a8-b637-576b58d76d2d`) — the anchor (debtor) in the invoice-discounting fixture; lists ABC Holdings as an approved supplier.
+- **Permissions:** Approve Transaction (so the "approvers confirm" rule applies — no Confirm Invoice grant needed).
+- **AuthType:** SIMPLE (client-level).
+- **2FA:** **ON as of 2026-09-22** (switched back on for the OTP confirmation leg; an admin Details-tab edit on 2026-09-22 06:47 had turned it off). With `serviceConfig.logClearToken=true` the code lands in `C:\var\log\apps\online-banking-human.log` as `[QA] Token generated … clearToken [nnnnnn]`.
+- **Use for:** Part 3 of the invoice-discounting pack — Supplier Invoices → Confirm (OTP) / Decline with reason.
+
+
 ### tim.ABC — initiator, 2FA ENABLED
 - **Username:** tim.ABC
 - **Password:** password123
