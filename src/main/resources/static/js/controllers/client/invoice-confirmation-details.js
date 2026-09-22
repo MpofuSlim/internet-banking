@@ -311,8 +311,8 @@ const helper = {
             var row = $('<div class="' + rowClass + '"></div>')
                 .append('<i class="' + icon + ' fs-3 flex-shrink-0"></i>')
                 .append(details)
-                .append('<a class="btn btn-ghost-info btn-icon btn-sm flex-shrink-0 me-1" title="Preview" target="_blank" href="' + preview + '"><i class="bi-eye"></i></a>')
-                .append('<a class="btn btn-ghost-success btn-icon btn-sm flex-shrink-0" title="Download" href="' + download + '"><i class="bi-download"></i></a>');
+                .append('<a class="btn btn-ghost-info btn-icon btn-sm flex-shrink-0 me-1" title="Preview" aria-label="Preview document" target="_blank" href="' + preview + '"><i class="bi-eye"></i></a>')
+                .append('<a class="btn btn-ghost-success btn-icon btn-sm flex-shrink-0" title="Download" aria-label="Download document" href="' + download + '"><i class="bi-download"></i></a>');
             list.append(row);
         });
     }

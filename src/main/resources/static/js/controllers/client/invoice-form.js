@@ -135,6 +135,8 @@ const setup = {
         // Recover from a failed submission without hunting the progress stepper
         authBackToEditBtn.click(function () {
             readyToInitiate = false;
+            // a backward jump through the stepper: stepFormDirectionAware routes it through onPrevStep,
+            // which resets the authorization step and the summary acceptances
             var detailsLink = document.querySelector(
                 '#invoiceStepFormProgress [data-hs-step-form-next-options*="invoiceDetailsStep"]');
             if (detailsLink) detailsLink.click();
@@ -195,7 +197,8 @@ const setup = {
         HSBsValidation.init('.js-validate');
     },
     initializeStepForm: () => {
-        new HSStepForm('.js-step-form', {
+        // wrapped so a jump back through the progress stepper also runs onPrevStep (helper.js)
+        new HSStepForm('.js-step-form', stepFormDirectionAware('.js-step-form', {
             validator: HSBsValidation.init('.js-validate'),
             finish: () => {
                 document.getElementById("invoiceStepFormProgress").style.display = 'none';
@@ -231,7 +234,7 @@ const setup = {
                 recourseTermsSwitch.prop('checked', false);
                 readyToInitiate = false;
             }
-        });
+        }));
     }
 }
 

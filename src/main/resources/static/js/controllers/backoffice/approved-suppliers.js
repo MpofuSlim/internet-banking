@@ -98,16 +98,19 @@ const approvedSuppliersHelpers = {
             : $('<span>').addClass('badge bg-soft-warning text-warning').text('NOT SET UP'));
         row.append($('<td>').append(supplier));
 
-        // Rates on ONE line. As a stacked pair the value collapsed to a character per line inside a
-        // 375px card, where the label takes its full width and the value gets what is left.
+        // Two unbreakable lines, like the Added column: on a 375px card the label keeps its full
+        // width and a one-line "12.00% p.a. · 2.50% fee" was breaking mid-token in what was left.
         const discount = approvedSuppliersHelpers.formatRate(entry.suggestedDiscountRate, '% p.a.');
         const fee = approvedSuppliersHelpers.formatRate(entry.suggestedFeeRate, '% fee');
         const rates = $('<td>');
         if (discount === null && fee === null) {
             rates.append($('<span>').addClass('text-muted').text('None suggested'));
         } else {
-            rates.append($('<span>').text(
-                (discount === null ? 'No discount rate' : discount) + ' \u00b7 ' + (fee === null ? 'no fee rate' : fee)));
+            rates.append($('<div>')
+                .append($('<span>').addClass('d-block text-nowrap')
+                    .text(discount === null ? 'No discount rate' : discount))
+                .append($('<span>').addClass('d-block text-nowrap')
+                    .text(fee === null ? 'No fee rate' : fee)));
         }
         row.append(rates);
 

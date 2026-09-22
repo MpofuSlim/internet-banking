@@ -99,7 +99,8 @@ const setup = {
         HSBsDropdown.init();
         HSCore.components.HSTomSelect.init('.js-select');
 
-        new HSStepForm('.js-step-form', {
+        // wrapped so a jump back through the progress stepper also runs onPrevStep (helper.js)
+        new HSStepForm('.js-step-form', stepFormDirectionAware('.js-step-form', {
             validator: HSBsValidation.init('.js-validate'),
             finish: () => {
                 document.getElementById('standingOrderStepFormProgress').style.display = 'none';
@@ -128,7 +129,7 @@ const setup = {
                 toggleElementsVisibility(['soAlertDiv', 'soConfirmationSwitchDiv', 'soSummaryContinueBtn']);
                 helper.scrollToTop();
             }
-        });
+        }));
 
         // Currency prefix
         soSourceAccount.on('change', function () {

@@ -265,6 +265,17 @@ disableFormSubmit(false, submitBtn);
 disableFormSubmit(false, cancelBtn);
 ```
 
+#### Step-form wizards — wrap HSStepForm with `stepFormDirectionAware`
+```javascript
+// ALWAYS — helper.js. HSStepForm fires onPrevStep only for [data-hs-step-form-prev-options] buttons;
+// the progress stepper's items are NEXT links, so a jump BACK through the stepper fires onNextStep and
+// whatever onPrevStep resets — the "I confirm the details" tick, an authorization panel — silently
+// survives the edit. Our progress bars are step-progress-static (not clickable), so that jump is only
+// ever programmatic (a "Back to Details" recovery button clicking a stepper link) — the wrapper reads
+// direction from the step that became active and runs onPrevStep first, so a wizard is correct either way.
+new HSStepForm('.js-step-form', stepFormDirectionAware('.js-step-form', { validator, finish, onNextStep, onPrevStep }));
+```
+
 #### Mobile-First & Responsive (Paved Path)
 
 The app is **mobile-first**: every screen MUST work at 375px (and landscape) with **no horizontal scroll** and comfortable (~44px) touch targets. A shared mobile layer — almost entirely in `static/css/custom.css`, breakpoint-scoped so **desktop is byte-for-byte unchanged** — already delivers this. Build ON it; do NOT reinvent responsiveness per page.
