@@ -514,15 +514,12 @@ thread pools, poller limits). A System Setting is a single-person edit with an a
 maker-checker; those values need the change control a config-server release gives them.
 
 ⚠️ **Invoice discounting PRICING is not a system setting.** A supplier's discount rate and processing
-fee live on the supplier itself (`Participant.discountingDiscountRate` / `discountingFeeRate`), set by
+fee live on the supplier's facility (`InvoiceDiscountingFacility.discountRate` / `feeRate`), set by
 credit on the corporate's Invoice Discounting tab alongside the limit and expiry, and required whenever
 a corporate is enabled as a supplier. The old global keys
 `INVOICE_DISCOUNTING_DEFAULT_DISCOUNT_RATE` / `INVOICE_DISCOUNTING_DEFAULT_FEE_RATE` were **removed**
-(UAT round 1, I5/J3 — credit prices each supplier); `docs/db/invoice-discounting-per-supplier-rates.sql`
-carries the old values onto existing suppliers. Retiring the now-dead rows is a **separate, deferred**
-script (`invoice-discounting-retire-global-rate-settings.sql`) — deleting them at deploy time would
-make a JAR rollback show every supplier no pricing at all, and disabling them from the System Settings
-screen achieves the same tidy-up reversibly. Do **not** reintroduce a global
+(UAT round 1, I5/J3 — credit prices each supplier); nothing has read them since 1.2.9, and
+`docs/db/idc-schema-drop-legacy.sql` deletes any rows that are left. Do **not** reintroduce a global
 rate: it would silently re-price every supplier nobody had priced individually. Note the settings that
 remain (`INVOICE_DISCOUNTING_MAX_INVOICE_AMOUNT`, `_MAX_INVOICE_AGE_DAYS`, `_MIN_TENOR_DAYS`,
 `_RECOURSE_TERMS`) are risk/eligibility rules, which are bank-wide — pricing is per customer.

@@ -40,12 +40,13 @@ ALTER TABLE standing_orders         ALTER COLUMN rejected_by         TYPE text;
 ALTER TABLE transactions            ALTER COLUMN approved_by         TYPE text;
 ALTER TABLE transactions            ALTER COLUMN rejected_by         TYPE text;
 
-ALTER TABLE invoices                ALTER COLUMN approved_by         TYPE text;
-ALTER TABLE invoices                ALTER COLUMN rejected_by         TYPE text;
+-- invoices is deliberately NOT here: invoice discounting moved to idc_invoices, which is created with
+-- text columns from the annotation, and the old invoices table is dropped by idc-schema-drop-legacy.sql
+-- (an ALTER on it after that would error and abort this whole script).
 
 -- Verify (every row should say 'text'):
 -- SELECT table_name, column_name, data_type FROM information_schema.columns
 --  WHERE column_name IN ('approved_by', 'rejected_by', 'notification_emails')
 --    AND table_name IN ('service_requests', 'service_request_batches', 'beneficiaries',
---                       'batches', 'standing_orders', 'transactions', 'invoices')
+--                       'batches', 'standing_orders', 'transactions')
 --  ORDER BY table_name, column_name;

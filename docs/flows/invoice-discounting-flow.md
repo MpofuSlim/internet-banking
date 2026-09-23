@@ -31,13 +31,13 @@ lifecycle — not yet driven by anything).
 
 ## Limits — two different things
 
-- **Supplier limit** (`Participant.discountingSupplierLimit`) — the real overdraft facility.
+- **Supplier limit** (`InvoiceDiscountingFacility.supplierLimit`) — the real overdraft facility.
   Saving it on the Invoice Discounting tab is **BR-first**: `p_AddRDLimitClients` runs in
   BankersRealm BEFORE the local save; a BR failure (or missing BR Client ID) rejects the
-  whole save. The returned `LimitID`/`RefNo` persist on the Participant so later changes
+  whole save. The returned `LimitID`/`RefNo` persist on the facility so later changes
   amend the same facility (`NewRecord=2`). Enforced again at invoice initiate (outstanding +
   new amount ≤ limit) and re-validated at BO confirm.
-- **Debtor limit** (`discountingDebtorLimit`) — internal risk cap on the bank's total
+- **Debtor limit** (`InvoiceDiscountingFacility.debtorLimit`) — internal risk cap on the bank's total
   exposure to one debtor across ALL suppliers. App-side only; nothing in BR represents it.
 
 ## Submission (client)
@@ -54,7 +54,7 @@ transaction — an invoice can never exist without its document.
 **Recourse terms**: wording lives in SystemSetting `INVOICE_DISCOUNTING_RECOURSE_TERMS`
 (built-in fallback — never silently absent). Initiator accepts on the Summary step; every
 approver re-accepts in the authorization modal; the text the FINAL approver accepted is
-snapshotted to `invoices.recourse_terms` — the binding version, shown on client + BO
+snapshotted to `idc_invoices.recourse_terms` — the binding version, shown on client + BO
 details.
 
 ## Client approval (the company's own approvers)
@@ -111,7 +111,7 @@ envelope (`LOAN`/`DISBURSEMENT` + `INVOICE_DISCOUNTING_DETAILS`). bankers-realm-
 runs the chain server-side: `p_AddEditRDApplication` (amount = min(approvedAmount, amount))
 → `p_ReceivableSanction` → internal transfer loan-account → settlement account. OD expiry =
 invoice due date. Retries resume at the first incomplete BR stage via persisted ids
-(`externalReference`/`loanAccount`/`externalStatus`); `invoiceDisbursementMaxAttempts`
+(`bankApplicationId`/`loanAccount`/`disbursementStage`); `invoiceDisbursementMaxAttempts`
 (default 5) then `ERROR`. Success → `DISBURSED` + initiator email restating recourse
 liability.
 
@@ -189,13 +189,14 @@ has booted once — role seeding creates a missing role complete but NEVER updat
 already exists, so an environment whose Credit Supervisor role predates the export permission
 never receives it and the Export CSV button 403s for exactly the role it was built for.
 
-Run `docs/db/invoice-discounting-constraints.sql` once per environment BEFORE traffic
-(enum CHECK constraints, partial unique indexes, column pre-creates). Grant the credit
-roles to real users post-deploy — only ADMIN can reach the tab otherwise.
-
-On a database that predates the BO→BANK status rename, also run
-`docs/db/invoice-status-rename-rowfix.sql` (old `BO_APPROVED` / `PENDING_BO_APPROVAL` rows cannot
-map to the renamed enum and the back-office list 500s on the first SELECT that touches them).
+**Schema.** Invoice discounting owns three `idc_` tables, created by ddl-auto: `idc_invoices`,
+`idc_debtor_suppliers` and `idc_facilities` (one row per configured participant; no row = all
+off). Per environment: `docs/db/idc-schema-precheck.sql` BEFORE the deploy that introduced them
+(read-only; PROD must read 0 — that build migrates no data), `docs/db/idc-schema-indexes.sql`
+AFTER the first boot (the three partial unique indexes ddl-auto cannot express), and
+`docs/db/idc-schema-drop-legacy.sql` once rollback is off the table (drops the old `invoices` /
+`debtor_suppliers` tables and the `participants` discounting columns). Grant the credit roles to
+real users post-deploy — only ADMIN can reach the tab otherwise.
 
 ⚠️ This branch carries develop, so booting it is **also a multi-profile-access (CR-04) deploy**:
 `docs/db/multi-profile-access.sql` **STEP 1 must run BEFORE the app starts**.

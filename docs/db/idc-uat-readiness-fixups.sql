@@ -10,8 +10,8 @@
 --   2  ROLE_CLIENT_CONFIRM_INVOICE carries the FIRST wording   → section 1
 --   3  NO role holds INVOICE_DISCOUNTING_LIMITS_MANAGE, so only ROLE_ADMIN
 --      can do Part 1 (enable the anchor, size the facility)   → section 2
---   7  neither partial unique index exists                     → sections 3, 4
---   9  the retired global DEFAULT_*_RATE rows are still there  → section 5
+--   7  the partial unique indexes are missing                  → section 3
+--   9  the retired global DEFAULT_*_RATE rows are still there  → section 4
 -- ============================================================================
 
 BEGIN;
@@ -48,28 +48,28 @@ WHERE r.deleted IS NULL
       );
 
 -- ---------------------------------------------------------------------------
--- 3. One live approved-supplier row per (anchor, supplier)
---    (= docs/db/invoice-discounting-debtor-suppliers.sql)
+-- 3. The partial unique indexes — one in-flight invoice per (number, anchor,
+--    supplier) (pack 2.7), one live approved-supplier row per pair, one live
+--    facility per client (= docs/db/idc-schema-indexes.sql)
 -- ---------------------------------------------------------------------------
-CREATE UNIQUE INDEX IF NOT EXISTS debtor_suppliers_live_pair_unique
-    ON debtor_suppliers (debtor_participant_id, supplier_participant_id)
-    WHERE deleted IS NULL;
-
--- ---------------------------------------------------------------------------
--- 4. One in-flight invoice per (number, anchor, supplier) — pack 2.7
---    (the index from docs/db/invoice-discounting-constraints.sql, on its own:
---    the rest of that Round-1 script is a migration that must NOT be re-run)
--- ---------------------------------------------------------------------------
-CREATE UNIQUE INDEX IF NOT EXISTS uk_invoices_active_number_debtor_client
-    ON invoices (invoice_number, debtor_participant_id, client_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idc_invoices_active_number_unique
+    ON idc_invoices (invoice_number, debtor_participant_id, supplier_participant_id)
     WHERE status NOT IN ('REJECTED', 'CANCELLED', 'COMPLETED', 'ERROR')
       AND deleted IS NULL;
 
+CREATE UNIQUE INDEX IF NOT EXISTS idc_debtor_suppliers_live_pair_unique
+    ON idc_debtor_suppliers (debtor_participant_id, supplier_participant_id)
+    WHERE deleted IS NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idc_facilities_live_participant_unique
+    ON idc_facilities (participant_id)
+    WHERE deleted IS NULL;
+
 -- ---------------------------------------------------------------------------
--- 5. Retire the global default rates — nothing reads them since pricing went
+-- 4. Retire the global default rates — nothing reads them since pricing went
 --    per supplier; a stale enabled row on the settings screen invites an
 --    admin to "fix" a rate there and see nothing change
---    (= docs/db/invoice-discounting-retire-global-rate-settings.sql)
+--    (idc-schema-drop-legacy.sql deletes them too)
 -- ---------------------------------------------------------------------------
 DELETE FROM system_settings
 WHERE setting_key IN ('INVOICE_DISCOUNTING_DEFAULT_DISCOUNT_RATE',
@@ -79,7 +79,7 @@ COMMIT;
 
 -- Verify — re-run blocks 2, 3, 7 and 9 of idc-uat-readiness-check.sql. Expect:
 --   block 3: Credit Supervisor now lists INVOICE_DISCOUNTING_LIMITS_MANAGE
---   block 7: both index names
+--   block 7: all three index names
 --   block 9: no DEFAULT_*_RATE rows
 -- A Credit Supervisor already signed in should sign out and back in before
 -- Part 1, so the new grant is on their session for certain.

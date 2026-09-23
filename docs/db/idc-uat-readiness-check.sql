@@ -129,25 +129,27 @@ SELECT 'profile links' AS check_, pa.name AS acts_for, c.username, upa.active,
  ORDER BY pa.name, c.username;
 
 -- ---------------------------------------------------------------------------
--- 7. Deploy SQL of earlier rounds. Expect the partial unique index on
---    debtor_suppliers (else invoice-discounting-debtor-suppliers.sql) and the
---    active-invoice uniqueness index (else invoice-discounting-constraints.sql
---    was never run — the build predates it).
+-- 7. The partial unique indexes. Expect all THREE; a missing one →
+--    idc-schema-indexes.sql (run after the build first boots here).
 -- ---------------------------------------------------------------------------
 SELECT 'indexes' AS check_, tablename, indexname
   FROM pg_indexes
- WHERE indexname IN ('debtor_suppliers_live_pair_unique', 'uk_invoices_active_number_debtor_client')
+ WHERE indexname IN ('idc_invoices_active_number_unique',
+                     'idc_debtor_suppliers_live_pair_unique',
+                     'idc_facilities_live_participant_unique')
  ORDER BY indexname;
 
 -- ---------------------------------------------------------------------------
--- 8. Round-3 columns exist (proves the site booted the Round-3 build against
---    this database at least once — ddl-auto adds them). Expect 4 rows.
+-- 8. The idc_* tables exist (proves the site booted the idc build against this
+--    database at least once — ddl-auto creates them). Expect 3 rows. The old
+--    invoices / debtor_suppliers tables may still be listed on a box that has
+--    not run idc-schema-drop-legacy.sql yet; the build never reads them.
 -- ---------------------------------------------------------------------------
-SELECT 'round-3 columns' AS check_, table_name, column_name
-  FROM information_schema.columns
- WHERE (table_name = 'participants' AND column_name = 'bank_facility_account')
-    OR (table_name = 'invoices'     AND column_name IN ('supplier_approved_at', 'bank_charge_amount', 'debtor_confirmed_by'))
- ORDER BY table_name, column_name;
+SELECT 'idc tables' AS check_, table_name
+  FROM information_schema.tables
+ WHERE table_schema = current_schema()
+   AND table_name IN ('idc_invoices', 'idc_debtor_suppliers', 'idc_facilities')
+ ORDER BY table_name;
 
 -- ---------------------------------------------------------------------------
 -- 9. Notification recipients. Runtime rows win over config-server; absent or

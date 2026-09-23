@@ -663,8 +663,8 @@ were made on …") so silence never looks like a quiet day. Its own class, not `
    `INVOICE_DISCOUNTING_DETAILS` payload) runs the whole BR chain server-side:
    overdraft application → sanction → transfer from the loan account to the settlement
    account. Amount = `min(approvedAmount, amount)`; OD expiry = invoice due date.
-5. Resume ids returned by BR persist after EVERY attempt (`externalReference` =
-   applicationId, `loanAccount`, `externalStatus` = APPLIED|SANCTIONED) — a retry resumes
+5. Resume ids returned by BR persist after EVERY attempt (`bankApplicationId` =
+   applicationId, `loanAccount`, `disbursementStage` = APPLIED|SANCTIONED) — a retry resumes
    at the first incomplete BR stage instead of duplicating applications.
 6. On success: `DISBURSED` + `disbursedAt`/`disbursedAmount`/`disbursementReference`
    (BR batch:serial), initiator notified by email.
