@@ -16,7 +16,7 @@ import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
-import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.support.InMemoryFacilityService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
@@ -38,15 +38,16 @@ class ClientInvoiceConfirmationControllerTest {
 
 	@Mock private InvoiceMapper             invoiceMapper;
 	@Mock private InvoiceDiscountingService invoiceService;
-	@Mock private ParticipantService        participantService;
 	@Mock private ClientFeatureService      clientFeatureService;
+
+	private final InMemoryFacilityService facilities = org.mockito.Mockito.spy(new InMemoryFacilityService());
 
 	private MockMvc mockMvc;
 
 	@BeforeEach
 	void setUp() {
 		mockMvc = MockMvcBuilders.standaloneSetup(new ClientInvoiceConfirmationController(
-				invoiceMapper, invoiceService, participantService, clientFeatureService)).build();
+				invoiceMapper, invoiceService, clientFeatureService, facilities)).build();
 		// the pages are for the people who confirm: a transaction approver (or CONFIRM_INVOICE holder)
 		MockSecurityContext.setUserWithPermissions(zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT,
 				zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
@@ -58,9 +59,7 @@ class ClientInvoiceConfirmationControllerTest {
 	}
 
 	private void debtorEnabled(boolean enabled) {
-		var participant = TestFixtures.participant(AuthType.BASIC);
-		participant.setInvoiceDiscountingDebtorEnabled(enabled);
-		when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(participant));
+		facilities.of(TestFixtures.PARTICIPANT_ID).setDebtorEnabled(enabled);
 	}
 
 	/** The matrix guard sits ABOVE the debtor gate — with the feature off, the participant is never asked. */
@@ -76,7 +75,7 @@ class ClientInvoiceConfirmationControllerTest {
 				.andExpect(status().is3xxRedirection())
 				.andExpect(redirectedUrl("/"));
 
-		verify(participantService, never()).get(any());
+		verify(facilities, never()).isDebtorEnabled(any());
 	}
 
 	/** A debtor user who can neither approve transactions nor confirm invoices has nothing to do here. */

@@ -340,4 +340,28 @@ class WebUtilTest {
 			assertThat(WebUtil.getUserAgent(request)).isEqualTo("test-agent");
 		}
 	}
+
+	/** Rates are stored to four decimals; a page must not read "12.0000% p.a.". */
+	@Nested
+	@DisplayName("formatRate")
+	class FormatRate {
+
+		@Test
+		void keepsTwoDecimalsAndDropsTheStoredPadding() {
+			assertThat(WebUtil.formatRate(new BigDecimal("12.0000"))).isEqualTo("12.00");
+			assertThat(WebUtil.formatRate(new BigDecimal("2.5000"))).isEqualTo("2.50");
+			assertThat(WebUtil.formatRate(new BigDecimal("100"))).isEqualTo("100.00");
+		}
+
+		@Test
+		void keepsPrecisionBeyondTwoDecimals() {
+			assertThat(WebUtil.formatRate(new BigDecimal("12.3750"))).isEqualTo("12.375");
+			assertThat(WebUtil.formatRate(new BigDecimal("4.4726"))).isEqualTo("4.4726");
+		}
+
+		@Test
+		void nullStaysNull() {
+			assertThat(WebUtil.formatRate(null)).isNull();
+		}
+	}
 }

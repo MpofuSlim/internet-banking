@@ -237,7 +237,8 @@ class ClientFeatureGuardTest {
 		void setUp() {
 			mockMvc = MockMvcBuilders.standaloneSetup(new ClientInvoiceDiscountingController(
 					systemSettingService, serviceConfig, invoiceMapper, accountMapper, accountService,
-					invoiceService, participantService, clientFeatureService)).build();
+					invoiceService, participantService, clientFeatureService,
+					new zw.co.innbucks.online.banking.support.InMemoryFacilityService())).build();
 			lenient().when(clientFeatureService.isEnabledForCurrentClient(ClientFeature.INVOICE_DISCOUNTING))
 					.thenReturn(false);
 		}

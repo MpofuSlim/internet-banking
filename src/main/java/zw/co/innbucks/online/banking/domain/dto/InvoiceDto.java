@@ -13,6 +13,8 @@ import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import zw.co.innbucks.core.dto.BaseDto;
 import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.online.banking.domain.enums.DisbursementStage;
+import zw.co.innbucks.online.banking.domain.enums.InvoiceDecisionParty;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 
 import java.math.BigDecimal;
@@ -74,6 +76,7 @@ public class InvoiceDto extends BaseDto {
 	private List<String> rejectedBy = new ArrayList<>();
 	private List<String> debtorConfirmedBy = new ArrayList<>();
 	private String rejectedReason;
+	private InvoiceDecisionParty rejectedByParty;
 
 	// --- Back Office Review ---
 	private String boReviewedBy;
@@ -91,9 +94,9 @@ public class InvoiceDto extends BaseDto {
 	private String heldByName;
 	private String holdReason;
 
-	// --- External integration (loan / discounting reference returned by the integrated system) ---
-	private String externalReference;
-	private String externalStatus;
+	// --- Bank disbursement (BankersRealm) — the application id and how far the chain got ---
+	private String bankApplicationId;
+	private DisbursementStage disbursementStage;
 	/** BR overdraft/loan account opened by the application stage — the disbursement transfer source. */
 	private String loanAccount;
 	private int disbursementAttempts;

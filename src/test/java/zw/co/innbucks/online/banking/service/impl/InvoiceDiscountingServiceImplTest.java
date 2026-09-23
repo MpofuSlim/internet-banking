@@ -1,5 +1,9 @@
 package zw.co.innbucks.online.banking.service.impl;
 
+import zw.co.innbucks.online.banking.domain.enums.DisbursementStage;
+import zw.co.innbucks.online.banking.domain.enums.InvoiceDecisionParty;
+import zw.co.innbucks.online.banking.domain.model.InvoiceDiscountingFacility;
+import zw.co.innbucks.online.banking.support.InMemoryFacilityService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -85,6 +89,8 @@ class InvoiceDiscountingServiceImplTest {
 	@Mock private zw.co.innbucks.online.banking.service.BackOfficeReviewService backOfficeReviewService;
 	@Mock private DebtorSupplierService debtorSupplierService;
 
+	private final InMemoryFacilityService facilities = new InMemoryFacilityService();
+
 	private InvoiceDiscountingServiceImpl service;
 
 	@BeforeEach
@@ -96,7 +102,7 @@ class InvoiceDiscountingServiceImplTest {
 				authorizationService, attachmentService, overdraftFacilityService,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
 				auditEventPublisher, clientFeatureService, hazelcastInstance, backOfficeReviewService,
-				debtorSupplierService);
+				debtorSupplierService, facilities);
 		MockSecurityContext.setDefaultUser();
 		// Nobody is configured unless a test says otherwise — a bare mock would answer null for the record.
 		lenient().when(systemSettingService.getRecipients(any(RecipientList.class)))
@@ -281,15 +287,15 @@ class InvoiceDiscountingServiceImplTest {
 			var supplier = new Participant();
 			supplier.setId(TestFixtures.PARTICIPANT_ID);
 			supplier.setName("Supplier Ltd");
-			supplier.setInvoiceDiscountingSupplierEnabled(true);
+			facilities.of(supplier.getId()).setSupplierEnabled(true);
 			supplier.setAuthType(AuthType.BASIC);
-			supplier.setDiscountingDiscountRate(new BigDecimal("12.00"));
-			supplier.setDiscountingFeeRate(new BigDecimal("2.50"));
+			facilities.of(supplier.getId()).setDiscountRate(new BigDecimal("12.00"));
+			facilities.of(supplier.getId()).setFeeRate(new BigDecimal("2.50"));
 
 			var debtor = new Participant();
 			debtor.setId("debtor-1");
 			debtor.setName("Debtor Ltd");
-			debtor.setInvoiceDiscountingDebtorEnabled(true);
+			facilities.of(debtor.getId()).setDebtorEnabled(true);
 
 			var settlement = new ClientAccount();
 			settlement.setAccountNumber("010050122160001");
@@ -358,8 +364,8 @@ class InvoiceDiscountingServiceImplTest {
 		void submissionRecordsNoPricingWhenTheSupplierHasNoRates() {
 
 			var supplier = stubSubmissionPath();
-			supplier.setDiscountingDiscountRate(null);
-			supplier.setDiscountingFeeRate(null);
+			facilities.of(supplier.getId()).setDiscountRate(null);
+			facilities.of(supplier.getId()).setFeeRate(null);
 			when(authorizationService.initiateAction(any(QueuedAction.class), any(BigDecimal.class), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 
@@ -386,7 +392,7 @@ class InvoiceDiscountingServiceImplTest {
 			// straight after the participant loads, so nothing further may be consulted.
 			var supplier = new Participant();
 			supplier.setId(TestFixtures.PARTICIPANT_ID);
-			supplier.setInvoiceDiscountingSupplierEnabled(true);
+			facilities.of(supplier.getId()).setSupplierEnabled(true);
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
 			when(clientFeatureService.isEnabled(eq(ClientFeature.INVOICE_DISCOUNTING), any(Participant.class)))
 					.thenReturn(false);
@@ -408,7 +414,7 @@ class InvoiceDiscountingServiceImplTest {
 		void submissionSnapshotsTheFacilityAccount() {
 
 			var supplier = stubSubmissionPath();
-			supplier.setBankFacilityAccount("010060137450001");
+			facilities.of(supplier.getId()).setBankFacilityAccount("010060137450001");
 			when(authorizationService.initiateAction(any(QueuedAction.class), any(BigDecimal.class), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 
@@ -427,11 +433,11 @@ class InvoiceDiscountingServiceImplTest {
 			// rules, the duplicate check and the save are reached.
 			var supplier = new Participant();
 			supplier.setId(TestFixtures.PARTICIPANT_ID);
-			supplier.setInvoiceDiscountingSupplierEnabled(true);
-			supplier.setBankFacilityAccount("010050122160001");   // == the settlement account in the fixture
+			facilities.of(supplier.getId()).setSupplierEnabled(true);
+			facilities.of(supplier.getId()).setBankFacilityAccount("010050122160001");   // == the settlement account in the fixture
 			var debtor = new Participant();
 			debtor.setId("debtor-1");
-			debtor.setInvoiceDiscountingDebtorEnabled(true);
+			facilities.of(debtor.getId()).setDebtorEnabled(true);
 			var settlement = new ClientAccount();
 			settlement.setAccountNumber("010050122160001");
 			settlement.setCurrency(zw.co.innbucks.core.dto.enums.Currency.USD);
@@ -462,10 +468,10 @@ class InvoiceDiscountingServiceImplTest {
 			// further (settlement account, tenor rules, duplicates) may be consulted.
 			var supplier = new Participant();
 			supplier.setId(TestFixtures.PARTICIPANT_ID);
-			supplier.setInvoiceDiscountingSupplierEnabled(true);
+			facilities.of(supplier.getId()).setSupplierEnabled(true);
 			var debtor = new Participant();
 			debtor.setId("debtor-1");
-			debtor.setInvoiceDiscountingDebtorEnabled(true);
+			facilities.of(debtor.getId()).setDebtorEnabled(true);
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
 			when(participantService.get("debtor-1")).thenReturn(Optional.of(debtor));
 			when(debtorSupplierService.isApprovedSupplier("debtor-1", TestFixtures.PARTICIPANT_ID))
@@ -605,6 +611,49 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(captor.getValue().getResourceId()).isEqualTo("invoice-1");
 		}
 
+		/** The supplier's own approvers refusing is marked SUPPLIER — the debtor's decline is told apart by it. */
+		@Test
+		void supplierApproverRejectionIsMarkedAsTheSuppliers() {
+
+			Invoice invoice = Invoice.builder()
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.invoiceNumber("INV-1")
+					.amount(BigDecimal.TEN)
+					.status(InvoiceStatus.INITIATED)
+					.reference("REF1")
+					.approvedBy(new ArrayList<>())
+					.rejectedBy(new ArrayList<>())
+					.build();
+			invoice.setId("invoice-1");
+
+			QueuedAction queuedAction = QueuedAction.builder()
+					.resourceId("invoice-1")
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.action(Action.INVOICE_DISCOUNTING)
+					.build();
+			queuedAction.setId("action-1");
+
+			// a rejection resolves its action by the resource, not by an action id
+			when(actionService.getActionByResource("invoice-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(queuedAction));
+			when(repository.findFirstByIdAndClientId("invoice-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(invoice));
+			when(repository.findById(anyString())).thenReturn(Optional.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("02").build());
+
+			var result = service.processClientApproval(ActionApprovalRequest.builder()
+					.resourceId("invoice-1")
+					.status(ApprovalStatus.REJECTED)
+					.message("Wrong amount")
+					.build());
+
+			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.REJECTED);
+			assertThat(result.getRejectedByParty()).isEqualTo(InvoiceDecisionParty.SUPPLIER);
+			assertThat(result.getRejectedReason()).isEqualTo("Wrong amount");
+		}
+
 		@Test
 		void cancellationIsRecordedInTheAuditTrail() {
 
@@ -675,7 +724,7 @@ class InvoiceDiscountingServiceImplTest {
 		private Participant supplier(boolean supplierEnabled) {
 			var supplier = new Participant();
 			supplier.setId(TestFixtures.PARTICIPANT_ID);
-			supplier.setInvoiceDiscountingSupplierEnabled(supplierEnabled);
+			facilities.of(supplier.getId()).setSupplierEnabled(supplierEnabled);
 			return supplier;
 		}
 
@@ -712,9 +761,9 @@ class InvoiceDiscountingServiceImplTest {
 			var debtor = new Participant();
 			debtor.setId("debtor-1");
 			debtor.setName("Debtor Ltd");
-			debtor.setInvoiceDiscountingDebtorEnabled(true);
-			debtor.setDiscountingDebtorLimit(new BigDecimal("500000")); // must NOT reach the wire
-			debtor.setBankClientId("012216");                           // must NOT reach the wire
+			facilities.of(debtor.getId()).setDebtorEnabled(true);
+			facilities.of(debtor.getId()).setDebtorLimit(new BigDecimal("500000")); // must NOT reach the wire
+			facilities.of(debtor.getId()).setBankClientId("012216");                           // must NOT reach the wire
 			when(participantService.getEnabledDebtorsForClient(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.List.of(debtor));
 			when(debtorSupplierService.getDebtorIdsListing(TestFixtures.PARTICIPANT_ID))
@@ -963,8 +1012,10 @@ class InvoiceDiscountingServiceImplTest {
 					.resourceId("invoice-1").message("Goods not received").status(ApprovalStatus.REJECTED).build());
 
 			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.REJECTED);
-			assertThat(result.getRejectedBy().get(0)).startsWith("Debtor: ");
-			assertThat(result.getRejectedReason()).isEqualTo("Debtor: Goods not received");
+			assertThat(result.getRejectedByParty()).isEqualTo(InvoiceDecisionParty.DEBTOR);
+			// the decider is PREPENDED — the supplier's copy swaps that first entry for the company
+			assertThat(result.getRejectedBy().get(0)).doesNotStartWith("Debtor: ");
+			assertThat(result.getRejectedReason()).isEqualTo("Goods not received");
 			verify(notificationService).sendEmail(eq(new String[]{"maker@supplier.co.zw"}),
 					org.mockito.ArgumentMatchers.contains("Declined"), anyString(), eq(true));
 		}
@@ -1193,7 +1244,7 @@ class InvoiceDiscountingServiceImplTest {
 		private Participant brSupplier() {
 			var supplier = new Participant();
 			supplier.setId(TestFixtures.PARTICIPANT_ID);
-			supplier.setBankClientId("012216");
+			facilities.of(supplier.getId()).setBankClientId("012216");
 			return supplier;
 		}
 
@@ -1217,12 +1268,12 @@ class InvoiceDiscountingServiceImplTest {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 
 			var response = new TransactionDto();
 			response.setResponseCode("000");
 			response.setUpstreamReference("778899:42");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
 
@@ -1246,12 +1297,12 @@ class InvoiceDiscountingServiceImplTest {
 			invoice.setDisbursementAttempts(4);
 			stubQueue(invoice);
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 
 			var response = new TransactionDto();
 			response.setResponseCode("999");
 			response.setResponseDescription("BR unreachable");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
 
@@ -1278,12 +1329,12 @@ class InvoiceDiscountingServiceImplTest {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 
 			var response = new TransactionDto();
 			response.setResponseCode("000");
 			response.setUpstreamReference("778899:42");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.of(
 					OverdraftFacilityDetailsDto.builder()
@@ -1309,10 +1360,10 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(invoice.getBankAvailableBalance()).isEqualByComparingTo("9999.99");
 			assertThat(invoice.getBankNetDisbursementAmount()).isEqualByComparingTo("76.84");
 			assertThat(invoice.getDisbursementReference()).isEqualTo("778899:42");
-			assertThat(invoice.getExternalReference()).isEqualTo("2026000178");
+			assertThat(invoice.getBankApplicationId()).isEqualTo("2026000178");
 			assertThat(invoice.getLoanAccount()).isEqualTo("010050122160002");
-			assertThat(invoice.getExternalStatus())
-					.isEqualTo(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED);
+			assertThat(invoice.getDisbursementStage())
+					.isEqualTo(DisbursementStage.SANCTIONED);
 			assertThat(invoice.getDisbursementAttempts()).isEqualTo(1);
 		}
 
@@ -1322,10 +1373,10 @@ class InvoiceDiscountingServiceImplTest {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 			var response = new TransactionDto();
 			response.setResponseCode("000");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class))).thenReturn(response);
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class))).thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.of(
 					OverdraftFacilityDetailsDto.builder().sanctioned(true)
 							.approvedLimit(new BigDecimal("80.00")).availableBalance(new BigDecimal("76.84")).build()));
@@ -1344,10 +1395,10 @@ class InvoiceDiscountingServiceImplTest {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 			var response = new TransactionDto();
 			response.setResponseCode("000");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class))).thenReturn(response);
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class))).thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
 			when(userService.get("user-1")).thenReturn(Optional.empty());
 
@@ -1369,20 +1420,19 @@ class InvoiceDiscountingServiceImplTest {
 			invoice.setLoanAccount(null);   // raised before the account was captured
 			stubQueue(invoice);
 			var supplier = brSupplier();
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
 
 			service.processPendingDisbursements();
 
 			// nothing captured anywhere: parked, BR never called
 			assertThat(invoice.getResponseDescription()).contains("Facility account not set");
-			verify(overdraftFacilityService, never()).disburse(any(Invoice.class), any(Participant.class));
+			verify(overdraftFacilityService, never()).disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class));
 
 			// captured since: the current account is used and BR is called
-			supplier.setBankFacilityAccount("010060137450001");
+			facilities.of(supplier.getId()).setBankFacilityAccount("010060137450001");
 			var response = new TransactionDto();
 			response.setResponseCode("000");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class))).thenReturn(response);
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class))).thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
 			when(userService.get("user-1")).thenReturn(Optional.empty());
 			invoice.setStatus(InvoiceStatus.BANK_APPROVED);
@@ -1399,13 +1449,13 @@ class InvoiceDiscountingServiceImplTest {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
 
 			var response = new TransactionDto();
 			response.setResponseCode("002");
 			response.setResponseDescription("BR timeout at sanction");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.of(
 					OverdraftFacilityDetailsDto.builder().applicationId("2026000178").sanctioned(false).build()));
@@ -1414,9 +1464,9 @@ class InvoiceDiscountingServiceImplTest {
 
 			// stays SUBMITTED with resume ids so the next tick skips the application stage
 			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.SUBMITTED);
-			assertThat(invoice.getExternalReference()).isEqualTo("2026000178");
-			assertThat(invoice.getExternalStatus())
-					.isEqualTo(InvoiceDiscountingServiceImpl.BR_STAGE_APPLIED);
+			assertThat(invoice.getBankApplicationId()).isEqualTo("2026000178");
+			assertThat(invoice.getDisbursementStage())
+					.isEqualTo(DisbursementStage.APPLIED);
 			assertThat(invoice.getResponseDescription()).contains("BR timeout");
 		}
 
@@ -1430,13 +1480,13 @@ class InvoiceDiscountingServiceImplTest {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
 
 			var response = new TransactionDto();
 			response.setResponseCode("002");
 			response.setResponseDescription("Insufficient Funds");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.of(
 					OverdraftFacilityDetailsDto.builder()
@@ -1450,8 +1500,8 @@ class InvoiceDiscountingServiceImplTest {
 			service.processPendingDisbursements();
 
 			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.SUBMITTED);
-			assertThat(invoice.getExternalStatus())
-					.isEqualTo(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED);
+			assertThat(invoice.getDisbursementStage())
+					.isEqualTo(DisbursementStage.SANCTIONED);
 			assertThat(invoice.getBankNetDisbursementAmount()).isEqualByComparingTo("1910.60");
 			assertThat(invoice.getBankChargeAmount()).isEqualByComparingTo("89.40");
 			assertThat(invoice.resolveBankNet()).isEqualByComparingTo("1910.60");
@@ -1463,12 +1513,12 @@ class InvoiceDiscountingServiceImplTest {
 			var invoice = boApprovedInvoice();
 			invoice.setDisbursementAttempts(4); // claim makes this attempt 5 of 5
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
 
 			var response = new TransactionDto();
 			response.setResponseCode("002");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
 
@@ -1484,8 +1534,7 @@ class InvoiceDiscountingServiceImplTest {
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
 			var supplier = brSupplier();
-			supplier.setBankClientId(null);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
+			facilities.of(supplier.getId()).setBankClientId(null);
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
 
 			service.processPendingDisbursements();
@@ -1530,8 +1579,8 @@ class InvoiceDiscountingServiceImplTest {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenThrow(new RuntimeException("read timeout"));
 
 			service.processPendingDisbursements();
@@ -1584,14 +1633,14 @@ class InvoiceDiscountingServiceImplTest {
 			var invoice = boApprovedInvoice();
 			invoice.setDisbursementAttempts(4); // claim makes this attempt 5 of 5
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
 			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
 					.thenReturn(new NotificationRecipients(java.util.List.of("credit@innbucks.co.zw"), java.util.List.of()));
 
 			var response = new TransactionDto();
 			response.setResponseCode("002");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
 
@@ -1610,10 +1659,10 @@ class InvoiceDiscountingServiceImplTest {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
 					.thenReturn(new NotificationRecipients(java.util.List.of("credit@innbucks.co.zw"), java.util.List.of()));
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenThrow(new RuntimeException("read timeout"));
 
 			service.processPendingDisbursements();
@@ -1626,13 +1675,13 @@ class InvoiceDiscountingServiceImplTest {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
 
 			var response = new TransactionDto();
 			response.setResponseCode("002");
 			response.setResponseDescription("BR timeout at sanction");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
 
@@ -1650,10 +1699,10 @@ class InvoiceDiscountingServiceImplTest {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
 					.thenReturn(new NotificationRecipients(java.util.List.of("credit@innbucks.co.zw"), java.util.List.of()));
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenThrow(new RuntimeException("read timeout"));
 			org.mockito.Mockito.doThrow(new RuntimeException("mail server down"))
 					.when(notificationService).sendEmail(any(String[].class), anyString(), anyString(),
@@ -1670,8 +1719,8 @@ class InvoiceDiscountingServiceImplTest {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenThrow(new RuntimeException("read timeout"));
 
 			service.processPendingDisbursements();
@@ -1687,12 +1736,12 @@ class InvoiceDiscountingServiceImplTest {
 			var invoice = boApprovedInvoice();
 			invoice.setDisbursementAttempts(4);
 			stubQueue(invoice);
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			brSupplier(); // the disbursement reads the supplier's facility, not the participant
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
 
 			var response = new TransactionDto();
 			response.setResponseCode("002");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
 
@@ -2048,14 +2097,13 @@ class InvoiceDiscountingServiceImplTest {
 
 			var supplier = new Participant();
 			supplier.setId(TestFixtures.PARTICIPANT_ID);
-			supplier.setBankClientId("012216");
-			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
+			facilities.of(supplier.getId()).setBankClientId("012216");
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
 
 			var response = new TransactionDto();
 			response.setResponseCode("002");
 			response.setResponseDescription("BR timeout at sanction");
-			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(response);
 			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
 

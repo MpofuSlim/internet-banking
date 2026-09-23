@@ -23,14 +23,15 @@ import java.math.BigDecimal;
  * it GATES submission (a supplier may only discount an invoice against an anchor that lists them — the
  * debtor picker on the submission form shows nothing else) and it PRE-FILLS the supplier's own pricing
  * when credit later sets that supplier up (the suggested rates are a starting point; the rate that is
- * actually charged is the one on the supplier's {@code Participant}, which credit may set differently).
+ * actually charged is the one on the supplier's {@link InvoiceDiscountingFacility}, which credit may set
+ * differently).
  *
  * Both sides are participant ids rather than JPA associations on purpose: the row is read on the
  * submission hot path (one exists-check per invoice) and nothing there needs either participant loaded.
  *
  * Removal is a soft delete, so the same pair may be listed again later without colliding with the row
  * that used to exist. A partial unique index on the live pair backstops the service's pre-check
- * ({@code docs/db/invoice-discounting-debtor-suppliers.sql}).
+ * ({@code docs/db/idc-schema-indexes.sql}).
  */
 @Getter
 @Setter
@@ -38,10 +39,10 @@ import java.math.BigDecimal;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Table(name = "debtor_suppliers",
+@Table(name = "idc_debtor_suppliers",
 		indexes = {
-				@Index(name = "debtor_suppliers_debtor_index", columnList = "debtorParticipantId"),
-				@Index(name = "debtor_suppliers_supplier_index", columnList = "supplierParticipantId")
+				@Index(name = "idc_debtor_suppliers_debtor_index", columnList = "debtorParticipantId"),
+				@Index(name = "idc_debtor_suppliers_supplier_index", columnList = "supplierParticipantId")
 		})
 @Where(clause = "deleted is null")
 public class DebtorSupplier extends AbstractEntity {
@@ -55,11 +56,12 @@ public class DebtorSupplier extends AbstractEntity {
 	private String supplierParticipantId;
 
 	// The anchor's suggested pricing for this supplier. Optional: an anchor may list a supplier without
-	// pricing them, in which case credit sets the rates unaided at supplier setup.
-	@Column(precision = 19, scale = 2)
+	// pricing them, in which case credit sets the rates unaided at supplier setup. Same (9,4) as the
+	// facility's own rates, so a suggestion can never carry more precision than the price it seeds.
+	@Column(precision = 9, scale = 4)
 	private BigDecimal suggestedDiscountRate;
 
-	@Column(precision = 19, scale = 2)
+	@Column(precision = 9, scale = 4)
 	private BigDecimal suggestedFeeRate;
 
 	/** The back office user who captured the entry — belt and braces beside the audit record. */

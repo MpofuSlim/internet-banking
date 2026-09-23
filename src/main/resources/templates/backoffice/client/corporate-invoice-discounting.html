@@ -126,8 +126,8 @@
                                              suggestion captured later. The note below says where the figure came from. -->
                                         <input class="form-control" type="number" min="0" step="0.01"
                                                id="discountingDiscountRate" placeholder="e.g. 12.00"
-                                               th:value="${client.discountingDiscountRate != null ? client.discountingDiscountRate
-                                                   : (supplierRateSuggestions.isEmpty() ? null : supplierRateSuggestions[0].suggestedDiscountRate)}">
+                                               th:value="${T(zw.co.innbucks.online.banking.util.WebUtil).formatRate(client.discountingDiscountRate != null ? client.discountingDiscountRate
+                                                   : (supplierRateSuggestions.isEmpty() ? null : supplierRateSuggestions[0].suggestedDiscountRate))}">
                                         <span class="input-group-text">% p.a.</span>
                                         <!-- Inside the group (has-validation): Bootstrap shows .invalid-feedback only as a
                                              later sibling of the .is-invalid input, so outside the group the refusal was a
@@ -150,8 +150,8 @@
                                     <div class="input-group has-validation">
                                         <input class="form-control" type="number" min="0" step="0.01"
                                                id="discountingFeeRate" placeholder="e.g. 2.50"
-                                               th:value="${client.discountingFeeRate != null ? client.discountingFeeRate
-                                                   : (supplierRateSuggestions.isEmpty() ? null : supplierRateSuggestions[0].suggestedFeeRate)}">
+                                               th:value="${T(zw.co.innbucks.online.banking.util.WebUtil).formatRate(client.discountingFeeRate != null ? client.discountingFeeRate
+                                                   : (supplierRateSuggestions.isEmpty() ? null : supplierRateSuggestions[0].suggestedFeeRate))}">
                                         <span class="input-group-text">%</span>
                                         <div class="invalid-feedback" id="discountingFeeRateError"></div>
                                     </div>
@@ -178,8 +178,8 @@
                                             Other debtors also suggested rates:
                                             <span th:each="suggestion, stat : ${supplierRateSuggestions}" th:if="${!stat.first}">
                                                 <strong th:text="${suggestion.debtorName}">Debtor</strong>
-                                                (<span th:text="${suggestion.suggestedDiscountRate != null ? suggestion.suggestedDiscountRate + '% p.a.' : 'no discount rate'}"></span>,
-                                                <span th:text="${suggestion.suggestedFeeRate != null ? suggestion.suggestedFeeRate + '% fee' : 'no fee rate'}"></span>)<span th:unless="${stat.last}">;</span>
+                                                (<span th:text="${suggestion.suggestedDiscountRate != null ? T(zw.co.innbucks.online.banking.util.WebUtil).formatRate(suggestion.suggestedDiscountRate) + '% p.a.' : 'no discount rate'}"></span>,
+                                                <span th:text="${suggestion.suggestedFeeRate != null ? T(zw.co.innbucks.online.banking.util.WebUtil).formatRate(suggestion.suggestedFeeRate) + '% fee' : 'no fee rate'}"></span>)<span th:unless="${stat.last}">;</span>
                                             </span>
                                         </span>
                                     </div>

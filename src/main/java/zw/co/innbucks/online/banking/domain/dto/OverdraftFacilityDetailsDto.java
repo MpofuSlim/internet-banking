@@ -20,7 +20,7 @@ import java.math.BigDecimal;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class OverdraftFacilityDetailsDto {
 
-	/** BR client identifier from Participant.bankClientId. */
+	/** BR client identifier from InvoiceDiscountingFacility.bankClientId. */
 	private String clientId;
 
 	// --- Limit upsert ---

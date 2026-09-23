@@ -17,8 +17,8 @@ import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.service.InvoiceDiscountingFacilityService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
-import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -37,6 +37,7 @@ public class ClientInvoiceDiscountingController {
 	protected final InvoiceDiscountingService   invoiceService;
 	protected final ParticipantService         participantService;
 	protected final ClientFeatureService       clientFeatureService;
+	protected final InvoiceDiscountingFacilityService facilityService;
 
 	@GetMapping
 	public ModelAndView index(RedirectAttributes redirectAttributes) {
@@ -99,10 +100,9 @@ public class ClientInvoiceDiscountingController {
 		// Indicative pricing rates — this supplier's OWN, set by credit when the facility was sized.
 		// There is deliberately no global fallback: a supplier credit has not priced shows no pricing
 		// panel at all (the template's th:if), which beats quoting a rate nobody agreed to.
-		modelView.addObject("discountRate",
-				participantOptional.map(Participant::getDiscountingDiscountRate).orElse(null));
-		modelView.addObject("feeRate",
-				participantOptional.map(Participant::getDiscountingFeeRate).orElse(null));
+		var facility = facilityService.getOrNew(WebUtil.getParticipantId());
+		modelView.addObject("discountRate", facility.getDiscountRate());
+		modelView.addObject("feeRate", facility.getFeeRate());
 
 		// recourse terms the initiator must accept on the summary step
 		modelView.addObject("recourseTerms", systemSettingService.getInvoiceDiscountingRecourseTerms());
@@ -161,9 +161,7 @@ public class ClientInvoiceDiscountingController {
 	}
 
 	private boolean isInvoiceDiscountingEnabled() {
-		return participantService.get(WebUtil.getParticipantId())
-				.map(p -> p.isInvoiceDiscountingSupplierEnabled())
-				.orElse(false);
+		return facilityService.isSupplierEnabled(WebUtil.getParticipantId());
 	}
 
 	/** A withdrawn feature reached by direct URL: send them home with a toast rather than a silent bounce.

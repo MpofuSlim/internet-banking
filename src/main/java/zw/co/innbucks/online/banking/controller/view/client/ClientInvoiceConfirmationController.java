@@ -10,10 +10,9 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
-import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.service.InvoiceDiscountingFacilityService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
-import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 /**
@@ -32,8 +31,8 @@ public class ClientInvoiceConfirmationController {
 
 	protected final InvoiceMapper             invoiceMapper;
 	protected final InvoiceDiscountingService invoiceService;
-	protected final ParticipantService        participantService;
 	protected final ClientFeatureService      clientFeatureService;
+	protected final InvoiceDiscountingFacilityService facilityService;
 
 	@GetMapping
 	public ModelAndView index(RedirectAttributes redirectAttributes) {
@@ -73,9 +72,7 @@ public class ClientInvoiceConfirmationController {
 	/** Debtor-enabled company AND a user who may confirm there — the pages exist for nobody else. */
 	private boolean isDebtorEnabled() {
 		return zw.co.innbucks.online.banking.controller.ClientControllerAdvice.canConfirmInvoices()
-				&& participantService.get(WebUtil.getParticipantId())
-				.map(Participant::isInvoiceDiscountingDebtorEnabled)
-				.orElse(false);
+				&& facilityService.isDebtorEnabled(WebUtil.getParticipantId());
 	}
 
 	/** A withdrawn feature reached by direct URL: send them home with a toast rather than a silent bounce. */

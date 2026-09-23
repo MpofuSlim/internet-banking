@@ -2,6 +2,8 @@ package zw.co.innbucks.online.banking.domain.mapper;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import zw.co.innbucks.online.banking.domain.enums.DisbursementStage;
+import zw.co.innbucks.online.banking.domain.enums.InvoiceDecisionParty;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,14 +26,16 @@ class InvoiceMapperTest {
 		var invoice = new Invoice();
 		invoice.setDisbursementAttempts(3);
 		invoice.setLoanAccount("0000000115");
-		invoice.setExternalReference("APP-88");
+		invoice.setBankApplicationId("APP-88");
+		invoice.setDisbursementStage(DisbursementStage.SANCTIONED);
 		invoice.setDisbursementOutcomeUnknown(true);
 
 		var dto = mapper.mapFromDomain(invoice);
 
 		assertEquals(3, dto.getDisbursementAttempts());
 		assertEquals("0000000115", dto.getLoanAccount());
-		assertEquals("APP-88", dto.getExternalReference());
+		assertEquals("APP-88", dto.getBankApplicationId());
+		assertEquals(DisbursementStage.SANCTIONED, dto.getDisbursementStage());
 		// the flag the retry endpoint gates the double-pay path on — losing it silently downgrades
 		// an outcome-unknown park to an ordinary retryable failure in the UI
 		assertTrue(dto.isDisbursementOutcomeUnknown());
@@ -74,8 +78,8 @@ class InvoiceMapperTest {
 
 	/**
 	 * The supplier's copy names the debtor COMPANY, never the debtor's staff (user decision 2026-09-22):
-	 * the confirmation list collapses to the company, the debtor's "Debtor: <person>" refusal becomes
-	 * "Debtor: <company>", and the supplier's own approvers stay named.
+	 * the confirmation list collapses to the company, the debtor's decider (PREPENDED, so first) becomes
+	 * the company, and anything already on the list stays as it was.
 	 */
 	@Test
 	@DisplayName("supplier copy substitutes the debtor company for its staff")
@@ -84,16 +88,29 @@ class InvoiceMapperTest {
 		var invoice = new Invoice();
 		invoice.setDebtorName("Probrands");
 		invoice.setDebtorConfirmedBy(new java.util.ArrayList<>(java.util.List.of("Peter Johns", "Jane Doe")));
-		invoice.setRejectedBy(new java.util.ArrayList<>(java.util.List.of(
-				Invoice.DEBTOR_DECISION_PREFIX + "Peter Johns", "Munya Brown")));
+		invoice.setRejectedBy(new java.util.ArrayList<>(java.util.List.of("Peter Johns", "Munya Brown")));
+		invoice.setRejectedByParty(InvoiceDecisionParty.DEBTOR);
 
 		var dto = mapper.mapForSupplier(invoice);
 
 		assertEquals(java.util.List.of("Probrands"), dto.getDebtorConfirmedBy());
-		assertEquals(java.util.List.of(Invoice.DEBTOR_DECISION_PREFIX + "Probrands", "Munya Brown"),
-				dto.getRejectedBy());
+		assertEquals(java.util.List.of("Probrands", "Munya Brown"), dto.getRejectedBy());
+		assertEquals(InvoiceDecisionParty.DEBTOR, dto.getRejectedByParty());
 		// the other copies are untouched
 		assertEquals(java.util.List.of("Peter Johns", "Jane Doe"), mapper.mapFromDomain(invoice).getDebtorConfirmedBy());
+	}
+
+	/** The supplier's OWN approvers refusing is the supplier's business — their names stay. */
+	@Test
+	@DisplayName("supplier copy keeps its own approvers' refusal as recorded")
+	void supplierCopyKeepsASupplierRefusalNamed() {
+
+		var invoice = new Invoice();
+		invoice.setDebtorName("Probrands");
+		invoice.setRejectedBy(new java.util.ArrayList<>(java.util.List.of("Munya Brown")));
+		invoice.setRejectedByParty(InvoiceDecisionParty.SUPPLIER);
+
+		assertEquals(java.util.List.of("Munya Brown"), mapper.mapForSupplier(invoice).getRejectedBy());
 	}
 
 	@Test

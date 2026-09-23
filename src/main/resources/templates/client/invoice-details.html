@@ -188,7 +188,7 @@
                                         <div class="row gy-3">
                                             <div class="col-6">
                                                 <span class="text-muted small d-block mb-1">Discount Rate</span>
-                                                <span th:text="${invoice.discountRate + '% p.a.' + (invoice.tenorDays != null ? ' over ' + invoice.tenorDays + ' days' : '')}"></span>
+                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatRate(invoice.discountRate) + '% p.a.' + (invoice.tenorDays != null ? ' over ' + invoice.tenorDays + ' days' : '')}"></span>
                                             </div>
                                             <div class="col-6" th:if="${invoice.feeAmount != null}">
                                                 <span class="text-muted small d-block mb-1">Processing Fee</span>
@@ -293,8 +293,8 @@
                                     <div class="row gy-3">
                                         <div class="col-6">
                                             <span class="text-muted small d-block mb-1">Rejected By</span>
-                                            <span class="d-block" th:each="user : ${invoice.rejectedBy}">
-                                                <span th:text="${user}"></span>
+                                            <span class="d-block" th:each="user, userStat : ${invoice.rejectedBy}">
+                                                <span th:text="${userStat.first and invoice.rejectedByParty != null and invoice.rejectedByParty.name() eq 'DEBTOR' ? 'Debtor: ' + user : user}"></span>
                                                 <i class="bi-patch-check-fill text-danger"
                                                    data-bs-toggle="tooltip" data-bs-placement="top"
                                                    aria-label="Rejected" data-bs-original-title="Rejected"></i>
@@ -303,7 +303,7 @@
                                         <div class="col-6"
                                              th:if="${invoice.rejectedReason != null and !invoice.rejectedReason.isEmpty()}">
                                             <span class="text-muted small d-block mb-1">Rejection Reason</span>
-                                            <span th:text="${invoice.rejectedReason}"></span>
+                                            <span th:text="${invoice.rejectedByParty != null and invoice.rejectedByParty.name() eq 'DEBTOR' ? 'Debtor: ' + invoice.rejectedReason : invoice.rejectedReason}"></span>
                                         </div>
                                     </div>
                                 </li>

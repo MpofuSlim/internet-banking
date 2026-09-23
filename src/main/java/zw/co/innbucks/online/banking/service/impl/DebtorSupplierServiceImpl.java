@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.model.DebtorSupplier;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.DebtorSupplierRepository;
 import zw.co.innbucks.online.banking.service.DebtorSupplierService;
+import zw.co.innbucks.online.banking.service.InvoiceDiscountingFacilityService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -47,14 +48,21 @@ public class DebtorSupplierServiceImpl implements DebtorSupplierService {
 
 	private final DebtorSupplierRepository repository;
 	private final ParticipantService       participantService;
+	private final InvoiceDiscountingFacilityService facilityService;
 	private final AuditEventPublisher      auditEventPublisher;
 
 	@Override
 	@Transactional(readOnly = true)
 	public List<DebtorSupplierDto> getApprovedSuppliers(String debtorParticipantId) {
 
-		return repository.findAllByDebtorParticipantIdOrderByCreatedAsc(debtorParticipantId).stream()
-				.map(entry -> toDto(entry, participantService.get(entry.getSupplierParticipantId()).orElse(null)))
+		var entries = repository.findAllByDebtorParticipantIdOrderByCreatedAsc(debtorParticipantId);
+		// one read for the whole list's supplier flags, rather than one per row
+		var facilities = facilityService.findAllByParticipantIdIn(
+				entries.stream().map(DebtorSupplier::getSupplierParticipantId).toList());
+		return entries.stream()
+				.map(entry -> toDto(entry, participantService.get(entry.getSupplierParticipantId()).orElse(null),
+						facilities.containsKey(entry.getSupplierParticipantId())
+								&& facilities.get(entry.getSupplierParticipantId()).isSupplierEnabled()))
 				.toList();
 	}
 
@@ -125,7 +133,7 @@ public class DebtorSupplierServiceImpl implements DebtorSupplierService {
 		log.info("User [{}] added supplier [{}] to debtor [{}]'s approved list",
 				WebUtil.getUserFullName(), supplierId, debtorParticipantId);
 
-		return toDto(saved, supplier);
+		return toDto(saved, supplier, facilityService.isSupplierEnabled(saved.getSupplierParticipantId()));
 	}
 
 	@Override
@@ -240,13 +248,13 @@ public class DebtorSupplierServiceImpl implements DebtorSupplierService {
 		return details;
 	}
 
-	private DebtorSupplierDto toDto(DebtorSupplier entry, Participant supplier) {
+	private DebtorSupplierDto toDto(DebtorSupplier entry, Participant supplier, boolean supplierEnabled) {
 
 		return DebtorSupplierDto.builder()
 				.id(entry.getId())
 				.supplierParticipantId(entry.getSupplierParticipantId())
 				.supplierName(supplier == null ? "Unknown corporate" : supplier.getName())
-				.supplierEnabled(supplier != null && supplier.isInvoiceDiscountingSupplierEnabled())
+				.supplierEnabled(supplier != null && supplierEnabled)
 				.suggestedDiscountRate(entry.getSuggestedDiscountRate())
 				.suggestedFeeRate(entry.getSuggestedFeeRate())
 				.capturedByName(entry.getCapturedByName())

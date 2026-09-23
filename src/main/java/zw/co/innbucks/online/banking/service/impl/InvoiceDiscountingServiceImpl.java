@@ -37,6 +37,8 @@ import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
+import zw.co.innbucks.online.banking.domain.enums.DisbursementStage;
+import zw.co.innbucks.online.banking.domain.enums.InvoiceDecisionParty;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
@@ -46,6 +48,7 @@ import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.Attachment;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
+import zw.co.innbucks.online.banking.domain.model.InvoiceDiscountingFacility;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.User;
@@ -59,6 +62,7 @@ import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.DebtorSupplierService;
+import zw.co.innbucks.online.banking.service.InvoiceDiscountingFacilityService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
@@ -103,11 +107,6 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 	// upper bound on supporting documents per invoice — mirrors AttachmentPolicies.INVOICE_POLICY.maxCount
 	public static final int MAX_SUPPORTING_DOCUMENTS = 5;
-
-	// BR disbursement-chain stage markers persisted on invoice.externalStatus — the resume
-	// state that lets a retried disbursement skip BR stages that already completed.
-	public static final String BR_STAGE_APPLIED    = "APPLIED";
-	public static final String BR_STAGE_SANCTIONED = "SANCTIONED";
 
 	/** Every audit record about an invoice names it the same way. */
 	private static final String AUDIT_RESOURCE_TYPE = "Invoice";
@@ -156,6 +155,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	protected final HazelcastInstance     hazelcastInstance;
 	protected final BackOfficeReviewService backOfficeReviewService;
 	protected final DebtorSupplierService   debtorSupplierService;
+	protected final InvoiceDiscountingFacilityService facilityService;
 
 	@Override
 	public JpaCrudRepository<Invoice> getRepository() {
@@ -248,7 +248,8 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		}
 
 		// validate invoice discounting is enabled for this client
-		if (!participant.isInvoiceDiscountingSupplierEnabled()) {
+		var facility = facilityService.getOrNew(participant.getId());
+		if (!facility.isSupplierEnabled()) {
 			log.warn("Invoice discounting not enabled for clientId: {}, requestedBy: {}",
 					participant.getId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
@@ -270,8 +271,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		}
 
 		var debtorParticipant = debtorParticipantOptional.get();
+		var debtorFacility = facilityService.getOrNew(debtorParticipant.getId());
 
-		if (!debtorParticipant.isInvoiceDiscountingDebtorEnabled()) {
+		if (!debtorFacility.isDebtorEnabled()) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("Selected debtor is not active")
@@ -324,8 +326,8 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		// The settlement account may never be the supplier's OD (facility) account itself: paying an OD
 		// into itself is the self-transfer that has never paid a supplier, and the integration's guard
 		// against it should never have to fire.
-		if (StringUtils.hasText(participant.getBankFacilityAccount())
-				&& participant.getBankFacilityAccount().equals(settlementAccount.getAccountNumber())) {
+		if (StringUtils.hasText(facility.getBankFacilityAccount())
+				&& facility.getBankFacilityAccount().equals(settlementAccount.getAccountNumber())) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("The settlement account cannot be the facility account")
@@ -409,22 +411,22 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		// facility expiry — the overdraft that bridges the supplier is registered with an expiry date;
 		// the bank cannot fund an invoice that matures after the facility itself expires.
-		if (participant.getDiscountingSupplierLimitExpiry() != null
-				&& invoice.getDueDate().isAfter(participant.getDiscountingSupplierLimitExpiry())) {
+		if (facility.getSupplierLimitExpiry() != null
+				&& invoice.getDueDate().isAfter(facility.getSupplierLimitExpiry())) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription(String.format(
 							"Invoice due date is after your facility limit expiry (%s). The bank cannot fund an invoice that matures after the facility expires",
-							participant.getDiscountingSupplierLimitExpiry()))
+							facility.getSupplierLimitExpiry()))
 					.build();
 		}
 
 		// supplier-side limit (caps total exposure per supplier)
-		if (participant.getDiscountingSupplierLimit() != null) {
+		if (facility.getSupplierLimit() != null) {
 			var outstanding = repository.sumOutstandingAmountByClientId(
 					invoice.getClientId(), TERMINAL_STATUSES);
 			var projectedTotal = outstanding.add(invoice.getAmount());
-			if (projectedTotal.compareTo(participant.getDiscountingSupplierLimit()) > 0) {
+			if (projectedTotal.compareTo(facility.getSupplierLimit()) > 0) {
 				return ActionResponseDto.builder()
 						.responseCode("06")
 						.responseDescription("Supplier limit exceeded. Outstanding invoices plus this amount exceed your approved limit")
@@ -433,11 +435,11 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		}
 
 		// debtor-side limit (caps what the bank will be owed by this debtor across all suppliers)
-		if (debtorParticipant.getDiscountingDebtorLimit() != null) {
+		if (debtorFacility.getDebtorLimit() != null) {
 			var debtorOutstanding = repository.sumOutstandingAmountByDebtorParticipantId(
 					invoice.getDebtorParticipantId(), TERMINAL_STATUSES);
 			var projectedDebtorTotal = debtorOutstanding.add(invoice.getAmount());
-			if (projectedDebtorTotal.compareTo(debtorParticipant.getDiscountingDebtorLimit()) > 0) {
+			if (projectedDebtorTotal.compareTo(debtorFacility.getDebtorLimit()) > 0) {
 				return ActionResponseDto.builder()
 						.responseCode("06")
 						.responseDescription(
@@ -457,14 +459,14 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		// Snapshot the supplier's OD (facility) account (validated as not the settlement account above): it
 		// is what the disbursement raises the application on and pays OUT of, and it must be the account
-		// credit captured for THIS supplier at the time — not whatever the participant holds when the
+		// credit captured for THIS supplier at the time — not whatever the facility holds when the
 		// payout finally runs.
-		if (StringUtils.hasText(participant.getBankFacilityAccount())) {
-			invoice.setLoanAccount(participant.getBankFacilityAccount());
+		if (StringUtils.hasText(facility.getBankFacilityAccount())) {
+			invoice.setLoanAccount(facility.getBankFacilityAccount());
 		}
 
 		// snapshot the pricing the customer was quoted, before anything can change the supplier's rates
-		snapshotPricing(invoice, participant);
+		snapshotPricing(invoice, facility);
 
 		// save invoice
 		invoice = this.post(invoice);
@@ -682,6 +684,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		public Invoice rejected(Invoice invoice, ActionApprovalRequest request,
 		                        ActionResponseDto authResponse) {
 			invoice.setRejectedBy(WebUtil.prependCurrentUser(invoice.getRejectedBy()));
+			invoice.setRejectedByParty(InvoiceDecisionParty.SUPPLIER);
 			invoice.setStatus(InvoiceStatus.REJECTED);
 			invoice.setRejectedReason(request.getMessage());
 			invoice.setResponseCode(authResponse.getResponseCode());
@@ -1048,16 +1051,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		@Override
 		public Invoice rejected(Invoice invoice, ActionApprovalRequest request, ActionResponseDto authResponse) {
-			// Named as the DEBTOR's refusal, so the supplier's page never reads it as one of its own
+			// Marked as the DEBTOR's refusal, so the supplier's page never reads it as one of its own
 			// approvers declining. A decline closes the invoice; nothing is returned for resubmission.
-			var rejectedBy = new ArrayList<String>();
-			rejectedBy.add(Invoice.DEBTOR_DECISION_PREFIX + WebUtil.getUserFullName());
-			if (invoice.getRejectedBy() != null) {
-				rejectedBy.addAll(invoice.getRejectedBy());
-			}
-			invoice.setRejectedBy(rejectedBy);
-			invoice.setRejectedReason(Invoice.DEBTOR_DECISION_PREFIX + (StringUtils.hasText(request.getMessage())
-					? request.getMessage() : "No reason provided"));
+			// The decider is PREPENDED — InvoiceMapper.mapForSupplier relies on it being the first entry.
+			invoice.setRejectedBy(WebUtil.prependCurrentUser(invoice.getRejectedBy()));
+			invoice.setRejectedByParty(InvoiceDecisionParty.DEBTOR);
+			invoice.setRejectedReason(StringUtils.hasText(request.getMessage())
+					? request.getMessage() : "No reason provided");
 			invoice.setStatus(InvoiceStatus.REJECTED);
 			invoice.setResponseCode(authResponse.getResponseCode());
 			invoice.setResponseDescription("Declined by the debtor");
@@ -1099,7 +1099,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		if (!clientFeatureService.isEnabled(ClientFeature.INVOICE_DISCOUNTING, participant)) {
 			throw new ValidationException("Invoice discounting is not available on this profile");
 		}
-		if (!participant.isInvoiceDiscountingSupplierEnabled()) {
+		if (!facilityService.isSupplierEnabled(participant.getId())) {
 			throw new ValidationException("Invoice discounting is not enabled for your organisation");
 		}
 
@@ -1127,9 +1127,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 	@Override
 	public FacilityHeadroomDto getFacilityHeadroom(String clientId) {
-		var supplier = participantService.get(clientId).orElse(null);
-		var supplierLimit = supplier == null ? null : supplier.getDiscountingSupplierLimit();
-		var limitExpiry = supplier == null ? null : supplier.getDiscountingSupplierLimitExpiry();
+		var facility = facilityService.getOrNew(clientId);
+		var supplierLimit = facility.getSupplierLimit();
+		var limitExpiry = facility.getSupplierLimitExpiry();
 		var outstanding = repository.sumOutstandingAmountByClientId(clientId, TERMINAL_STATUSES);
 		var available = supplierLimit == null ? null : supplierLimit.subtract(outstanding);
 		return FacilityHeadroomDto.builder()
@@ -1384,28 +1384,22 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		// re-validate facility limits at approval time (amount may have changed since initiation)
 		// Always the amount as raised: review no longer sets approvedAmount (see boReview).
 		var amountToCheck = invoice.getAmount();
-		var participantOptional = participantService.get(invoice.getClientId());
-
-		if (participantOptional.isPresent()) {
-			var participant = participantOptional.get();
-			if (participant.getDiscountingSupplierLimit() != null) {
-				var outstanding = repository.sumOutstandingAmountByClientId(
-						invoice.getClientId(), TERMINAL_STATUSES);
-				// exclude this invoice's own amount from outstanding (it's already counted)
-				var outstandingExcludingSelf = outstanding.subtract(invoice.getAmount());
-				var projectedTotal = outstandingExcludingSelf.add(amountToCheck);
-				if (projectedTotal.compareTo(participant.getDiscountingSupplierLimit()) > 0) {
-					throw new ValidationException(
-							"Supplier limit exceeded. Outstanding invoices plus the approved amount exceed the client's approved limit");
-				}
+		var supplierLimit = facilityService.getOrNew(invoice.getClientId()).getSupplierLimit();
+		if (supplierLimit != null) {
+			var outstanding = repository.sumOutstandingAmountByClientId(
+					invoice.getClientId(), TERMINAL_STATUSES);
+			// exclude this invoice's own amount from outstanding (it's already counted)
+			var outstandingExcludingSelf = outstanding.subtract(invoice.getAmount());
+			var projectedTotal = outstandingExcludingSelf.add(amountToCheck);
+			if (projectedTotal.compareTo(supplierLimit) > 0) {
+				throw new ValidationException(
+						"Supplier limit exceeded. Outstanding invoices plus the approved amount exceed the client's approved limit");
 			}
 		}
 
 		// re-validate debtor exposure limit at approval time (amount may have changed since initiation)
-		var debtorParticipantOptional = participantService.get(invoice.getDebtorParticipantId());
-		if (debtorParticipantOptional.isPresent()
-				&& debtorParticipantOptional.get().getDiscountingDebtorLimit() != null) {
-			var debtorLimit = debtorParticipantOptional.get().getDiscountingDebtorLimit();
+		var debtorLimit = facilityService.getOrNew(invoice.getDebtorParticipantId()).getDebtorLimit();
+		if (debtorLimit != null) {
 			var debtorOutstanding = repository.sumOutstandingAmountByDebtorParticipantId(
 					invoice.getDebtorParticipantId(), TERMINAL_STATUSES);
 			var debtorOutstandingExcludingSelf = debtorOutstanding.subtract(invoice.getAmount());
@@ -1783,10 +1777,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			return;
 		}
 
-		var supplierOptional = participantService.get(invoice.getClientId())
-				.filter(p -> StringUtils.hasText(p.getBankClientId()));
+		var supplierFacility = facilityService.getOrNew(invoice.getClientId());
 
-		if (supplierOptional.isEmpty()) {
+		if (!StringUtils.hasText(supplierFacility.getBankClientId())) {
 			// counts as an attempt (the claim already bumped the counter), so a never-configured
 			// supplier lands in terminal ERROR at the cap instead of retrying forever
 			recordDisbursementFailure(invoice,
@@ -1799,7 +1792,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		// settlement account, and an OD paying into itself is the self-transfer that has never paid
 		// a supplier.
 		if (!StringUtils.hasText(invoice.getLoanAccount())) {
-			var facilityAccount = supplierOptional.get().getBankFacilityAccount();
+			var facilityAccount = supplierFacility.getBankFacilityAccount();
 			if (!StringUtils.hasText(facilityAccount)) {
 				recordDisbursementFailure(invoice,
 						"Facility account not set — capture it under Invoice Discounting on the client");
@@ -1810,7 +1803,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		TransactionDto response;
 		try {
-			response = overdraftFacilityService.disburse(invoice, supplierOptional.get());
+			response = overdraftFacilityService.disburse(invoice, supplierFacility);
 		} catch (Exception exception) {
 			// No response at all — the one-call BR chain may have run to completion (including the
 			// settlement transfer) with the answer lost in transit. Only a definitive BR failure
@@ -1825,12 +1818,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		var invoiceRef = invoice;
 		overdraftFacilityService.readDetails(response).ifPresent(details -> {
 			if (StringUtils.hasText(details.getApplicationId())) {
-				invoiceRef.setExternalReference(details.getApplicationId());
+				invoiceRef.setBankApplicationId(details.getApplicationId());
 			}
 			if (StringUtils.hasText(details.getLoanAccountId())) {
 				invoiceRef.setLoanAccount(details.getLoanAccountId());
 			}
-			invoiceRef.setExternalStatus(details.isSanctioned() ? BR_STAGE_SANCTIONED : BR_STAGE_APPLIED);
+			invoiceRef.setDisbursementStage(details.isSanctioned()
+					? DisbursementStage.SANCTIONED : DisbursementStage.APPLIED);
 			// the sanction's read-back survives whatever the transfer then did — a retry after a failed
 			// transfer needs the balance BR already left on the application
 			if (details.getApprovedLimit() != null) {
@@ -2273,18 +2267,17 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	 * the supplier will receive.
 	 *
 	 * <p>No-ops when the supplier has no rates. The mandatory-rate guard in
-	 * {@code ParticipantServiceImpl.updateInvoiceDiscountingConfig} stops that for any supplier saved
-	 * since it shipped, but a row enabled before it can still be rate-less — and recording no quote is
-	 * better than recording an invented one.
+	 * {@code ParticipantServiceImpl.updateInvoiceDiscountingConfig} refuses to enable a supplier without
+	 * them, so this is belt and braces — and recording no quote is better than recording an invented one.
 	 */
-	private void snapshotPricing(Invoice invoice, Participant participant) {
+	private void snapshotPricing(Invoice invoice, InvoiceDiscountingFacility facility) {
 
-		var discountRate = participant.getDiscountingDiscountRate();
-		var feeRate = participant.getDiscountingFeeRate();
+		var discountRate = facility.getDiscountRate();
+		var feeRate = facility.getFeeRate();
 
 		if (discountRate == null || feeRate == null) {
 			log.warn("Supplier [{}] has no discounting rates configured — invoice [{}] records no pricing",
-					participant.getId(), invoice.getReference());
+					facility.getParticipantId(), invoice.getReference());
 			return;
 		}
 

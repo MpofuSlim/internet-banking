@@ -24,6 +24,7 @@ import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.DebtorSupplierRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
+import zw.co.innbucks.online.banking.service.InvoiceDiscountingFacilityService;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
@@ -50,6 +51,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	final UserRepository userRepository;
 	// Repository (not DebtorSupplierService): that service depends on this one.
 	final DebtorSupplierRepository debtorSupplierRepository;
+	final InvoiceDiscountingFacilityService facilityService;
 	final AuditEventPublisher auditEventPublisher;
 
 	// @Lazy on the overdraft service: it drags in the BankersRealm Feign client, whose creation
@@ -61,6 +63,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	                              ApprovalTierRepository approvalTierRepository,
 	                              UserRepository userRepository,
 	                              DebtorSupplierRepository debtorSupplierRepository,
+	                              InvoiceDiscountingFacilityService facilityService,
 	                              AuditEventPublisher auditEventPublisher) {
 
 		this.repository = repository;
@@ -68,6 +71,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		this.approvalTierRepository = approvalTierRepository;
 		this.userRepository = userRepository;
 		this.debtorSupplierRepository = debtorSupplierRepository;
+		this.facilityService = facilityService;
 		this.auditEventPublisher = auditEventPublisher;
 	}
 
@@ -263,27 +267,30 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	public Participant updateInvoiceDiscountingConfig(String clientId, UpdateInvoiceDiscountingDto request) {
 
 		Participant participant = getParticipant(clientId);
+		// no row yet = never configured: getOrNew hands back an unsaved all-off facility, persisted below
+		// only once a change survives every guard
+		var facility = facilityService.getOrNew(participant.getId());
 
 		List<String> changes = new ArrayList<>();
 
 		if (request.getInvoiceDiscountingSupplierEnabled() != null
-				&& participant.isInvoiceDiscountingSupplierEnabled()
+				&& facility.isSupplierEnabled()
 						!= request.getInvoiceDiscountingSupplierEnabled()) {
 			changes.add(String.format("invoiceDiscountingSupplierEnabled: '%s' -> '%s'",
-					participant.isInvoiceDiscountingSupplierEnabled(),
+					facility.isSupplierEnabled(),
 					request.getInvoiceDiscountingSupplierEnabled()));
-			participant.setInvoiceDiscountingSupplierEnabled(request.getInvoiceDiscountingSupplierEnabled());
+			facility.setSupplierEnabled(request.getInvoiceDiscountingSupplierEnabled());
 		}
 
 		if (request.getInvoiceDiscountingDebtorEnabled() != null
-				&& participant.isInvoiceDiscountingDebtorEnabled() != request.getInvoiceDiscountingDebtorEnabled()) {
+				&& facility.isDebtorEnabled() != request.getInvoiceDiscountingDebtorEnabled()) {
 			changes.add(String.format("invoiceDiscountingDebtorEnabled: '%s' -> '%s'",
-					participant.isInvoiceDiscountingDebtorEnabled(),
+					facility.isDebtorEnabled(),
 					request.getInvoiceDiscountingDebtorEnabled()));
-			participant.setInvoiceDiscountingDebtorEnabled(request.getInvoiceDiscountingDebtorEnabled());
+			facility.setDebtorEnabled(request.getInvoiceDiscountingDebtorEnabled());
 		}
 
-		var existingSupplierLimit = participant.getDiscountingSupplierLimit();
+		var existingSupplierLimit = facility.getSupplierLimit();
 		var requestedSupplierLimit = request.getDiscountingSupplierLimit();
 		boolean supplierLimitChanged = (existingSupplierLimit == null) != (requestedSupplierLimit == null)
 				|| (existingSupplierLimit != null && requestedSupplierLimit != null
@@ -291,23 +298,23 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		if (supplierLimitChanged) {
 			changes.add(String.format("discountingSupplierLimit: '%s' -> '%s'",
 					existingSupplierLimit, requestedSupplierLimit));
-			participant.setDiscountingSupplierLimit(requestedSupplierLimit);
+			facility.setSupplierLimit(requestedSupplierLimit);
 		}
 
-		var existingSupplierExpiry = participant.getDiscountingSupplierLimitExpiry();
+		var existingSupplierExpiry = facility.getSupplierLimitExpiry();
 		var requestedSupplierExpiry = request.getDiscountingSupplierLimitExpiry();
 		boolean supplierExpiryChanged = (existingSupplierExpiry == null) != (requestedSupplierExpiry == null)
 				|| (existingSupplierExpiry != null && !existingSupplierExpiry.equals(requestedSupplierExpiry));
 		if (supplierExpiryChanged) {
 			changes.add(String.format("discountingSupplierLimitExpiry: '%s' -> '%s'",
 					existingSupplierExpiry, requestedSupplierExpiry));
-			participant.setDiscountingSupplierLimitExpiry(requestedSupplierExpiry);
+			facility.setSupplierLimitExpiry(requestedSupplierExpiry);
 		}
 
 		// Rate changes MUST go through this same diff, not just a setter: an empty `changes` list is
 		// rejected as "No changes detected" below, so a rate-only save would be refused outright — and
 		// the audit record is built from this list, so a silent setter is also a silent audit gap.
-		var existingDiscountRate = participant.getDiscountingDiscountRate();
+		var existingDiscountRate = facility.getDiscountRate();
 		var requestedDiscountRate = request.getDiscountingDiscountRate();
 		boolean discountRateChanged = (existingDiscountRate == null) != (requestedDiscountRate == null)
 				|| (existingDiscountRate != null && requestedDiscountRate != null
@@ -315,10 +322,10 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		if (discountRateChanged) {
 			changes.add(String.format("discountingDiscountRate: '%s' -> '%s'",
 					existingDiscountRate, requestedDiscountRate));
-			participant.setDiscountingDiscountRate(requestedDiscountRate);
+			facility.setDiscountRate(requestedDiscountRate);
 		}
 
-		var existingFeeRate = participant.getDiscountingFeeRate();
+		var existingFeeRate = facility.getFeeRate();
 		var requestedFeeRate = request.getDiscountingFeeRate();
 		boolean feeRateChanged = (existingFeeRate == null) != (requestedFeeRate == null)
 				|| (existingFeeRate != null && requestedFeeRate != null
@@ -326,10 +333,10 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		if (feeRateChanged) {
 			changes.add(String.format("discountingFeeRate: '%s' -> '%s'",
 					existingFeeRate, requestedFeeRate));
-			participant.setDiscountingFeeRate(requestedFeeRate);
+			facility.setFeeRate(requestedFeeRate);
 		}
 
-		var existingDebtorLimit = participant.getDiscountingDebtorLimit();
+		var existingDebtorLimit = facility.getDebtorLimit();
 		var requestedDebtorLimit = request.getDiscountingDebtorLimit();
 		boolean debtorLimitChanged = (existingDebtorLimit == null) != (requestedDebtorLimit == null)
 				|| (existingDebtorLimit != null && requestedDebtorLimit != null
@@ -337,17 +344,17 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		if (debtorLimitChanged) {
 			changes.add(String.format("discountingDebtorLimit: '%s' -> '%s'",
 					existingDebtorLimit, requestedDebtorLimit));
-			participant.setDiscountingDebtorLimit(requestedDebtorLimit);
+			facility.setDebtorLimit(requestedDebtorLimit);
 		}
 
 		var requestedBankClientId = StringUtils.hasText(request.getBankClientId())
 				? request.getBankClientId().trim() : null;
 		boolean bankClientIdChanged = requestedBankClientId != null
-				&& !requestedBankClientId.equals(participant.getBankClientId());
+				&& !requestedBankClientId.equals(facility.getBankClientId());
 		if (bankClientIdChanged) {
 			changes.add(String.format("bankClientId: '%s' -> '%s'",
-					participant.getBankClientId(), requestedBankClientId));
-			participant.setBankClientId(requestedBankClientId);
+					facility.getBankClientId(), requestedBankClientId));
+			facility.setBankClientId(requestedBankClientId);
 		}
 
 		// The facility account rides the same diff as every other field: a setter without a changes.add
@@ -355,11 +362,11 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		var requestedFacilityAccount = StringUtils.hasText(request.getBankFacilityAccount())
 				? request.getBankFacilityAccount().trim() : null;
 		boolean facilityAccountChanged = requestedFacilityAccount != null
-				&& !requestedFacilityAccount.equals(participant.getBankFacilityAccount());
+				&& !requestedFacilityAccount.equals(facility.getBankFacilityAccount());
 		if (facilityAccountChanged) {
 			changes.add(String.format("bankFacilityAccount: '%s' -> '%s'",
-					participant.getBankFacilityAccount(), requestedFacilityAccount));
-			participant.setBankFacilityAccount(requestedFacilityAccount);
+					facility.getBankFacilityAccount(), requestedFacilityAccount));
+			facility.setBankFacilityAccount(requestedFacilityAccount);
 		}
 
 		if (changes.isEmpty()) {
@@ -371,7 +378,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		// at the bank for a supplier who can never submit — the picker offers no debtor. Checked on the
 		// RESULTING state like the guards below, so a delisted supplier's next config save is refused
 		// until an anchor lists it again (disabling it is always allowed).
-		if (participant.isInvoiceDiscountingSupplierEnabled()
+		if (facility.isSupplierEnabled()
 				&& !debtorSupplierRepository.existsBySupplierParticipantId(participant.getId())) {
 			throw new ValidationException("This corporate is not on any anchor's approved supplier list"
 					+ " — capture it on the anchor's Invoice Discounting tab before enabling it as a supplier");
@@ -379,8 +386,8 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 
 		// A supplier facility must always carry an expiry: it cascades to the bank limit
 		// (p_AddRDLimitClients @ExpiryDate) and caps the invoice due dates a supplier may discount.
-		if (participant.isInvoiceDiscountingSupplierEnabled()
-				&& participant.getDiscountingSupplierLimitExpiry() == null) {
+		if (facility.isSupplierEnabled()
+				&& facility.getSupplierLimitExpiry() == null) {
 			throw new ValidationException("Supplier limit expiry is required when enabled as a supplier");
 		}
 
@@ -390,9 +397,9 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		// vanish and the invoice would record no rate at all. Refuse it here rather than let it ship a
 		// blank quote. Checked on the RESULTING state, like the expiry guard above — so an already
 		// enabled supplier must be given rates on its next config save.
-		if (participant.isInvoiceDiscountingSupplierEnabled()
-				&& (participant.getDiscountingDiscountRate() == null
-						|| participant.getDiscountingFeeRate() == null)) {
+		if (facility.isSupplierEnabled()
+				&& (facility.getDiscountRate() == null
+						|| facility.getFeeRate() == null)) {
 			throw new ValidationException(
 					"Discount rate and fee rate are required when enabled as a supplier");
 		}
@@ -400,8 +407,8 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		// A supplier must have its OD (facility) account captured: the disbursement chain raises the
 		// application on it and transfers the payout out of it. Sending nothing would let the integration
 		// fall back to the settlement account — the self-transfer that has never paid a supplier.
-		if (participant.isInvoiceDiscountingSupplierEnabled()
-				&& !StringUtils.hasText(participant.getBankFacilityAccount())) {
+		if (facility.isSupplierEnabled()
+				&& !StringUtils.hasText(facility.getBankFacilityAccount())) {
 			throw new ValidationException("Facility account is required when enabled as a supplier");
 		}
 
@@ -413,19 +420,19 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		// one is open question 1.3/2.5 with Dickson). The day it does, `|| discountRateChanged ||
 		// feeRateChanged` MUST join this condition, or a rate-only save leaves the two books disagreeing
 		// — exactly what BR-first exists to prevent.
-		if (participant.isInvoiceDiscountingSupplierEnabled()
-				&& participant.getDiscountingSupplierLimit() != null
+		if (facility.isSupplierEnabled()
+				&& facility.getSupplierLimit() != null
 				&& (supplierLimitChanged || bankClientIdChanged || supplierExpiryChanged
-						|| participant.getBankLimitId() == null)) {
+						|| facility.getBankLimitId() == null)) {
 
-			if (!StringUtils.hasText(participant.getBankClientId())) {
+			if (!StringUtils.hasText(facility.getBankClientId())) {
 				throw new ValidationException("Client ID is required before a supplier limit can be set");
 			}
 
 			try {
-				var brLimit = overdraftFacilityService.syncSupplierLimit(participant);
-				participant.setBankLimitId(brLimit.getLimitId());
-				participant.setBankLimitRefNo(brLimit.getLimitRefNo());
+				var brLimit = overdraftFacilityService.syncSupplierLimit(participant, facility);
+				facility.setBankLimitId(brLimit.getLimitId());
+				facility.setBankLimitRefNo(brLimit.getLimitRefNo());
 				changes.add(String.format("bankLimitId: '%s' (synced to BR)", brLimit.getLimitId()));
 			} catch (Exception exception) {
 				// FAILURE is written immediately, BEFORE the throw rolls this transaction back —
@@ -439,13 +446,17 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		log.info("User [{}] updating invoice discounting config for participant [{}] with changes: {}",
 				WebUtil.getUserFullName(), clientId, String.join(", ", changes));
 
-		var saved = repository.saveAndFlush(participant);
+		// Two officers configuring a never-configured client in the same instant would each build a new row;
+		// the partial unique index on the live participant refuses the second (idc-schema-indexes.sql).
+		facilityService.save(facility);
 
-		// This screen decides who may borrow and how much — every applied change leaves a record.
+		// This screen decides who may borrow and how much — every applied change leaves a record. Keyed
+		// on the PARTICIPANT, not the facility row, so the client's audit history stays one resource
+		// across the move of these fields off the participant.
 		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_CONFIG_CHANGED,
-				"Participant", saved.getId(), configChangeDetails(saved, changes));
+				"Participant", participant.getId(), configChangeDetails(participant, changes));
 
-		return saved;
+		return participant;
 	}
 
 	private Map<String, Object> configChangeDetails(Participant participant, List<String> changes) {
@@ -458,17 +469,17 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 
 	@Override
 	public List<Participant> getEnabledDebtors() {
-		return repository.findAllByInvoiceDiscountingDebtorEnabledTrueOrderByNameAsc();
+		return repository.findEnabledDebtors();
 	}
 
 	@Override
 	public List<Participant> getEnabledDebtorsForClient(String currentClientId) {
-		return repository.findAllByInvoiceDiscountingDebtorEnabledTrueAndIdNotOrderByNameAsc(currentClientId);
+		return repository.findEnabledDebtorsExcluding(currentClientId);
 	}
 
 	@Override
 	public List<Participant> getEnabledSuppliers() {
-		return repository.findAllByInvoiceDiscountingSupplierEnabledTrueOrderByNameAsc();
+		return repository.findEnabledSuppliers();
 	}
 
 	@Override
@@ -476,7 +487,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		if (StringUtils.hasText(search)) {
 			return repository.searchSuppliers(ServiceUtils.escapeLikeWildcards(search), pageable);
 		}
-		return repository.findAllByInvoiceDiscountingSupplierEnabledTrue(pageable);
+		return repository.findEnabledSuppliers(pageable);
 	}
 
 	@Override
@@ -484,7 +495,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		if (StringUtils.hasText(search)) {
 			return repository.searchDebtors(ServiceUtils.escapeLikeWildcards(search), pageable);
 		}
-		return repository.findAllByInvoiceDiscountingDebtorEnabledTrue(pageable);
+		return repository.findEnabledDebtors(pageable);
 	}
 
 	private Participant getParticipant(String participantId) {

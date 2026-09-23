@@ -16,7 +16,9 @@ import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto;
+import zw.co.innbucks.online.banking.domain.enums.DisbursementStage;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
+import zw.co.innbucks.online.banking.domain.model.InvoiceDiscountingFacility;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 
@@ -40,26 +42,26 @@ public class OverdraftFacilityServiceImpl implements OverdraftFacilityService {
 
 	@Override
 	@SneakyThrows
-	public OverdraftFacilityDetailsDto syncSupplierLimit(Participant supplier) {
+	public OverdraftFacilityDetailsDto syncSupplierLimit(Participant supplier, InvoiceDiscountingFacility facility) {
 
 		var details = OverdraftFacilityDetailsDto.builder()
-				.clientId(supplier.getBankClientId())
-				.limitId(supplier.getBankLimitId())
-				.limitRefNo(supplier.getBankLimitRefNo())
+				.clientId(facility.getBankClientId())
+				.limitId(facility.getBankLimitId())
+				.limitRefNo(facility.getBankLimitRefNo())
 				// caller-supplied facility expiry → p_AddRDLimitClients @ExpiryDate; null lets BR default it
-				.expiryDate(supplier.getDiscountingSupplierLimitExpiry() != null
-						? supplier.getDiscountingSupplierLimitExpiry().toString() : null)
+				.expiryDate(facility.getSupplierLimitExpiry() != null
+						? facility.getSupplierLimitExpiry().toString() : null)
 				.build();
 
 		var request = baseRequest(ExtendedTypeDto.OVERDRAFT_LIMIT, details);
-		request.setAmount(toCents(supplier.getDiscountingSupplierLimit()));
+		request.setAmount(toCents(facility.getSupplierLimit()));
 		// Invoice-discounting facilities are USD-only for now (single configured limit currency).
 		request.setCurrency(Currency.valueOf(serviceConfig.getOverdraftFacilityLimitCurrency()));
 		request.setReference(TransactionUtil.getStan());
 		request.setNarration(String.format("Invoice discounting facility for %s", supplier.getName()));
 
 		log.info("Syncing supplier limit to BR for participant: {} bankClientId: {} amount: {}",
-				supplier.getId(), supplier.getBankClientId(), supplier.getDiscountingSupplierLimit());
+				supplier.getId(), facility.getBankClientId(), facility.getSupplierLimit());
 
 		var response = bankClient.postTransaction(request);
 
@@ -78,11 +80,10 @@ public class OverdraftFacilityServiceImpl implements OverdraftFacilityService {
 	}
 
 	@Override
-	public TransactionDto disburse(Invoice invoice, Participant supplier) {
+	public TransactionDto disburse(Invoice invoice, InvoiceDiscountingFacility supplierFacility) {
 
 		var chargePercent = upfrontChargePercent(invoice);
-		var sanctioned = InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED
-				.equalsIgnoreCase(invoice.getExternalStatus());
+		var sanctioned = invoice.getDisbursementStage() == DisbursementStage.SANCTIONED;
 		// The net the integration must see before it transfers. On a FIRST attempt it is the quote
 		// (the guard against a bank charge that differs from what the supplier was shown). On a
 		// RESUMED chain the sanction has already happened and was accepted: the figure to match is
@@ -91,8 +92,8 @@ public class OverdraftFacilityServiceImpl implements OverdraftFacilityService {
 		// its own sanction by cents and be refused for ever.
 		var sanctionedNet = sanctioned ? invoice.resolveBankNet() : null;
 		var details = OverdraftFacilityDetailsDto.builder()
-				.clientId(supplier.getBankClientId())
-				.applicationId(invoice.getExternalReference())
+				.clientId(supplierFacility.getBankClientId())
+				.applicationId(invoice.getBankApplicationId())
 				.loanAccountId(invoice.getLoanAccount())
 				.sanctioned(sanctioned)
 				// the OD bridges the supplier until the debtor pays — its life is the invoice's life
@@ -120,7 +121,7 @@ public class OverdraftFacilityServiceImpl implements OverdraftFacilityService {
 
 		log.info("Requesting BR disbursement for invoice: {} attempt: {} resume(app: {}, sanctioned: {})",
 				invoice.getReference(), invoice.getDisbursementAttempts(),
-				invoice.getExternalReference(), details.isSanctioned());
+				invoice.getBankApplicationId(), details.isSanctioned());
 
 		return bankClient.postTransaction(request);
 	}

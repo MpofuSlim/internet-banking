@@ -21,7 +21,7 @@ Enterprise Spring Boot 3.2.4 banking application providing online banking servic
 Beyond core transactions/batches, these live under the same layered structure (entity in `domain/model`, logic in `service/impl`, endpoints in `controller/{api,view}/{role}`):
 - **Tiered approval** - `ApprovalTier`, `ApprovalTierLimit`, `ApprovalTierAuditLog`; `ApprovalTierService` derives the required tier from an action amount (drives `AuthType.TIERED`).
 - **Service-request batches** - `ServiceRequestBatch` + `ServiceRequestBatchService`; one CSV upload → one approval → consolidated email/PDF. Child `ServiceRequest`s carry `batchId`; standalone list filters `batchId IS NULL`. Uses `Action.SERVICE_REQUEST_BATCH`.
-- **Invoice discounting (SAF)** - `Invoice` + `InvoiceDiscountingServiceImpl` (+ `OverdraftFacilityService` for the BankersRealm disbursement chain); granular `INVOICE_DISCOUNTING_*` permissions. ⚠️ **`_LIMITS_MANAGE` is NOT `_PROCESS`** — sizing a
+- **Invoice discounting (SAF)** - `Invoice` + `InvoiceDiscountingServiceImpl` (+ `OverdraftFacilityService` for the BankersRealm disbursement chain); granular `INVOICE_DISCOUNTING_*` permissions. Its own `idc_` tables: `idc_invoices` (columns grouped `bo_` / `quote_` / `disb_` via `@Column(name)`, Java names unchanged — an `@Index columnList` MUST name the column, `IdcTableNamingTest` pins it), `idc_debtor_suppliers`, and `idc_facilities` = `InvoiceDiscountingFacility`, which holds EVERY per-client setting (flags, limits, expiry, rates, bank ids) — **no row ≡ all off**, read through `InvoiceDiscountingFacilityService`, never `Participant`. ⚠️ The back office still edits it as `ParticipantDto` fields: `ParticipantMapper.mapFromDomain`/`mapFromDomainList` fill them from the facility (lists in ONE read) — a DTO built any other way renders the config page blank, and saving that page switches the supplier OFF. A refusal carries `rejectedByParty` (`SUPPLIER`/`DEBTOR`); the debtor's decline is no longer a `"Debtor: "` text prefix, the templates add the label. The disbursement resume stage is the `DisbursementStage` enum. ⚠️ **`_LIMITS_MANAGE` is NOT `_PROCESS`** — sizing a
   client's facility (`/api/back-office/client/*/invoice-discounting`, PUT-only) is deliberately
   separated from reviewing the invoices drawn against it (`_PROCESS`, on Credit Officer), because one
   permission covering both meant the two jobs could not be held by different people. ⚠️ **NO seeded
@@ -33,7 +33,7 @@ Beyond core transactions/batches, these live under the same layered structure (e
   exists to stop one person paying money OUT, not to stop one person refusing. Every BO action button
   carries the authority its own POST needs — hiding is never the control, but a button that answers
   with bare Access denied is a defect. **PRICING IS PER SUPPLIER, NEVER GLOBAL** —
-  `Participant.discountingDiscountRate` / `discountingFeeRate`, set by credit beside the limit and
+  `InvoiceDiscountingFacility.discountRate` / `feeRate`, set by credit beside the limit and
   REQUIRED once a corporate is supplier-enabled (guard mirrors the mandatory-expiry one). The old
   `INVOICE_DISCOUNTING_DEFAULT_*_RATE` settings are DELETED with no fallback: a global default would
   silently re-price every supplier nobody had priced. ⚠️ Rates ride

@@ -1,5 +1,7 @@
 package zw.co.innbucks.online.banking.service.impl;
 
+import zw.co.innbucks.online.banking.domain.enums.DisbursementStage;
+import zw.co.innbucks.online.banking.domain.model.InvoiceDiscountingFacility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -56,13 +58,16 @@ class OverdraftFacilityServiceImplTest {
 	class SyncSupplierLimit {
 
 		private Participant supplier() {
-			return Participant.builder()
-					.name("Acme Corp")
+			return Participant.builder().name("Acme Corp").build();
+		}
+
+		private InvoiceDiscountingFacility facility() {
+			return InvoiceDiscountingFacility.builder()
 					.bankClientId("BC1")
 					.bankLimitId("BL1")
 					.bankLimitRefNo("BR1")
-					.discountingSupplierLimit(new BigDecimal("1500.00"))
-					.discountingSupplierLimitExpiry(LocalDate.of(2026, 12, 31))
+					.supplierLimit(new BigDecimal("1500.00"))
+					.supplierLimitExpiry(LocalDate.of(2026, 12, 31))
 					.build();
 		}
 
@@ -76,7 +81,7 @@ class OverdraftFacilityServiceImplTest {
 				util.when(TransactionUtil::getStan).thenReturn("STAN1");
 				util.when(() -> TransactionUtil.isSuccessful(response)).thenReturn(true);
 
-				var result = service.syncSupplierLimit(supplier());
+				var result = service.syncSupplierLimit(supplier(), facility());
 
 				assertThat(result.getLimitId()).isEqualTo("LIM1");
 			}
@@ -102,7 +107,7 @@ class OverdraftFacilityServiceImplTest {
 				util.when(TransactionUtil::getStan).thenReturn("STAN1");
 				util.when(() -> TransactionUtil.isSuccessful(response)).thenReturn(false);
 
-				assertThatThrownBy(() -> service.syncSupplierLimit(supplier()))
+				assertThatThrownBy(() -> service.syncSupplierLimit(supplier(), facility()))
 						.isInstanceOf(ValidationException.class)
 						.hasMessageContaining("limit ceiling exceeded");
 			}
@@ -119,7 +124,7 @@ class OverdraftFacilityServiceImplTest {
 				util.when(TransactionUtil::getStan).thenReturn("STAN1");
 				util.when(() -> TransactionUtil.isSuccessful(response)).thenReturn(true);
 
-				assertThatThrownBy(() -> service.syncSupplierLimit(supplier()))
+				assertThatThrownBy(() -> service.syncSupplierLimit(supplier(), facility()))
 						.isInstanceOf(ValidationException.class)
 						.hasMessageContaining("did not return the facility limit reference");
 			}
@@ -138,11 +143,11 @@ class OverdraftFacilityServiceImplTest {
 			invoice.setDueDate(LocalDate.of(2026, 6, 30));
 			invoice.setReference("REF1");
 			invoice.setSettlementAccount("ACC1");
-			invoice.setExternalReference("APP1");
+			invoice.setBankApplicationId("APP1");
 			invoice.setLoanAccount("LOAN1");
-			invoice.setExternalStatus("SANCTIONED");
+			invoice.setDisbursementStage(DisbursementStage.SANCTIONED);
 
-			var supplier = Participant.builder().bankClientId("BC1").build();
+			var supplier = InvoiceDiscountingFacility.builder().bankClientId("BC1").build();
 			var brResponse = new TransactionDto();
 			when(bankClient.postTransaction(any(TransactionDto.class))).thenReturn(brResponse);
 
@@ -179,7 +184,7 @@ class OverdraftFacilityServiceImplTest {
 			invoice.setLoanAccount("010060137450001");
 			when(bankClient.postTransaction(any(TransactionDto.class))).thenReturn(new TransactionDto());
 
-			service.disburse(invoice, Participant.builder().bankClientId("BC1").build());
+			service.disburse(invoice, InvoiceDiscountingFacility.builder().bankClientId("BC1").build());
 
 			var captor = ArgumentCaptor.forClass(TransactionDto.class);
 			org.mockito.Mockito.verify(bankClient).postTransaction(captor.capture());
@@ -207,15 +212,15 @@ class OverdraftFacilityServiceImplTest {
 			invoice.setReference("REF1");
 			invoice.setSettlementAccount("ACC1");
 			invoice.setLoanAccount("010061056050001");
-			invoice.setExternalReference("2026000226");
-			invoice.setExternalStatus(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED);
+			invoice.setBankApplicationId("2026000226");
+			invoice.setDisbursementStage(DisbursementStage.SANCTIONED);
 			invoice.setBankApprovedLimit(new BigDecimal("2000.00"));
 			invoice.setBankChargeAmount(new BigDecimal("89.40"));
 			invoice.setBankAvailableBalance(BigDecimal.ZERO);
 			invoice.setBankNetDisbursementAmount(new BigDecimal("1910.60"));
 			when(bankClient.postTransaction(any(TransactionDto.class))).thenReturn(new TransactionDto());
 
-			service.disburse(invoice, Participant.builder().bankClientId("105605").build());
+			service.disburse(invoice, InvoiceDiscountingFacility.builder().bankClientId("105605").build());
 
 			var captor = ArgumentCaptor.forClass(TransactionDto.class);
 			org.mockito.Mockito.verify(bankClient).postTransaction(captor.capture());
@@ -245,12 +250,12 @@ class OverdraftFacilityServiceImplTest {
 			invoice.setReference("REF1");
 			invoice.setSettlementAccount("ACC1");
 			invoice.setLoanAccount("010061056050001");
-			invoice.setExternalReference("2026000226");
-			invoice.setExternalStatus(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED);
+			invoice.setBankApplicationId("2026000226");
+			invoice.setDisbursementStage(DisbursementStage.SANCTIONED);
 			invoice.setBankNetDisbursementAmount(new BigDecimal("1440.75"));
 			when(bankClient.postTransaction(any(TransactionDto.class))).thenReturn(new TransactionDto());
 
-			service.disburse(invoice, Participant.builder().bankClientId("105605").build());
+			service.disburse(invoice, InvoiceDiscountingFacility.builder().bankClientId("105605").build());
 
 			var captor = ArgumentCaptor.forClass(TransactionDto.class);
 			org.mockito.Mockito.verify(bankClient).postTransaction(captor.capture());
@@ -272,14 +277,14 @@ class OverdraftFacilityServiceImplTest {
 			invoice.setReference("REF1");
 			invoice.setSettlementAccount("ACC1");
 			invoice.setLoanAccount("010061056050001");
-			invoice.setExternalReference("2026000226");
-			invoice.setExternalStatus(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED);
+			invoice.setBankApplicationId("2026000226");
+			invoice.setDisbursementStage(DisbursementStage.SANCTIONED);
 			invoice.setBankApprovedLimit(new BigDecimal("2000.00"));
 			invoice.setBankChargeAmount(new BigDecimal("89.40"));
 			invoice.setBankAvailableBalance(BigDecimal.ZERO);
 			when(bankClient.postTransaction(any(TransactionDto.class))).thenReturn(new TransactionDto());
 
-			service.disburse(invoice, Participant.builder().bankClientId("105605").build());
+			service.disburse(invoice, InvoiceDiscountingFacility.builder().bankClientId("105605").build());
 
 			var captor = ArgumentCaptor.forClass(TransactionDto.class);
 			org.mockito.Mockito.verify(bankClient).postTransaction(captor.capture());

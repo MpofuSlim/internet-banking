@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.model.DebtorSupplier;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.DebtorSupplierRepository;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.support.InMemoryFacilityService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 
 import java.math.BigDecimal;
@@ -47,11 +48,13 @@ class DebtorSupplierServiceImplTest {
 	@Mock private ParticipantService       participantService;
 	@Mock private AuditEventPublisher      auditEventPublisher;
 
+	private final InMemoryFacilityService facilities = new InMemoryFacilityService();
+
 	private DebtorSupplierServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
-		service = new DebtorSupplierServiceImpl(repository, participantService, auditEventPublisher);
+		service = new DebtorSupplierServiceImpl(repository, participantService, facilities, auditEventPublisher);
 		MockSecurityContext.setDefaultUser();
 		lenient().when(repository.saveAndFlush(any(DebtorSupplier.class))).thenAnswer(i -> {
 			DebtorSupplier saved = i.getArgument(0);
@@ -159,7 +162,7 @@ class DebtorSupplierServiceImplTest {
 			when(repository.existsByDebtorParticipantIdAndSupplierParticipantId(DEBTOR_ID, SUPPLIER_ID))
 					.thenReturn(false);
 			when(repository.saveAndFlush(any(DebtorSupplier.class)))
-					.thenThrow(new DataIntegrityViolationException("debtor_suppliers_live_pair_unique"));
+					.thenThrow(new DataIntegrityViolationException("idc_debtor_suppliers_live_pair_unique"));
 
 			assertThatThrownBy(() -> service.add(DEBTOR_ID, request(SUPPLIER_ID, null, null)))
 					.isInstanceOf(ValidationException.class)
@@ -301,9 +304,8 @@ class DebtorSupplierServiceImplTest {
 			when(repository.findAllByDebtorParticipantIdOrderByCreatedAsc(DEBTOR_ID)).thenReturn(List.of(
 					entry("entry-1", DEBTOR_ID, "ready", "12.00"),
 					entry("entry-2", DEBTOR_ID, "not-yet", null)));
-			var ready = corporate("ready", "Ready Ltd");
-			ready.setInvoiceDiscountingSupplierEnabled(true);
-			when(participantService.get("ready")).thenReturn(Optional.of(ready));
+			facilities.of("ready").setSupplierEnabled(true);
+			when(participantService.get("ready")).thenReturn(Optional.of(corporate("ready", "Ready Ltd")));
 			when(participantService.get("not-yet")).thenReturn(Optional.of(corporate("not-yet", "Not Yet Ltd")));
 
 			var rows = service.getApprovedSuppliers(DEBTOR_ID);
