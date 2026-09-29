@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-09-29
+
 ### Added
 - ZIMRA: corporate customers now register their own tax accounts, under Payments → ZIMRA Tax Accounts
   - A user who can initiate payments enters the company's TIN, which is checked with ZIMRA, then nominates the bank accounts that will pay its domestic tax. Wallets and read-only accounts cannot be nominated
@@ -1214,7 +1216,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.3.0...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.3.1...HEAD
+[1.3.1]: https://github.com/innbucks/online-banking/compare/1.3.0...1.3.1
 [1.3.0]: https://github.com/innbucks/online-banking/compare/1.2.9...1.3.0
 [1.2.9]: https://github.com/innbucks/online-banking/compare/1.2.8...1.2.9
 [1.2.8]: https://github.com/innbucks/online-banking/compare/1.2.7...1.2.8
