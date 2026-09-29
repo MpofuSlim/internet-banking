@@ -585,6 +585,23 @@ html.dash-theme-dark .dash-attention-chip.is-danger:hover {
     #sessionTimeoutModal .display-5 { font-size: 1.25rem; }
 }
 
+/* --- Scrollable modals whose <form> wraps header/body/footer. Bootstrap's
+   .modal-dialog-scrollable caps .modal-content and scrolls .modal-body, but only
+   when the body is a flex child of .modal-content; with a <form> in between the
+   form keeps its full height, nothing scrolls and the footer (the submit button)
+   is clipped whenever the form is taller than the window. Make the form the flex
+   column so its body shrinks and scrolls. The short-viewport block below applies
+   the same shape to every modal. */
+.modal-dialog-scrollable > .modal-content > form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 100%;
+}
+.modal-dialog-scrollable > .modal-content > form > .modal-body {
+    overflow-y: auto;
+}
+
 /* --- Modals on phones. Client modals are top-anchored (plain .modal-dialog, not
    centered) and not scrollable, so on short viewports (landscape) or with tall
    content (the auth/OTP modal, or the confirm dialog's 15rem illustration) the
@@ -601,9 +618,11 @@ html.dash-theme-dark .dash-attention-chip.is-danger:hover {
         display: flex;
         align-items: center;
         /* definite height (not min/max) so .modal-content max-height:100% resolves
-           and the body can scroll internally */
-        height: calc(100% - 1rem);
-        margin: 0.5rem auto;
+           and the body can scroll internally. Sized from the theme's own margin
+           variable (0.5rem on phones, 1.75rem from sm up) because custom.css loads
+           BEFORE theme.min.css, so a margin set here loses to the theme's and a
+           hardcoded 1rem overran short laptop/landscape windows by ~20px. */
+        height: calc(100% - var(--bs-modal-margin) * 2);
     }
     .modal-dialog > .modal-content {
         max-height: 100%;
@@ -613,6 +632,21 @@ html.dash-theme-dark .dash-attention-chip.is-danger:hover {
         overflow-y: auto;
         /* reserve the scrollbar track so a tall, internally-scrolling modal shows
            a visible scroll cue rather than silently cutting content at the fold */
+        scrollbar-gutter: stable;
+    }
+    /* Most form modals wrap header/body/footer in a <form> directly under
+       .modal-content, so the rule above never reaches their body: the content is
+       capped and clipped but nothing scrolls, and the footer's submit button is
+       cut off (a client's batch upload on a zoomed laptop). Make the form the
+       flex column instead so its body scrolls and the footer stays pinned. */
+    .modal-dialog > .modal-content > form {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        max-height: 100%;
+    }
+    .modal-content > form > .modal-body {
+        overflow-y: auto;
         scrollbar-gutter: stable;
     }
     /* The shared confirm dialog's 15rem illustration is purely decorative and
