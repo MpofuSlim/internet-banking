@@ -14,8 +14,10 @@
 -- "No enum constant ... CORPORATE_ZIMRA_VIEW". The start-up seeder loads every
 -- seeded role, so THE APPLICATION WILL NOT START until this has run.
 --
--- Rolling back to an older build re-seeds the row at boot, so no rollback SQL
--- is needed. Do NOT rebuild permissions_name_check by hand: the reconciler
+-- Rolling back to an older build re-seeds the permission ROW at boot, but NOT
+-- the role grants: seeded roles are insert-if-absent and never updated, so
+-- after a rollback only ROLE_ADMIN reaches the old tab until the grants are
+-- re-applied by hand. Do NOT rebuild permissions_name_check by hand: the reconciler
 -- keeps on-disk values (widen-only) and a lingering literal in the CHECK is
 -- harmless.
 --

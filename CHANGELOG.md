@@ -11,13 +11,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- ZIMRA: corporate customers now register their own tax accounts, under Payments → ZIMRA Tax Accounts
-  - A user who can initiate payments enters the company's TIN, which is checked with ZIMRA, then nominates the bank accounts that will pay its domestic tax. Wallets and read-only accounts cannot be nominated
-  - The registration is confirmed by the same user straight away, with a verification code when the company uses two-step verification — no second approver is involved, whatever the company's approval rules
-  - The TIN can be changed at any time (it is verified again), and accounts can be added or removed; each save replaces the whole registered set, and the summary step shows exactly what is being added, removed and kept
-  - Domestic tax can only be paid from a nominated account and to the registered TIN. A payment captured before the registration changed fails rather than paying from an account that is no longer nominated
-  - If ZIMRA declines the change, or does not answer, nothing is changed and the page says which of the two happened
-  - Every capture, confirmation, cancellation and outcome is recorded in the audit trail
 - Invoice discounting: each debtor now keeps an approved supplier list, and a supplier can only submit invoices against a debtor that lists them
   - Back office (Invoice Discounting → Limits Manage) captures the list on the debtor's Invoice Discounting tab from what the debtor hands the bank: the supplier, and optionally the discount and fee rate the debtor suggested for them. Anybody who can view the tab can read the list
   - A supplier need not be set up yet when it is listed — the list is captured first and the supplier's own setup comes after. Each entry says whether that setup has happened, so "listed but cannot submit yet" is never a mystery
@@ -47,6 +40,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The reviewer's first look is now approve, hold or reject as raised — approving at a lower amount has been removed, since the debtor has confirmed the invoice and the bank's charge is applied at payout
   - The credit team receives a daily register email at 07:00 on business days listing the previous day's payouts (Monday covers the weekend) — date, supplier, invoice number, amount applied, charge deducted, amount paid, status — sent even when there were none. Recipients are set under System Settings (Invoice Disbursement Register)
   - Existing environments: nothing to run; the new column is added on start-up. Set the register recipients, and capture facility accounts for every enabled supplier
+
+## [1.3.1] - 2026-09-29
+
+### Added
+- ZIMRA: corporate customers now register their own tax accounts, under Payments → ZIMRA Tax Accounts
+  - A user who can initiate payments enters the company's TIN, which is checked with ZIMRA, then nominates the bank accounts that will pay its domestic tax. Wallets and read-only accounts cannot be nominated
+  - The registration is confirmed by the same user straight away, with a verification code when the company uses two-step verification — no second approver is involved, whatever the company's approval rules
+  - The TIN can be changed at any time (it is verified again), and accounts can be added or removed; each save replaces the whole registered set, and the summary step shows exactly what is being added, removed and kept
+  - Domestic tax can only be paid from a nominated account and to the registered TIN. A payment captured before the registration changed fails rather than paying from an account that is no longer nominated
+  - If ZIMRA declines the change, or does not answer, nothing is changed and the page says which of the two happened
+  - Every capture, confirmation, cancellation and outcome is recorded in the audit trail
 
 ### Changed
 - ZIMRA domestic tax: when no accounts are nominated, the payment page now links to the registration page instead of asking you to contact the bank
@@ -1243,7 +1247,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.3.0...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.3.1...HEAD
+[1.3.1]: https://github.com/innbucks/online-banking/compare/1.3.0...1.3.1
 [1.3.0]: https://github.com/innbucks/online-banking/compare/1.2.9...1.3.0
 [1.2.9]: https://github.com/innbucks/online-banking/compare/1.2.8...1.2.9
 [1.2.8]: https://github.com/innbucks/online-banking/compare/1.2.7...1.2.8
