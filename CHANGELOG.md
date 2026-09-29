@@ -57,6 +57,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The corporate's Details tab now shows the registered TIN and taxpayer name (read-only), and the Accounts tab shows which accounts are nominated for ZIMRA tax
   - The permission that opened the old tab is retired. Existing environments: run docs/db/retire-corporate-zimra-view-permission.sql BEFORE the new build starts, or the application will not start
 
+### Fixed
+- Pop-up forms no longer lose their buttons on short or zoomed screens
+  - On a laptop with the browser zoomed in, or a phone turned sideways, a form such as Upload New Batch could be cut off below the last field, hiding the Cancel and Upload buttons. The form now scrolls inside the pop-up and the buttons always stay on screen
+  - Applies to every pop-up form in online banking and back office, including adding users, beneficiaries, service requests and new clients
+  - Back office's New Individual Client form could lose its Save button on an ordinary laptop screen; it now scrolls the same way
+  - Pop-ups on short screens also no longer run slightly past the bottom of the window
+
 ## [1.3.0] - 2026-09-21
 
 ### Fixed
