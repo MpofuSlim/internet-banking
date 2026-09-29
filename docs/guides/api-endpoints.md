@@ -879,8 +879,9 @@ the route exists.
 
 **Location:** `BackOfficeUtilityApiController.java`
 
-The other utility endpoints (`POST /api/back-office/utility/inquiry`, `POST .../register`) serve the ZIMRA
-flows and require `ROLE_ADMIN` or `ZIMRA_PROCESS`.
+The other utility endpoint (`POST /api/back-office/utility/inquiry`) serves the back-office ZIMRA lookups and
+requires `ROLE_ADMIN` or `ZIMRA_PROCESS`. `POST .../register` is GONE: a corporate registers its own tax accounts
+through `ClientZimraApiController` (below).
 
 ---
 
@@ -1170,6 +1171,7 @@ All gated by `hasRole("CLIENT")` only.
 | `ClientAttachmentApiController` | `/api/client/attachments` | Chunked upload: `POST /sessions` · `GET /sessions/{sessionId}` · `PUT /sessions/{sessionId}/chunks/{chunkNumber}` · `POST /sessions/{sessionId}/complete` · `DELETE /sessions/{sessionId}`. Then `GET` (list) · `GET /{attachmentId}/download` · `DELETE /{attachmentId}` |
 | `ClientInternationalBankApiController` | `/api/client/international-banks` | `GET` — SWIFT/correspondent bank directory for telegraphic transfers |
 | `ClientUtilityApiController` | `/api/client/utility` | `POST inquiry` — utility/biller lookup (airtime, ZIMRA) |
+| `ClientZimraApiController` | `/api/client/zimra` | The corporate's own ZIMRA registration, class-level `@Secured("ROLE_CLIENT_INITIATE_TRANSACTION")`: `POST verify-tin` (server-side taxpayer verify) · `POST registration` (capture: TIN + the whole account set; queues `Action.ZIMRA_REGISTRATION`, forced SIMPLE, and returns the initiator's OTP context) · `POST registration/approve` (the initiator's confirmation — sends SIGN_UP; `token` is null when the participant has 2FA off) · `POST registration/{id}/cancel` · `POST registration/resendToken`, `.../alternateChannel` (initiator only) |
 | `ClientApprovalTierApiController` | `/api/client/approval-tiers` | Documented under [Approval Tiers](#approval-tiers) |
 
 ### Shared / session APIs
@@ -1235,7 +1237,7 @@ All under `/api/back-office/`. Same rule: `ROLE_ADMIN` **or** the authority name
 | `ClientApiController` (back office) | `GET /api/back-office/client/{clientType}/all`, `GET /{clientType}/paginated` | `CORPORATES_VIEW` |
 | | `PUT /{clientId}/details`, `PUT /status` | `CORPORATE_DETAILS_MANAGE` |
 | `BackOfficeAttachmentApiController` | `/api/back-office/attachments` (same chunked-upload shape as the client one) | Back-office backstop: any back-office `_VIEW` |
-| `BackOfficeUtilityApiController` | `POST /api/back-office/utility/inquiry`, `POST .../register` | `ZIMRA_PROCESS` |
+| `BackOfficeUtilityApiController` | `POST /api/back-office/utility/inquiry` | `ZIMRA_PROCESS` |
 | | `POST /api/back-office/utility/standing-orders/run-now` | `SYSTEM_SETTINGS_MANAGE` + the `qaStandingOrderRunNowEnabled` flag (**off** by default → 404) |
 | `BackOfficeStpMessageApiController` | `/api/back-office/stp/messages` — `GET paginated`, `GET {id}`, `GET business-day-status` (proxied to trustlink-integration) | `STP_MESSAGES_VIEW` |
 | | `GET /api/back-office/stp/messages/export` — the filtered list as a CSV download (same filter params as `paginated`; `from`/`to` REQUIRED and capped by the `STP_MESSAGES_MAX_RANGE_DAYS` runtime setting, default 31 — an unbounded sweep is the upstream query that times out; pages the upstream to a 50 000-row cap, truncation announced in the file; recorded on the audit trail as `STP_MESSAGES_EXPORTED`) | `STP_MESSAGES_EXPORT` (own rule ABOVE the view rule — export is never a rider on VIEW) |
@@ -1469,7 +1471,8 @@ route exists)
 | `GET /beneficiaries`, `/beneficiaries/{beneficiaryId}` | `ClientBeneficiaryController` | |
 | `GET /service-request-batches`, `/service-request-batches/{batchId}` | `ClientServiceRequestBatchController` | CSV cash-request batches |
 | `GET /profiles` | `ClientProfileController` | My Profiles (multi-profile). Redirects a single-profile user home. |
-| `GET /payment/airtime`, `/payment/zimra/domestic`, `/payment/zimra/customs` | `ClientPaymentController` | Class-level `@Secured("ROLE_CLIENT_INITIATE_TRANSACTION")` — one of only two `@Secured` classes in the codebase |
+| `GET /payment/airtime`, `/payment/zimra/domestic`, `/payment/zimra/customs` | `ClientPaymentController` | Class-level `@Secured("ROLE_CLIENT_INITIATE_TRANSACTION")` |
+| `GET /payment/zimra/registration` | `ClientZimraController` | ZIMRA Tax Accounts (the corporate's own registration). Deliberately NOT `@Secured`: feature off, an individual, or a non-initiator is redirected home with a toast (the same three conditions that hide the nav entry, `canManageZimraRegistration`) |
 | `GET /exchange-rates` | `ExchangeRatesController` | Shared by client and back office; authenticated, no permission |
 | `GET /support` | `HomeController` | |
 
@@ -1485,7 +1488,6 @@ Every one is gated by a granular authority in `SecurityConfig` (plus the `ROLE_A
 | `GET /{id}/beneficiaries`, `/{id}/beneficiaries/{beneficiaryId}` | | `CORPORATE_BENEFICIARIES_VIEW` |
 | `GET /{id}/standing-orders`, `/{id}/standing-orders/{orderId}` | | `CORPORATE_STANDING_ORDERS_VIEW` |
 | `GET /{id}/approval-tiers` | | `APPROVAL_TIERS_VIEW` |
-| `GET /{id}/zimra` | | `CORPORATE_ZIMRA_VIEW` |
 | `GET /{id}/details` | | `CORPORATE_DETAILS_VIEW` |
 | `GET /back-office/transactions`, `/{transactionId}` | `BackOfficeTransactionController` | `TRANSFER_VIEW` |
 | `GET /back-office/transactions/rtgs`, `/{transactionId}` | `BackOfficeRtgsTransactionController` | `RTGS_VIEW` |

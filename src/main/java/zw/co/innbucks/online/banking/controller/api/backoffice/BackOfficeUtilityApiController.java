@@ -13,7 +13,6 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.UtilityInquiryRequest;
-import zw.co.innbucks.online.banking.domain.dto.UtilityRegistrationRequest;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
 import zw.co.innbucks.online.banking.service.UtilityService;
@@ -43,13 +42,6 @@ public class BackOfficeUtilityApiController {
 	public ResponseEntity<TransactionDto> inquiry(@RequestBody UtilityInquiryRequest request) {
 
 		var response = utilityService.backOfficeInquiry(request);
-		return ResponseEntity.ok(response);
-	}
-
-	@PostMapping("register")
-	public ResponseEntity<TransactionDto> registerAccounts(@RequestBody UtilityRegistrationRequest request) {
-
-		var response = utilityService.registerAccounts(request);
 		return ResponseEntity.ok(response);
 	}
 

@@ -40,7 +40,6 @@ public enum SystemPermission {
 	PROFILE_ACCESS_MANAGE("Grant, suspend and remove a user's access to additional profiles", BACK_OFFICE, "Corporates"),
 	CORPORATE_BENEFICIARIES_VIEW("View a corporate's saved beneficiaries", BACK_OFFICE, "Corporates"),
 	CORPORATE_STANDING_ORDERS_VIEW("View a corporate's standing orders", BACK_OFFICE, "Corporates"),
-	CORPORATE_ZIMRA_VIEW("View a corporate's ZIMRA payments", BACK_OFFICE, "Corporates"),
 	CORPORATE_DETAILS_VIEW("View a corporate's profile details", BACK_OFFICE, "Corporates"),
 	CORPORATE_DETAILS_MANAGE("Update a corporate's profile details", BACK_OFFICE, "Corporates"),
 

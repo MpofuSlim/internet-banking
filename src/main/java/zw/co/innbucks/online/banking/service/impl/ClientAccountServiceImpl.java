@@ -260,6 +260,21 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 						&& usdCashRequestsEnabled(account.getParticipantId()));
 	}
 
+	@Override
+	public List<ClientAccount> getZimraEligibleAccounts(String participantId) {
+
+		return repository.findAllByParticipantIdAndReadOnlyAccountIs(participantId, false)
+				.stream()
+				.filter(account -> !"WALLET".equalsIgnoreCase(account.getAccountType()))
+				.toList();
+	}
+
+	@Override
+	public Optional<ClientAccount> getClientAccountByNumber(String participantId, String accountNumber) {
+
+		return repository.findFirstByParticipantIdAndAccountNumber(participantId, accountNumber);
+	}
+
 	// Read-only custodial accounts are ALWAYS eligible; the feature only decides whether full-access
 	// USD (FCA) accounts join them. Resolved live per call, so a back office toggle — including the
 	// revert to custodial-only — bites without a restart.

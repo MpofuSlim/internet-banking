@@ -66,6 +66,11 @@ public final class ApprovalAuditActions {
 		BY_ACTION.put(Action.CLIENT_MAINTENANCE, new Outcomes("BackOfficeChangeRequest",
 				AuditAction.CLIENT_MAINTENANCE_REQUEST_APPROVED, AuditAction.CLIENT_MAINTENANCE_REQUEST_VERIFIED,
 				AuditAction.CLIENT_MAINTENANCE_REQUEST_REJECTED));
+		// Self-service: "confirmed" by its own initiator rather than approved by a second party, and a
+		// rejection is the initiator withdrawing it. VERIFIED cannot happen under forced SIMPLE.
+		BY_ACTION.put(Action.ZIMRA_REGISTRATION, new Outcomes("ZimraRegistration",
+				AuditAction.ZIMRA_REGISTRATION_CONFIRMED, AuditAction.ZIMRA_REGISTRATION_VERIFIED,
+				AuditAction.ZIMRA_REGISTRATION_CANCELLED));
 		// Action.AUTH is the login step-up, not an approvable resource — TokenServiceImpl records it
 		// as MFA_REQUESTED / MFA_VALIDATED / MFA_FAILED. Deliberately absent.
 	}

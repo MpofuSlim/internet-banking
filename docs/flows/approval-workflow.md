@@ -68,6 +68,13 @@ Initiator creates action → Auto-approved → Immediate processing
 - No approver required
 - Initiator can self-approve
 - Immediate execution
+
+**Self-service actions (forced SIMPLE):** `Action.ZIMRA_REGISTRATION` (a corporate nominating its own ZIMRA TIN
+and tax accounts) is decided by its initiator whatever the participant's AuthType. `initiateActionInternal`
+forces `AuthType.SIMPLE` on the queued action BEFORE the TIERED block (2FA still follows the participant),
+`isClientApprover` is INITIATE-based for it, and both `initiateActionApproval` and `authorizeAction` refuse
+anyone but the initiator — a colleague with the same permission, the company's approvers and the back office
+included. Membership is the one `isSelfServiceAction` list in `AuthorizationServiceImpl`.
 - 2FA optional (can be disabled for this auth type)
 
 **Use Case:** Small businesses, low-risk operations, testing

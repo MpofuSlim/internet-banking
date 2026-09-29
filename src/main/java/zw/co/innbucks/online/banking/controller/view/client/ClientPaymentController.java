@@ -13,7 +13,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
-import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
+import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
@@ -31,7 +31,6 @@ public class ClientPaymentController {
 
 	protected final ClientAccountMapper     accountMapper;
 	protected final ClientAccountService    accountService;
-	protected final ClientAccountRepository accountRepository;
 	protected final ParticipantService      participantService;
 	protected final ServiceConfig           serviceConfig;
 	protected final ClientFeatureService    clientFeatureService;
@@ -72,10 +71,12 @@ public class ClientPaymentController {
 		modelView.addObject("identifierValue", participant.getTin());
 		modelView.addObject("identifierReadonly", participant.getTin() != null);
 
-		// Only ZIMRA-registered accounts
-		var accounts = accountRepository.findAllByParticipantIdAndZimraTaxAccountTrue(participant.getId())
+		// Only ZIMRA-registered accounts, from the same eligible set the registration page offers — an
+		// account made read-only since it was nominated is not offered here either. The server refuses a
+		// payment from anything else at initiation and again at dispatch; this list is convenience.
+		var accounts = accountService.getZimraEligibleAccounts(participant.getId())
 				.stream()
-				.filter(a -> !"WALLET".equalsIgnoreCase(a.getAccountType()))
+				.filter(ClientAccount::isZimraTaxAccount)
 				.toList();
 		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
 

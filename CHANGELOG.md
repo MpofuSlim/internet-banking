@@ -10,6 +10,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- ZIMRA: corporate customers now register their own tax accounts, under Payments → ZIMRA Tax Accounts
+  - A user who can initiate payments enters the company's TIN, which is checked with ZIMRA, then nominates the bank accounts that will pay its domestic tax. Wallets and read-only accounts cannot be nominated
+  - The registration is confirmed by the same user straight away, with a verification code when the company uses two-step verification — no second approver is involved, whatever the company's approval rules
+  - The TIN can be changed at any time (it is verified again), and accounts can be added or removed; each save replaces the whole registered set, and the summary step shows exactly what is being added, removed and kept
+  - Domestic tax can only be paid from a nominated account and to the registered TIN. A payment captured before the registration changed fails rather than paying from an account that is no longer nominated
+  - If ZIMRA declines the change, or does not answer, nothing is changed and the page says which of the two happened
+  - Every capture, confirmation, cancellation and outcome is recorded in the audit trail
+
+### Changed
+- ZIMRA domestic tax: when no accounts are nominated, the payment page now links to the registration page instead of asking you to contact the bank
+- Payments menu: Buy Airtime, ZIMRA Domestic Tax, ZIMRA Customs Duty and ZIMRA Tax Accounts now sit in one Payments group, each shown only when it is switched on for the company
+
+### Removed
+- Back office no longer registers a corporate's ZIMRA accounts: the ZIMRA Registration tab is gone
+  - The corporate's Details tab now shows the registered TIN and taxpayer name (read-only), and the Accounts tab shows which accounts are nominated for ZIMRA tax
+  - The permission that opened the old tab is retired. Existing environments: run docs/db/retire-corporate-zimra-view-permission.sql BEFORE the new build starts, or the application will not start
+
 ## [1.3.0] - 2026-09-21
 
 ### Fixed

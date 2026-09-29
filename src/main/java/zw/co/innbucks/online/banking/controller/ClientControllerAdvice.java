@@ -2,12 +2,13 @@ package zw.co.innbucks.online.banking.controller;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
+import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
-import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
 import zw.co.innbucks.online.banking.repository.UserProfileAccessRepository;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
@@ -25,9 +26,6 @@ public class ClientControllerAdvice {
 
 	@Autowired
 	private ClientAccountService clientAccountService;
-
-	@Autowired
-	private ClientAccountRepository clientAccountRepository;
 
 	@Autowired
 	private ClientFeatureService clientFeatureService;
@@ -87,34 +85,43 @@ public class ClientControllerAdvice {
 				.orElse(false);
 	}
 
-	@ModelAttribute("hasZimraAccounts")
-	public boolean hasZimraAccounts() {
-		var auth = SecurityContextHolder.getContext().getAuthentication();
-		if (auth == null || !(auth.getPrincipal() instanceof AuthenticatedUser user)) return false;
-		return !clientAccountRepository.findAllByParticipantIdAndZimraTaxAccountTrue(user.getParticipantId()).isEmpty();
-	}
-
 	/**
-	 * Which client features this client may use, keyed by feature name — the nav reads it as
-	 * {@code ${clientFeatures.BATCH_PAYMENTS}}. Resolved once per request rather than per menu entry,
-	 * and from the same service the service-layer guards call, so a hidden link and a refused POST can
-	 * never disagree. Resolving on the participant (not the principal) keeps live sessions valid when a
+	 * Two attributes from ONE participant load, so a second per-page query is never paid:
+	 *
+	 * <p>{@code clientFeatures} — which client features this client may use, keyed by feature name; the nav
+	 * reads it as {@code ${clientFeatures.BATCH_PAYMENTS}}. Resolved once per request rather than per menu
+	 * entry, and from the same service the service-layer guards call, so a hidden link and a refused POST
+	 * can never disagree. Resolving on the participant (not the principal) keeps live sessions valid when a
 	 * back office toggle lands mid-session — the next page render simply picks it up.
+	 *
+	 * <p>{@code canManageZimraRegistration} — whether this user may nominate the company's ZIMRA tax
+	 * accounts: the feature on, a corporate, and the initiate permission. The nav entry, the domestic-tax
+	 * empty state and the page guard all read this ONE rule, so a link never leads to a refusal and a
+	 * refusal never hides behind a missing link.
 	 */
-	@ModelAttribute("clientFeatures")
-	public Map<String, Boolean> clientFeatures() {
+	@ModelAttribute
+	public void clientContext(Model model) {
+		model.addAttribute("clientFeatures", Map.<String, Boolean>of());
+		model.addAttribute("canManageZimraRegistration", false);
+
 		var auth = SecurityContextHolder.getContext().getAuthentication();
-		if (auth == null || !(auth.getPrincipal() instanceof AuthenticatedUser user)) return Map.of();
+		if (auth == null || !(auth.getPrincipal() instanceof AuthenticatedUser user)) return;
 
 		// The advice is registered against the whole controller tree, so this runs ahead of EVERY handler —
 		// back office pages, admin pages and every REST/datatable call included. Only client views read the
 		// map, so resolve it for client users alone rather than paying three queries on all of them.
-		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))) return Map.of();
+		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))) return;
 
 		var participant = participantRepository.findById(user.getParticipantId()).orElse(null);
 
-		return clientFeatureService.resolveAll(participant).entrySet().stream()
-				.collect(Collectors.toMap(entry -> entry.getKey().name(), Map.Entry::getValue));
+		var features = clientFeatureService.resolveAll(participant);
+		model.addAttribute("clientFeatures", features.entrySet().stream()
+				.collect(Collectors.toMap(entry -> entry.getKey().name(), Map.Entry::getValue)));
+
+		model.addAttribute("canManageZimraRegistration",
+				Boolean.TRUE.equals(features.get(ClientFeature.ZIMRA_DOMESTIC_TAX))
+						&& participant != null && ParticipantType.CORPORATE == participant.getParticipantType()
+						&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION)));
 	}
 
 }

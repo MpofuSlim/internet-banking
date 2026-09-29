@@ -45,4 +45,15 @@ public interface ClientAccountService extends JpaCrudService<ClientAccount> {
 	 */
 	boolean isCashRequestEligible(ClientAccount account);
 
+	/**
+	 * Accounts a corporate may nominate to pay its ZIMRA domestic tax: bank accounts only (a wallet has its
+	 * own rails) and not read-only. The registration page offers these and the registration service refuses
+	 * anything else, so a picked account can never be refused on save. Soft delete is the only liveness
+	 * filter an account has, and the entity's {@code @Where} already applies it.
+	 */
+	List<ClientAccount> getZimraEligibleAccounts(String participantId);
+
+	/** The client's account by number — what a persisted transaction carries once its id is gone. */
+	Optional<ClientAccount> getClientAccountByNumber(String participantId, String accountNumber);
+
 }
