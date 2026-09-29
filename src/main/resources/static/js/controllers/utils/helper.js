@@ -357,7 +357,7 @@ function toTitleCase(text) {
 
 // Acronyms that toTitleCase would wrongly render as words (e.g. "RTGS" -> "Rtgs").
 // Mirrors the list in WebUtil.getDisplayText — change BOTH or emails and screens disagree.
-const TRANSACTION_TYPE_ACRONYMS = ['RTGS', 'ZIPIT', 'STP'];
+const TRANSACTION_TYPE_ACRONYMS = ['RTGS', 'ZIPIT', 'STP', 'ZIMRA'];
 
 // Humanise an enum-ish value ("ZIPIT_TRANSFER" -> "ZIPIT Transfer"): underscores to spaces,
 // title-cased, with known acronyms (RTGS, ZIPIT, STP) kept uppercase.
@@ -936,6 +936,62 @@ function areInputsValid(inputArray) {
     return inputArray.every(inputId => {
         const input = $(inputId)[0];
         return !(input.required && !input.value.trim()) && input.checkValidity();
+    });
+}
+
+/**
+ * Direction-aware callbacks for an HSStepForm wizard.
+ *
+ * HSStepForm (Front theme, v3.0.1) fires onPrevStep only for [data-hs-step-form-prev-options]
+ * buttons. The progress stepper's items are NEXT links (so the plugin can validate the steps in
+ * between on a forward jump), so a jump BACK through the stepper fires onNextStep and never
+ * onPrevStep, and whatever the wizard resets on the way back (its "I confirm the details" tick, an
+ * authorization panel) silently survives the edit. Our progress bars are `step-progress-static`
+ * (pointer-events: none), so today that jump is only ever PROGRAMMATIC — a page's "Back to Details"
+ * recovery button clicking a stepper link — but the wrapper makes the wizard correct either way.
+ *
+ * Wrap the plugin options with this. Forward moves and explicit Back buttons behave exactly as
+ * before; a backward stepper jump now runs the wizard's onPrevStep FIRST, then its onNextStep
+ * (which already ran for it). Direction is read from the step that has just become active, so
+ * the wrapper needs nothing beyond the stepsSelector the form already declares.
+ *
+ *   new HSStepForm('.js-step-form', stepFormDirectionAware('.js-step-form', {
+ *       validator: ..., finish: ..., onNextStep: ..., onPrevStep: ...
+ *   }));
+ */
+function stepFormDirectionAware(formSelector, options) {
+    const form = document.querySelector(formSelector);
+    const declared = form && form.hasAttribute('data-hs-step-form-options')
+        ? JSON.parse(form.getAttribute('data-hs-step-form-options')) : {};
+    const stepsSelector = options.stepsSelector || declared.stepsSelector;
+    const onNextStep = options.onNextStep || function () {};
+    const onPrevStep = options.onPrevStep || function () {};
+
+    function activeStepIndex() {
+        const steps = stepsSelector ? document.querySelector(stepsSelector) : null;
+        return steps ? Array.from(steps.children).findIndex(step => step.classList.contains('active')) : -1;
+    }
+
+    // Refreshed on every callback. A forward jump the plugin blocks on validation moves .active to
+    // the failing earlier step and returns BEFORE onNextStep, so lastIndex can go stale there; the
+    // next genuine forward move may then read as backward and run onPrevStep once more — a spurious
+    // reset of acceptances on a step the user is leaving anyway, so left as is.
+    let lastIndex = activeStepIndex();
+
+    return Object.assign({}, options, {
+        onNextStep: function () {
+            const index = activeStepIndex();
+            const backward = lastIndex >= 0 && index >= 0 && index < lastIndex;
+            lastIndex = index;
+            if (backward) {
+                onPrevStep.apply(this, arguments);
+            }
+            return onNextStep.apply(this, arguments);
+        },
+        onPrevStep: function () {
+            lastIndex = activeStepIndex();
+            return onPrevStep.apply(this, arguments);
+        }
     });
 }
 

@@ -151,6 +151,19 @@ public enum AuditAction {
 	ACCOUNT_UNLINK_VERIFIED(ACCOUNT),
 	ACCOUNT_UNLINK_REJECTED(ACCOUNT),
 
+	// ----- ZIMRA registration (a corporate nominating its own TIN and tax-paying accounts) -----
+	// ACCOUNT, beside the link/unlink family: the change is to which accounts may pay the company's tax.
+	// INITIATED doubles as the refused-capture record (result DENIED). CONFIRMED / VERIFIED / CANCELLED
+	// are the engine's three decision outcomes, published centrally by ApprovalDelegator; VERIFIED is
+	// unreachable while the action is forced to SIMPLE but must exist so the delegator never publishes
+	// a null. COMPLETED / FAILED say what ZIMRA answered AFTER the confirmation.
+	ZIMRA_REGISTRATION_INITIATED(ACCOUNT),
+	ZIMRA_REGISTRATION_CONFIRMED(ACCOUNT),
+	ZIMRA_REGISTRATION_VERIFIED(ACCOUNT),
+	ZIMRA_REGISTRATION_CANCELLED(ACCOUNT),
+	ZIMRA_REGISTRATION_COMPLETED(ACCOUNT),
+	ZIMRA_REGISTRATION_FAILED(ACCOUNT),
+
 	// ----- STP messages (RTGS MT103 back-office actions) -----
 	/** A maker asked for a failed/rejected outbound MT103 to be resubmitted to TrustLink. */
 	STP_MESSAGE_RESUBMIT_REQUESTED(TRANSACTION),

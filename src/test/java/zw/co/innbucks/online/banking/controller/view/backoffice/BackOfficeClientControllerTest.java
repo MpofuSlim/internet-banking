@@ -12,13 +12,10 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import zw.co.innbucks.online.banking.domain.dto.ParticipantDto;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.mapper.BeneficiaryMapper;
-import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.domain.mapper.StandingOrderMapper;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
-import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
-import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
@@ -49,10 +46,7 @@ class BackOfficeClientControllerTest {
 	@Mock private UserMapper              userMapper;
 	@Mock private BeneficiaryMapper       beneficiaryMapper;
 	@Mock private StandingOrderMapper     standingOrderMapper;
-	@Mock private ClientAccountService    clientAccountService;
 	@Mock private ClientFeatureService    clientFeatureService;
-	@Mock private ClientAccountMapper     clientAccountMapper;
-	@Mock private ClientAccountRepository clientAccountRepository;
 
 	private MockMvc mockMvc;
 
@@ -61,8 +55,8 @@ class BackOfficeClientControllerTest {
 		mockMvc = MockMvcBuilders.standaloneSetup(
 				new BackOfficeClientController(participantService, permissionService, userService,
 						beneficiaryService, standingOrderService, participantMapper, userMapper,
-						beneficiaryMapper, standingOrderMapper, clientAccountService,
-						clientFeatureService, clientAccountMapper, clientAccountRepository)).build();
+						beneficiaryMapper, standingOrderMapper,
+						clientFeatureService)).build();
 	}
 
 	@Nested

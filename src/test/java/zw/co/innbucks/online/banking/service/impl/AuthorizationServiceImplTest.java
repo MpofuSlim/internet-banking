@@ -67,6 +67,164 @@ class AuthorizationServiceImplTest {
 				participantService, userService, approvalTierService, systemSettingService);
 	}
 
+	/**
+	 * A corporate's own ZIMRA registration is self-service: forced to SIMPLE whatever the participant's
+	 * AuthType, confirmed by its initiator alone (INITIATE, not APPROVE, is the deciding authority) and
+	 * never by a colleague, an approver or the back office.
+	 */
+	@Nested
+	@DisplayName("self-service action (ZIMRA registration)")
+	class SelfService {
+
+		private void queueAccepts() {
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
+			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
+			when(actionService.post(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+		}
+
+		private void stubTokenIssue() {
+			AuthToken authToken = org.mockito.Mockito.mock(AuthToken.class);
+			when(authToken.getReference()).thenReturn("REF001");
+			when(tokenService.generateAndSaveToken(any(), any(), anyInt())).thenReturn(authToken);
+		}
+
+		@ParameterizedTest
+		@EnumSource(value = AuthType.class, names = {"BASIC", "EXTENDED", "TIERED"})
+		void isForcedToSimpleForEveryApprovalTypeAndNeverRoutedThroughTiers(AuthType participantAuthType) {
+			queueAccepts();
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(java.util.Optional.of(TestFixtures.participant(participantAuthType)));
+
+			QueuedAction input = TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, null, TestFixtures.USER_ID);
+			ActionResponseDto result = service.initiateAction(input);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(input.getAuthType()).isEqualTo(AuthType.SIMPLE);
+			// Forced BEFORE the tiered block: a TIERED corporate's tiers are never even loaded.
+			verify(approvalTierService, never()).getTiers(any());
+			assertThat(input.getRequiredTier()).isNull();
+		}
+
+		@ParameterizedTest
+		@org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+		void twoFactorStillFollowsTheParticipant(boolean twoFactorAuthEnabled) {
+			queueAccepts();
+			var participant = TestFixtures.participant(AuthType.BASIC);
+			participant.setTwoFactorAuthEnabled(twoFactorAuthEnabled);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(java.util.Optional.of(participant));
+
+			QueuedAction input = TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, null, TestFixtures.USER_ID);
+			service.initiateAction(input);
+
+			assertThat(input.isTwoFactorAuthEnabled()).isEqualTo(twoFactorAuthEnabled);
+		}
+
+		@Test
+		void approveOnlyUserCannotCaptureIt() {
+			MockSecurityContext.setUserWithPermissions(
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			QueuedAction input = TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, null, TestFixtures.USER_ID);
+			ActionResponseDto result = service.initiateAction(input);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			verify(actionService, never()).post(any());
+		}
+
+		// Proves the INITIATE-based decision is scoped to the self-service action: the same initiate-only
+		// user is still refused the OTP for an ordinary beneficiary, which is decided under APPROVE.
+		@Test
+		void initiateOnlyUserGetsTheOtpForZimraButNotForABeneficiary() {
+			MockSecurityContext.setUserWithPermissions(
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
+			stubTokenIssue();
+
+			ActionResponseDto zimra = service.initiateActionApproval(
+					TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, AuthType.SIMPLE, TestFixtures.USER_ID));
+			ActionResponseDto beneficiary = service.initiateActionApproval(
+					TestFixtures.queuedAction(Action.ADD_BENEFICIARY, AuthType.SIMPLE, TestFixtures.USER_ID));
+
+			assertThat(zimra.getResponseCode()).isEqualTo("00");
+			assertThat(zimra.getReference()).isEqualTo("REF001");
+			assertThat(beneficiary.getResponseCode()).isEqualTo("03");
+		}
+
+		@Test
+		void aColleagueIsRefusedTheOtpForSomeoneElsesCapture() {
+			MockSecurityContext.setUserWithIdAndPermissions("colleague",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
+
+			ActionResponseDto result = service.initiateActionApproval(
+					TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, AuthType.SIMPLE, TestFixtures.USER_ID));
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("captured this request");
+			verify(tokenService, never()).generateAndSaveToken(any(), any(), anyInt());
+		}
+
+		@Test
+		void authorizeAdmitsTheInitiatorWithoutTheApprovePermission() {
+			MockSecurityContext.setUserWithPermissions(
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
+			QueuedAction qa = TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, AuthType.SIMPLE, TestFixtures.USER_ID);
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+			verify(tokenService).verifyAndValidateActionToken(any());
+		}
+
+		@Test
+		void authorizeSkipsTheTokenWhenTwoFactorIsOff() {
+			MockSecurityContext.setUserWithPermissions(
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
+			QueuedAction qa = TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, AuthType.SIMPLE, TestFixtures.USER_ID);
+			qa.setTwoFactorAuthEnabled(false);
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionApprovalRequest request = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
+			request.setToken(null);
+			ActionResponseDto result = service.authorizeAction(request, qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			verify(tokenService, never()).verifyAndValidateActionToken(any());
+		}
+
+		@Test
+		void authorizeRefusesAColleagueAndAnApproveOnlyUser() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, AuthType.SIMPLE, TestFixtures.USER_ID);
+
+			MockSecurityContext.setUserWithIdAndPermissions("colleague",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
+			ActionResponseDto colleague = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			MockSecurityContext.setUserWithPermissions(
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+			ActionResponseDto approver = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(colleague.getResponseCode()).isEqualTo("03");
+			assertThat(approver.getResponseCode()).isEqualTo("03");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PENDING);
+			verify(actionService, never()).persistEvent(any());
+		}
+
+		@Test
+		void backOfficeCannotConfirmOnTheClientsBehalf() {
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_ADMIN);
+			QueuedAction qa = TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, AuthType.SIMPLE, "client-user");
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+		}
+	}
+
 	@Nested
 	@DisplayName("initiateAction()")
 	class Initiate {

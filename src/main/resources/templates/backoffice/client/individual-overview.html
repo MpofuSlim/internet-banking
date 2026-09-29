@@ -186,6 +186,8 @@
   <script th:inline="javascript">
     /*<![CDATA[*/
     clientId = /*[[${client.id}]]*/ 'default';
+    // Individuals do not register for ZIMRA domestic tax, so the shared accounts script omits the column.
+    var showZimraColumn = false;
     /*]]>*/
   </script>
 

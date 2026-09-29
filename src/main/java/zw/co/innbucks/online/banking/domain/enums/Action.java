@@ -15,5 +15,8 @@ public enum Action {
 	STP_MESSAGE_REPAIR,
 	STP_MESSAGE_REPROCESS,
 	CLIENT_ONBOARDING,
-	CLIENT_MAINTENANCE
+	CLIENT_MAINTENANCE,
+	/** A corporate nominating its own ZIMRA TIN and tax-paying accounts. Self-service: the engine forces it
+	 *  to SIMPLE whatever the participant's AuthType, and only the initiator may confirm it. */
+	ZIMRA_REGISTRATION
 }

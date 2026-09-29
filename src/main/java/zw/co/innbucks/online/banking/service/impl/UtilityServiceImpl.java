@@ -5,7 +5,6 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
@@ -14,14 +13,10 @@ import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.rest.client.UtilityAggregatorClient;
 import zw.co.innbucks.online.banking.domain.dto.UtilityInquiryRequest;
-import zw.co.innbucks.online.banking.domain.dto.UtilityRegistrationRequest;
-import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
-import zw.co.innbucks.online.banking.service.ClientAccountService;
-import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.UtilityService;
 
-import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static zw.co.innbucks.core.util.TransactionUtil.getStan;
@@ -31,10 +26,11 @@ import static zw.co.innbucks.core.util.TransactionUtil.getStan;
 @RequiredArgsConstructor
 public class UtilityServiceImpl implements UtilityService {
 
+	static final String ZIMRA_PROVIDER      = "ZIMRA";
+	static final String NO_PRODUCT          = "NONE";
+	static final String DOMESTIC_TAX_PRODUCT = "DOMESTIC_TAX";
+
 	private final UtilityAggregatorClient utilityAggregatorClient;
-	private final ParticipantService      participantService;
-	private final ClientAccountService    clientAccountService;
-	private final ClientAccountRepository clientAccountRepository;
 
 	@Override
 	@SneakyThrows
@@ -83,115 +79,73 @@ public class UtilityServiceImpl implements UtilityService {
 			throw new ValidationException("Destination account is required");
 		}
 
-		var dto = TransactionDto.builder()
-				.messageType(MessageType.AUTH)
-				.transactionType(TransactionTypeDto.UTILITY)
-				.extendedType(ExtendedTypeDto.ACCOUNT_INQUIRY)
-				.provider(request.getProvider())
-				.providerProduct(StringUtils.hasText(request.getProviderProduct())
-						? request.getProviderProduct() : "NONE")
-				.destinationAccount(request.getDestinationAccount())
-				.reference(getStan())
-				.additionalData(new HashMap<>())
-				.build();
+		return authInquiry(request.getProvider(),
+				StringUtils.hasText(request.getProviderProduct()) ? request.getProviderProduct() : NO_PRODUCT,
+				request.getDestinationAccount());
+	}
 
-		log.info("Utility back-office inquiry: provider={}, product={}, destination={}",
-				request.getProvider(), request.getProviderProduct(), request.getDestinationAccount());
+	// Its OWN cache entry and key prefix: @Cacheable is proxy-based, so the shared builder below is
+	// deliberately private and uncached, and each public entry point caches for itself.
+	@Override
+	@SneakyThrows
+	@Cacheable(value = "utility-inquiry",
+			key = "'reg-' + #tin",
+			unless = "#result == null || !'000'.equals(#result.responseCode)")
+	public TransactionDto verifyTaxpayer(String tin) {
 
-		return utilityAggregatorClient.postTransaction(dto);
+		if (!StringUtils.hasText(tin)) {
+			throw new ValidationException("TIN is required");
+		}
+		return authInquiry(ZIMRA_PROVIDER, NO_PRODUCT, tin.trim());
 	}
 
 	@Override
 	@SneakyThrows
-	@Transactional
-	public TransactionDto registerAccounts(UtilityRegistrationRequest request) {
+	public TransactionDto registerTaxpayerAccounts(String tin, List<Map<String, String>> accounts) {
 
-		var participantId = request.getParticipantId();
-
-		if (!StringUtils.hasText(request.getProvider())) {
-			throw new ValidationException("Provider is required");
-		}
-		if (!StringUtils.hasText(request.getDestinationAccount())) {
+		if (!StringUtils.hasText(tin)) {
 			throw new ValidationException("TIN is required");
 		}
-		if (!StringUtils.hasText(participantId)) {
-			throw new ValidationException("Client is required");
-		}
-		if (request.getAccountIds() == null || request.getAccountIds().isEmpty()) {
+		if (accounts == null || accounts.isEmpty()) {
 			throw new ValidationException("At least one account must be selected");
 		}
 
-		var participant = participantService.get(participantId)
-				.orElseThrow(() -> new ValidationException("Client not found"));
-
-		// Resolve account IDs to account details for the provider API call
-		var providerAccounts = new ArrayList<Map<String, String>>();
-		var resolvedAccounts = new ArrayList<zw.co.innbucks.online.banking.domain.model.ClientAccount>();
-
-		for (var accountId : request.getAccountIds()) {
-			var account = clientAccountService.get(accountId)
-					.orElseThrow(() -> new ValidationException("Account not found"));
-
-			if (!account.getParticipantId().equals(participantId)) {
-				throw new ValidationException("Account does not belong to this client");
-			}
-
-			providerAccounts.add(Map.of(
-					"accountNumber", account.getAccountNumber(),
-					"currency", account.getCurrency() != null ? account.getCurrency().name() : ""));
-			resolvedAccounts.add(account);
-		}
-
-		// Build provider request
 		var additionalData = new HashMap<String, Object>();
-		additionalData.put("ACCOUNTS", providerAccounts);
+		additionalData.put("ACCOUNTS", accounts);
 
 		var dto = TransactionDto.builder()
 				.messageType(MessageType.ADMIN)
 				.transactionType(TransactionTypeDto.UTILITY)
 				.extendedType(ExtendedTypeDto.SIGN_UP)
-				.provider(request.getProvider())
-				.providerProduct(StringUtils.hasText(request.getProviderProduct())
-						? request.getProviderProduct() : "DOMESTIC_TAX")
-				.destinationAccount(request.getDestinationAccount())
+				.provider(ZIMRA_PROVIDER)
+				.providerProduct(DOMESTIC_TAX_PRODUCT)
+				.destinationAccount(tin.trim())
 				.reference(getStan())
 				.additionalData(additionalData)
 				.build();
 
-		log.info("Utility account registration: provider={}, destination={}, accounts={}",
-				request.getProvider(), request.getDestinationAccount(), resolvedAccounts.size());
+		log.info("ZIMRA account registration: tin={}, accounts={}", tin.trim(), accounts.size());
 
-		var response = utilityAggregatorClient.postTransaction(dto);
+		return utilityAggregatorClient.postTransaction(dto);
+	}
 
-		if (!"000".equals(response.getResponseCode())) {
-			return response;
-		}
+	/** The AUTH / ACCOUNT_INQUIRY shape both the back-office lookup and the client's verify send. */
+	private TransactionDto authInquiry(String provider, String providerProduct, String destinationAccount) {
 
-		// On success: save TIN and taxpayer name on participant
-		participant.setTin(request.getDestinationAccount());
+		var dto = TransactionDto.builder()
+				.messageType(MessageType.AUTH)
+				.transactionType(TransactionTypeDto.UTILITY)
+				.extendedType(ExtendedTypeDto.ACCOUNT_INQUIRY)
+				.provider(provider)
+				.providerProduct(providerProduct)
+				.destinationAccount(destinationAccount)
+				.reference(getStan())
+				.additionalData(new HashMap<>())
+				.build();
 
-		var responseData = response.getAdditionalData();
-		if (responseData != null && responseData.containsKey("BILL_DETAILS")) {
-			participant.setTaxpayerName((String) responseData.get("BILL_DETAILS"));
-		}
+		log.info("Utility auth inquiry: provider={}, product={}, destination={}",
+				provider, providerProduct, destinationAccount);
 
-		participantService.put(participant);
-
-		// Unregister all existing accounts, then register the new selection
-		var existingRegistered = clientAccountRepository.findAllByParticipantIdAndZimraTaxAccountTrue(participantId);
-		for (var existing : existingRegistered) {
-			existing.setZimraTaxAccount(false);
-			clientAccountService.put(existing);
-		}
-
-		for (var account : resolvedAccounts) {
-			account.setZimraTaxAccount(true);
-			clientAccountService.put(account);
-		}
-
-		log.info("Registered {} accounts with {} for client {}",
-				resolvedAccounts.size(), request.getProvider(), participantId);
-
-		return response;
+		return utilityAggregatorClient.postTransaction(dto);
 	}
 }

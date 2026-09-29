@@ -74,18 +74,73 @@
                    th:href="@{/transfer/telegraphic}">Telegraphic Transfer</a>
               </div>
             </div>
-            <div class="nav-item" sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')"
-                 th:if="${clientFeatures.AIRTIME}">
-              <!-- Buy Airtime is the only payment type in the nav today, so show it as a single top-level
-                   link rather than a one-item dropdown. Restore the collapsible Payments group if more
-                   types are added (ZIMRA pages exist but are reached from elsewhere, gated on their own
-                   ZIMRA_* features). -->
-              <a class="nav-link" th:href="@{/payment/airtime}" data-placement="left"
-                 th:classappend="${#strings.contains(servletPath, '/payment/') ? 'active':''}">
+            <!-- Payments groups airtime and the two ZIMRA products, each behind its own feature toggle
+                 (the page guards apply the same ones). ZIMRA Tax Accounts is the corporate's own
+                 registration page and additionally needs canManageZimraRegistration (corporate +
+                 initiator), the ONE rule its page guard reads. Batch Processing idiom: two or more
+                 entries show the collapsible group, a single entry collapses to one top-level link. -->
+            <!-- th:with on a wrapper, never on the element that reads it — th:if outranks th:with. -->
+            <th:block sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')"
+                      th:with="showAirtime=${clientFeatures.AIRTIME},
+                               showDomesticTax=${clientFeatures.ZIMRA_DOMESTIC_TAX},
+                               showCustomsDuty=${clientFeatures.ZIMRA_CUSTOMS_DUTY},
+                               showTaxAccounts=${canManageZimraRegistration}">
+            <!-- == true keeps a missing map entry (null) from breaking the ternary. -->
+            <th:block th:with="paymentEntries=${(showAirtime == true ? 1 : 0) + (showDomesticTax == true ? 1 : 0) + (showCustomsDuty == true ? 1 : 0) + (showTaxAccounts == true ? 1 : 0)}">
+            <div class="nav-item" th:if="${paymentEntries > 0}">
+              <a class="nav-link dropdown-toggle" th:if="${paymentEntries > 1}"
+                 href="#navbarClientPaymentsMenu" role="button"
+                 data-bs-toggle="collapse" data-bs-target="#navbarClientPaymentsMenu"
+                 th:attr="aria-expanded=${#strings.startsWith(servletPath, '/payment/') ? 'true' : 'false'}"
+                 th:classappend="${#strings.startsWith(servletPath, '/payment/') ? 'active':'collapsed'}"
+                 aria-controls="navbarClientPaymentsMenu">
+                <i class="bi bi-wallet2 nav-icon"></i>
+                <span class="nav-link-title">Payments</span>
+              </a>
+              <div class="nav-collapse collapse" th:if="${paymentEntries > 1}"
+                   data-bs-parent="#navbarVerticalMenu"
+                   id="navbarClientPaymentsMenu"
+                   th:classappend="${#strings.startsWith(servletPath, '/payment/') ? 'show':''}">
+                <a class="nav-link" th:if="${showAirtime}"
+                   th:classappend="${servletPath == '/payment/airtime' ? 'active':''}"
+                   th:href="@{/payment/airtime}">Buy Airtime</a>
+                <a class="nav-link" th:if="${showDomesticTax}"
+                   th:classappend="${servletPath == '/payment/zimra/domestic' ? 'active':''}"
+                   th:href="@{/payment/zimra/domestic}">ZIMRA Domestic Tax</a>
+                <a class="nav-link" th:if="${showCustomsDuty}"
+                   th:classappend="${servletPath == '/payment/zimra/customs' ? 'active':''}"
+                   th:href="@{/payment/zimra/customs}">ZIMRA Customs Duty</a>
+                <a class="nav-link" th:if="${showTaxAccounts}"
+                   th:classappend="${servletPath == '/payment/zimra/registration' ? 'active':''}"
+                   th:href="@{/payment/zimra/registration}">ZIMRA Tax Accounts</a>
+              </div>
+              <a class="nav-link" th:if="${paymentEntries == 1 and showAirtime}"
+                 th:href="@{/payment/airtime}" data-placement="left"
+                 th:classappend="${#strings.startsWith(servletPath, '/payment/') ? 'active':''}">
                 <i class="bi bi-wallet2 nav-icon"></i>
                 <span class="nav-link-title">Buy Airtime</span>
               </a>
+              <a class="nav-link" th:if="${paymentEntries == 1 and showDomesticTax}"
+                 th:href="@{/payment/zimra/domestic}" data-placement="left"
+                 th:classappend="${#strings.startsWith(servletPath, '/payment/') ? 'active':''}">
+                <i class="bi bi-wallet2 nav-icon"></i>
+                <span class="nav-link-title">ZIMRA Domestic Tax</span>
+              </a>
+              <a class="nav-link" th:if="${paymentEntries == 1 and showCustomsDuty}"
+                 th:href="@{/payment/zimra/customs}" data-placement="left"
+                 th:classappend="${#strings.startsWith(servletPath, '/payment/') ? 'active':''}">
+                <i class="bi bi-wallet2 nav-icon"></i>
+                <span class="nav-link-title">ZIMRA Customs Duty</span>
+              </a>
+              <a class="nav-link" th:if="${paymentEntries == 1 and showTaxAccounts}"
+                 th:href="@{/payment/zimra/registration}" data-placement="left"
+                 th:classappend="${#strings.startsWith(servletPath, '/payment/') ? 'active':''}">
+                <i class="bi bi-wallet2 nav-icon"></i>
+                <span class="nav-link-title">ZIMRA Tax Accounts</span>
+              </a>
             </div>
+            </th:block>
+            </th:block>
             <div class="nav-item">
               <a class="nav-link" th:href="@{/transactions}" data-placement="left"
                  th:classappend="${servletPath == '/transactions' ? 'active':''}">

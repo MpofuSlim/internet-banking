@@ -94,13 +94,6 @@
           Invoice Discounting
         </a>
       </li>
-      <li class="nav-item">
-        <a class="nav-link"
-           th:classappend="${activeClientPage == 'zimra' ? 'active' : ''}"
-           th:href="@{/back-office/clients/corporates/{corporateId}/zimra(corporateId=${client.id})}">
-          ZIMRA Registration
-        </a>
-      </li>
       <!-- Always visible: tiers must be configurable BEFORE the auth type can be flipped to
            TIERED (the flip is rejected while no tiers exist), so hiding the tab until the
            client is already TIERED would make the safe configure-first order unreachable. -->

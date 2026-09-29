@@ -120,8 +120,8 @@
     }
 
     // No existing in-place edit-toggle precedent in the project — closest analog is the
-    // default-view-vs-step-flow toggle in corporate-zimra.html. New pattern intentionally
-    // introduced because ops staff usually just want to read the tier config.
+    // default-view-vs-step-flow toggle on the client's ZIMRA tax accounts page. New pattern
+    // intentionally introduced because ops staff usually just want to read the tier config.
     function addTierRow(tier) {
 
         var $rows = $('#tiersContainer').children('.tier-row');

@@ -175,6 +175,32 @@
                                     <button type="submit" id="saveDetailsBtn" class="btn btn-primary">Save changes</button>
                                 </div>
                             </form>
+
+                            <!-- ZIMRA registration, read-only and OUTSIDE the form on purpose: the client
+                                 nominates its own TIN and tax accounts, so back office reads it here and
+                                 nothing on this page can put it into the details save. -->
+                            <hr class="my-4">
+                            <h5 class="mb-3">ZIMRA registration</h5>
+                            <ul class="list-group list-group-flush">
+                                <li class="list-group-item px-0">
+                                    <div class="row">
+                                        <span class="col-sm-3 text-muted">ZIMRA TIN</span>
+                                        <span class="col-sm-9 text-dark text-break"
+                                              th:text="${client.tin != null ? client.tin : 'Not registered'}"></span>
+                                    </div>
+                                </li>
+                                <li class="list-group-item px-0">
+                                    <div class="row">
+                                        <span class="col-sm-3 text-muted">Taxpayer name</span>
+                                        <span class="col-sm-9 text-dark text-break"
+                                              th:text="${client.tin != null ? (client.taxpayerName != null ? client.taxpayerName : '- - -') : 'Not registered'}"></span>
+                                    </div>
+                                </li>
+                            </ul>
+                            <small class="form-text">
+                                Registered by the client from its own ZIMRA Tax Accounts page. The nominated
+                                accounts show on the Accounts tab.
+                            </small>
                         </div>
                     </div>
                     <!-- End Basic Information Card -->

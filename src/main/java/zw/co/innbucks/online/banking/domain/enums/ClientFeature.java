@@ -69,12 +69,12 @@ public enum ClientFeature {
 	// UTILITY_PAYMENTS rows.
 	//
 	// Airtime is live, so it keeps the ON/ON seed — splitting a live capability must not withdraw it.
-	// ZIMRA is NOT live: the client flows are unreleased, and the only thing holding them back today is
-	// that no client has ZIMRA-registered tax accounts. That is an incidental gate, not a decision — a
-	// single back-office account registration would expose an unproven payment rail with nothing in the
-	// matrix to stop it. So both ZIMRA products seed OFF for both types and ops turns them on at ZIMRA
-	// go-live, exactly like telegraphic transfers. The corporate-only rule for domestic tax (individuals
-	// file customs, not domestic) is preserved by the overridable per-type cells, not by the seed.
+	// ZIMRA is NOT live: the client flows are unreleased, so both ZIMRA products seed OFF for both types
+	// and ops turns them on at ZIMRA go-live, exactly like telegraphic transfers. This matrix is the ONLY
+	// gate: a corporate registers its own TIN and tax accounts (ZIMRA_DOMESTIC_TAX gates that page and
+	// the capture too), so nothing else stands between switching the feature on and a live payment rail.
+	// The corporate-only rule for domestic tax (individuals file customs, not domestic) is preserved by
+	// the overridable per-type cells, not by the seed.
 	AIRTIME("Airtime", "Buy prepaid airtime and bundles",
 			true, true, false),
 	ZIMRA_CUSTOMS_DUTY("ZIMRA customs duty", "Pay ZIMRA customs duty assessments",
