@@ -162,7 +162,7 @@ class ClientFeatureGuardTest {
 		@BeforeEach
 		void setUp() {
 			mockMvc = MockMvcBuilders.standaloneSetup(new ClientPaymentController(
-					accountMapper, accountService, accountRepository, participantService,
+					accountMapper, accountService, participantService,
 					serviceConfig, clientFeatureService, systemSettingService)).build();
 			lenient().when(clientFeatureService.isEnabledForCurrentClient(any(ClientFeature.class)))
 					.thenReturn(false);
@@ -191,6 +191,77 @@ class ClientFeatureGuardTest {
 			verify(clientFeatureService).isEnabledForCurrentClient(ClientFeature.ZIMRA_CUSTOMS_DUTY);
 			verify(clientFeatureService, never())
 					.isEnabledForCurrentClient(ClientFeature.ZIMRA_DOMESTIC_TAX);
+		}
+	}
+
+	/**
+	 * The ZIMRA tax accounts page has THREE guards that all send the visitor home with the same toast —
+	 * feature, client type and permission — because the nav entry is hidden on exactly those three
+	 * conditions, and a page that answered a 403 to a non-initiator would be a door onto a wall.
+	 */
+	@Nested
+	@DisplayName("ZIMRA tax accounts (client self-registration)")
+	class ZimraRegistration {
+
+		private MockMvc mockMvc;
+
+		@BeforeEach
+		void setUp() {
+			mockMvc = MockMvcBuilders.standaloneSetup(new ClientZimraController(
+					accountMapper, accountService, participantService, clientFeatureService)).build();
+		}
+
+		private zw.co.innbucks.online.banking.domain.model.Participant corporate() {
+			var participant = TestFixtures.participant(zw.co.innbucks.online.banking.domain.enums.AuthType.BASIC);
+			participant.setParticipantType(zw.co.innbucks.online.banking.domain.enums.ParticipantType.CORPORATE);
+			return participant;
+		}
+
+		@Test
+		void featureOffRedirectsHome() throws Exception {
+			when(clientFeatureService.isEnabledForCurrentClient(ClientFeature.ZIMRA_DOMESTIC_TAX)).thenReturn(false);
+
+			assertRedirectedHomeWithToast(mockMvc, "/payment/zimra/registration", "ZIMRA tax registration", "is");
+			verify(participantService, never()).get(any());
+		}
+
+		@Test
+		void individualIsRedirectedHome() throws Exception {
+			when(clientFeatureService.isEnabledForCurrentClient(ClientFeature.ZIMRA_DOMESTIC_TAX)).thenReturn(true);
+			var individual = corporate();
+			individual.setParticipantType(zw.co.innbucks.online.banking.domain.enums.ParticipantType.INDIVIDUAL);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(java.util.Optional.of(individual));
+
+			assertRedirectedHomeWithToast(mockMvc, "/payment/zimra/registration", "ZIMRA tax registration", "is");
+			verify(accountService, never()).getZimraEligibleAccounts(any());
+		}
+
+		@Test
+		void approveOnlyUserIsRedirectedHome() throws Exception {
+			when(clientFeatureService.isEnabledForCurrentClient(ClientFeature.ZIMRA_DOMESTIC_TAX)).thenReturn(true);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(java.util.Optional.of(corporate()));
+			MockSecurityContext.setUserWithPermissions(
+					zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT,
+					zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			assertRedirectedHomeWithToast(mockMvc, "/payment/zimra/registration", "ZIMRA tax registration", "is");
+			verify(accountService, never()).getZimraEligibleAccounts(any());
+		}
+
+		@Test
+		void corporateInitiatorSeesThePageWithTheEligibleAccounts() throws Exception {
+			when(clientFeatureService.isEnabledForCurrentClient(ClientFeature.ZIMRA_DOMESTIC_TAX)).thenReturn(true);
+			var participant = corporate();
+			participant.setTin("1001129313");
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(java.util.Optional.of(participant));
+			when(accountService.getZimraEligibleAccounts(TestFixtures.PARTICIPANT_ID)).thenReturn(java.util.List.of());
+
+			mockMvc.perform(get("/payment/zimra/registration"))
+					.andExpect(status().isOk())
+					.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.view()
+							.name("client/zimra-registration"))
+					.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.model()
+							.attribute("tin", "1001129313"));
 		}
 	}
 

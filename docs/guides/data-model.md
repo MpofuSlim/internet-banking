@@ -97,6 +97,7 @@ The sections below detail the money-path entities. This table names every entity
 | `Group` | `participant_groups` | Back-office **departments** (note: NOT a `groups` table). Scopes approval + list visibility when department segregation is on |
 | `ClientAccount` | `client_accounts` | Bank/wallet accounts linked to a participant |
 | `Beneficiary` | `beneficiaries` | Saved payees; immutable once created (archive + recreate) |
+| `ZimraRegistrationRequest` | `zimra_registration_requests` | A corporate's own ZIMRA registration capture: TIN + the whole nominated account set, with the set it replaces; own `ZimraRegistrationStatus` (INITIATED / COMPLETED / FAILED / CANCELLED); `outcomeUnknown` when ZIMRA gave no definitive answer. The participant's `tin`/`taxpayerName` and the accounts' `zimraTaxAccount` flags move only on ZIMRA's `000` |
 | `Transaction` | `transactions` | The money-path row. Batch children are plain `transactions` rows carrying `batchId` |
 | `SafTransaction` | `saf_transactions` | Store-and-forward reversal attempts against a transaction |
 | `Batch` | `batches` | CSV batch container; one approval covers all children |

@@ -72,7 +72,7 @@ Roles are **data** — a custom role granting the same permissions gets the same
 
 "Every back-office `_VIEW`" = `CORPORATES_VIEW`, `CORPORATE_ACCOUNTS_VIEW`, `CORPORATE_TRANSACTIONS_VIEW`,
 `CORPORATE_AUTHORIZATIONS_VIEW`, `CORPORATE_USERS_VIEW`, `CORPORATE_BENEFICIARIES_VIEW`,
-`CORPORATE_STANDING_ORDERS_VIEW`, `CORPORATE_ZIMRA_VIEW`, `CORPORATE_DETAILS_VIEW`, `PROFILE_ACCESS_VIEW`,
+`CORPORATE_STANDING_ORDERS_VIEW`, `CORPORATE_DETAILS_VIEW`, `PROFILE_ACCESS_VIEW`,
 `ONBOARDING_VIEW`, `TRANSFER_VIEW`, `RTGS_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW`, `BATCH_VIEW`, `ZIMRA_VIEW`, `APPROVAL_TIERS_VIEW`,
 `USERS_VIEW`, `ROLES_VIEW`, `DEPARTMENTS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGES_VIEW`, `SYSTEM_SETTINGS_VIEW`,
 `AUDIT_VIEW`.
@@ -150,7 +150,6 @@ on clicking it.
 | Beneficiaries | `CORPORATE_BENEFICIARIES_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
 | Standing Orders | `CORPORATE_STANDING_ORDERS_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
 | Approval Tiers | `APPROVAL_TIERS_VIEW` (edits need `APPROVAL_TIERS_MANAGE`) |   |   |   |   |   |   | ✓ | ✓ | ✓ |
-| ZIMRA Registration | `CORPORATE_ZIMRA_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
 | Details | `CORPORATE_DETAILS_VIEW` (edits need `CORPORATE_DETAILS_MANAGE`) |   |   |   |   |   |   | ✓ | ✓ | ✓ |
 | Audit *(the only tab with a `sec:authorize`)* | `AUDIT_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
 
@@ -235,7 +234,7 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 34 | GET | `/back-office/clients/corporates/*/beneficiaries/**` | `CORPORATE_BENEFICIARIES_VIEW` |
 | 35 | GET | `/back-office/clients/corporates/*/standing-orders/**` | `CORPORATE_STANDING_ORDERS_VIEW` |
 | 36 | GET | `/back-office/clients/corporates/*/details` | `CORPORATE_DETAILS_VIEW` |
-| 37 | GET | `/back-office/clients/corporates/*/zimra` | `CORPORATE_ZIMRA_VIEW` |
+| 37 | — | *(retired)* `/back-office/clients/corporates/*/zimra` — the ZIMRA Registration tab is gone; clients register their own tax accounts at `/payment/zimra/registration` (client tree — `/payment/**` and `/api/client/**` already sit in the `hasRole("CLIENT")` catch-all; the page itself redirects non-initiators, individuals and feature-off clients home). `CORPORATE_ZIMRA_VIEW` is purged by `docs/db/retire-corporate-zimra-view-permission.sql` | — |
 | 38 | GET | `/back-office/clients/corporates/*/accounts`, `/back-office/clients/corporates/*` | `CORPORATE_ACCOUNTS_VIEW` (the bare landing renders the accounts tab) |
 | 39 | GET | `/back-office/clients/**` | `CORPORATES_VIEW` (the corporates + individuals lists) |
 | 39a | PUT | `/api/back-office/client/*/approval-tiers` | `ONBOARDING_INITIATE` — **was `APPROVAL_TIERS_MANAGE`** (rule 41). Capturing and deciding must be separately grantable, so a capture never answers to the screen's old manage permission. ⚠️ With the kill switch OFF `submit()` additionally demands the operation's ORIGINAL permission (`BackOfficeOperation.legacyPermission` — here `APPROVAL_TIERS_MANAGE`), so a System Support officer holding only the capture authority is still refused, exactly as on 1.2.8 |

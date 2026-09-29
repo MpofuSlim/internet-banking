@@ -44,6 +44,12 @@
                                         <span class="badge bg-success ms-1"
                                               th:if="${!account.isReadOnlyAccount()}">Full-Access
                                         </span>
+                                        <!-- Nominated for ZIMRA domestic tax — only while the feature is on for this
+                                             client, so a switched-off feature is never advertised. -->
+                                        <span class="badge bg-info ms-1"
+                                              th:if="${account.zimraTaxAccount and clientFeatures != null and clientFeatures.ZIMRA_DOMESTIC_TAX == true}"
+                                              title="Nominated to pay ZIMRA domestic tax">ZIMRA Tax
+                                        </span>
                                     </h5>
                                 </div>
                                 <!-- Media -->

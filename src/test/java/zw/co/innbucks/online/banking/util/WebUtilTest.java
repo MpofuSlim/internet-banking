@@ -207,6 +207,8 @@ class WebUtilTest {
 			// RTGS and ZIPIT are acronyms — capitalizeFully would mangle them to "Rtgs"/"Zipit"
 			assertThat(WebUtil.getDisplayText("ZIPIT TRANSFER")).isEqualTo("ZIPIT Transfer");
 			assertThat(WebUtil.getDisplayText("RTGS TRANSFER")).isEqualTo("RTGS Transfer");
+			// The OTP subject for a tax-account nomination reads "ZIMRA Registration", not "Zimra".
+			assertThat(WebUtil.getDisplayText("ZIMRA_REGISTRATION")).isEqualTo("ZIMRA Registration");
 		}
 
 		@Test

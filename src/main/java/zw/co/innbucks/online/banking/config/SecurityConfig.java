@@ -293,8 +293,6 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_STANDING_ORDERS_VIEW")
 						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/details")
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_DETAILS_VIEW")
-						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/zimra")
-							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_ZIMRA_VIEW")
 						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/invoice-discounting")
 							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_VIEW")
 						// the bare corporate landing renders the accounts tab

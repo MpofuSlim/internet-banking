@@ -79,6 +79,68 @@ const events = {
                         return;
                     }
 
+                    // Shared by the corporate and individual landings; only a corporate registers accounts
+                    // for ZIMRA domestic tax, so that column is built in conditionally (the template sets
+                    // showZimraColumn) and the non-orderable columns (Linked, as before, and the Actions
+                    // buttons) are addressed from the END so the index holds for both shapes.
+                    const columns = [
+                        {
+                            "data": "name",
+                        },
+                        {
+                            "data": "mask",
+                        },
+                        {
+                            "data": "currency"
+                        },
+                        {
+                            "data": "accountType"
+                        },
+                        {
+                            "data": "readOnlyAccount",
+                            fnCreatedCell: function (nTd, sData, oData) {
+                                let displaySpan = oData.readOnlyAccount === true ?
+                                    '<span class="badge bg-soft-secondary text-secondary">READ-ONLY</span>'
+                                    : '<span class="badge bg-soft-success text-success">FULL-ACCESS</span>';
+
+                                $(nTd).html(displaySpan);
+                            }
+                        }
+                    ];
+                    if (typeof showZimraColumn !== 'undefined' && showZimraColumn) {
+                        columns.push({
+                            "data": "zimraTaxAccount",
+                            fnCreatedCell: function (nTd, sData, oData) {
+                                let displaySpan = oData.zimraTaxAccount === true ?
+                                    '<span class="badge bg-soft-success text-success">REGISTERED</span>'
+                                    : '<span class="badge bg-soft-secondary text-secondary">NOT REGISTERED</span>';
+
+                                $(nTd).html(displaySpan);
+                            }
+                        });
+                    }
+                    columns.push(
+                        {
+                            "data": "created",
+                            render: function (data, type, row) {
+                                if (type === "sort" || type === "type") {
+                                    return data;
+                                }
+                                return moment(data).format("DD MMM YYYY HH:mm");
+                            }
+                        },
+                        {
+                            "data": "id",
+                            fnCreatedCell: function (nTd, sData, oData) {
+                                $(nTd).html(
+                                    `<button class="btn btn-soft-danger btn-sm unlink-account" data-account-id="${oData.id}">
+                                        <i class="bi-x-octagon"></i> Unlink
+                                    </button>`
+                                );
+                            }
+                        }
+                    );
+
                     const customOptions = {
                         data: response,
                         pagination: "datatablePagination",
@@ -86,52 +148,10 @@ const events = {
                             "totalQty": "#datatablePaginationTotalQty"
                         },
                         "columnDefs": [{
-                            "targets": [5],
+                            "targets": [columns.length - 2, columns.length - 1],
                             "orderable": false
                         }],
-                        columns: [
-                            {
-                                "data": "name",
-                            },
-                            {
-                                "data": "mask",
-                            },
-                            {
-                                "data": "currency"
-                            },
-                            {
-                                "data": "accountType"
-                            },
-                            {
-                                "data": "readOnlyAccount",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    let displaySpan = oData.readOnlyAccount === true ?
-                                        '<span class="badge bg-soft-secondary text-secondary">READ-ONLY</span>'
-                                        : '<span class="badge bg-soft-success text-success">FULL-ACCESS</span>';
-
-                                    $(nTd).html(displaySpan);
-                                }
-                            },
-                            {
-                                "data": "created",
-                                render: function (data, type, row) {
-                                    if (type === "sort" || type === "type") {
-                                        return data;
-                                    }
-                                    return moment(data).format("DD MMM YYYY HH:mm");
-                                }
-                            },
-                            {
-                                "data": "id",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(
-                                        `<button class="btn btn-soft-danger btn-sm unlink-account" data-account-id="${oData.id}">
-                                            <i class="bi-x-octagon"></i> Unlink
-                                        </button>`
-                                    );
-                                }
-                            }
-                        ]
+                        columns: columns
                     };
                     const dataTableOptions = $.extend(true, {}, getDefaultDatatableOptions(), customOptions);
                     HSCore.components.HSDatatables.init($('#clientAccountsDataTable'), dataTableOptions);

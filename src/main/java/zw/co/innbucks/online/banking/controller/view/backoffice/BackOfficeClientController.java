@@ -12,14 +12,11 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.mapper.BeneficiaryMapper;
-import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.domain.mapper.StandingOrderMapper;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
-import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
-import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.DebtorSupplierService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
@@ -42,10 +39,7 @@ public class BackOfficeClientController {
 	protected final     UserMapper         userMapper;
 	protected final     BeneficiaryMapper  beneficiaryMapper;
 	protected final     StandingOrderMapper standingOrderMapper;
-	protected final     ClientAccountService    clientAccountService;
 	protected final     ClientFeatureService    clientFeatureService;
-	protected final     ClientAccountMapper     clientAccountMapper;
-	protected final     ClientAccountRepository clientAccountRepository;
 	protected final     DebtorSupplierService   debtorSupplierService;
 	public static final String             NUMBER_OF_CORPORATES_TAG = "numberOfCorporates";
 	public static final String             NUMBER_OF_INDIVIDUALS_TAG = "numberOfIndividuals";
@@ -148,27 +142,6 @@ public class BackOfficeClientController {
 		return modelView;
 	}
 
-	@GetMapping(value = "corporates/{corporateId}/zimra")
-	public ModelAndView getCorporateZimra(@PathVariable String corporateId) {
-
-		var modelView = new ModelAndView("backoffice/client/corporate-zimra");
-		mapClient(corporateId, modelView);
-
-		// All non-wallet, non-read-only accounts for registration dropdown
-		var allAccounts = clientAccountService.getClientAccounts(corporateId, false)
-				.stream()
-				.filter(a -> !"WALLET".equalsIgnoreCase(a.getAccountType()))
-				.filter(a -> !a.isReadOnlyAccount())
-				.toList();
-		modelView.addObject("accounts", clientAccountMapper.mapFromDomainList(allAccounts));
-
-		// ZIMRA-registered accounts for display
-		var registeredAccounts = clientAccountRepository.findAllByParticipantIdAndZimraTaxAccountTrue(corporateId);
-		modelView.addObject("registeredAccounts", clientAccountMapper.mapFromDomainList(registeredAccounts));
-
-		return modelView;
-	}
-
 	@GetMapping(value = "corporates/{corporateId}/users/{userId}")
 	public ModelAndView getCorporateUser(@PathVariable String corporateId, @PathVariable String userId,
 	                                     RedirectAttributes redirectAttributes) {
@@ -217,8 +190,7 @@ public class BackOfficeClientController {
 
 	/**
 	 * Profile, the single login user, and any feature exceptions. An individual has no Users tab (there
-	 * is exactly one user, shown inline here), no Approval Levels (nobody to approve against) and no
-	 * ZIMRA registration (a corporate-tax flow).
+	 * is exactly one user, shown inline here) and no Approval Levels (nobody to approve against).
 	 */
 	@GetMapping(value = "individuals/{individualId}/details")
 	public ModelAndView getIndividualDetails(@PathVariable String individualId) {
@@ -348,7 +320,7 @@ public class BackOfficeClientController {
 
 	/**
 	 * As {@link #mapClient} but refuses a corporate id. The individual pages hide the corporate-only
-	 * surface (users, approval levels, ZIMRA) and lock the auth type to simple — serving a corporate
+	 * surface (users, approval levels) and lock the auth type to simple — serving a corporate
 	 * through them would quietly present it as something it is not.
 	 */
 	@SneakyThrows

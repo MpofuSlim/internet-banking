@@ -118,7 +118,7 @@ public class SecurityConfig {
 }
 ```
 
-Method security is *enabled*, but only two classes use it — see [Method vs URL security](#authorization-configuration).
+Method security is *enabled*, but only three classes use it — see [Method vs URL security](#authorization-configuration).
 
 
 
@@ -581,9 +581,11 @@ permission matrix.
 @EnableMethodSecurity(securedEnabled = true, jsr250Enabled = true)
 ```
 
-— but **only two classes in the whole of `src/main` use it**: `ClientTransferController` and
+— but **only three classes in the whole of `src/main` use it**: `ClientTransferController` and
 `ClientPaymentController`, both carrying a class-level `@Secured("ROLE_CLIENT_INITIATE_TRANSACTION")` on the
-transfer/payment **capture pages**. **No API controller has method security at all.** Do not read a
+transfer/payment **capture pages**, and `ClientZimraApiController` (the corporate's own ZIMRA registration API,
+the one API controller with method security — a non-initiator gets 403 there, where its page
+`ClientZimraController` deliberately has NO `@Secured` and redirects them home instead). Do not read a
 "required permission" into a controller from its name — read the URL rule.
 
 ### URL-Based Authorization

@@ -363,7 +363,7 @@ function toTitleCase(text) {
 
 // Acronyms that toTitleCase would wrongly render as words (e.g. "RTGS" -> "Rtgs").
 // Mirrors the list in WebUtil.getDisplayText — change BOTH or emails and screens disagree.
-const TRANSACTION_TYPE_ACRONYMS = ['RTGS', 'ZIPIT', 'STP'];
+const TRANSACTION_TYPE_ACRONYMS = ['RTGS', 'ZIPIT', 'STP', 'ZIMRA'];
 
 // Humanise an enum-ish value ("ZIPIT_TRANSFER" -> "ZIPIT Transfer"): underscores to spaces,
 // title-cased, with known acronyms (RTGS, ZIPIT, STP) kept uppercase.

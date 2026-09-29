@@ -2126,4 +2126,189 @@ class TransactionServiceImplTest {
 			verify(repository, never()).saveAndFlush(any());
 		}
 	}
+
+	/**
+	 * A ZIMRA domestic-tax payment may only be made from an account the corporate nominated, to the TIN
+	 * it registered. The page's account list is convenience; these are the server's two checks — at
+	 * capture (a direct POST) and again at dispatch (a payment that waited on approvers while the client
+	 * changed its registration). The aggregator never sees the client's source account, so this is the
+	 * only per-account control there is.
+	 */
+	@Nested
+	@DisplayName("ZIMRA domestic tax — registered account, registered TIN")
+	class ZimraDomesticTax {
+
+		private static final String TIN = "1001129313";
+
+		private Participant   corporate;
+		private ClientAccount account;
+
+		@BeforeEach
+		void registered() {
+			corporate = TestFixtures.participant(AuthType.SIMPLE);
+			corporate.setTin(TIN);
+			corporate.setTaxpayerName("Acme Corp (Pvt) Ltd");
+			account = TestFixtures.clientAccount("1000000001", Currency.USD);
+			account.setZimraTaxAccount(true);
+			lenient().when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(corporate));
+			lenient().when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "acct-1"))
+					.thenReturn(Optional.of(account));
+		}
+
+		private Transaction domesticTax(String tin) {
+			return Transaction.builder()
+					.type(TranType.UTILITY)
+					.extendedType(ExtendedType.PAYMENT)
+					.provider("ZIMRA")
+					.providerProduct("DOMESTIC_TAX")
+					.amount(BigDecimal.valueOf(50))
+					.currency(Currency.USD)
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.sourceAccountId("acct-1")
+					.beneficiaryAccount(tin)
+					.beneficiaryName("Whatever The Browser Sent")
+					.debitMode(DebitMode.INDIVIDUAL)
+					.build();
+		}
+
+		private void queueAccepts() {
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(TestFixtures.assignIdOnSave("tx-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(authorizationService.initiateActionApproval(any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+		}
+
+		private void assertRefusedAtCapture(Transaction tx, String reason) {
+			ActionResponseDto response = service.initiate(tx);
+
+			assertThat(response.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(response.getResponseDescription()).isEqualTo(reason);
+			verify(authorizationService, never()).initiateAction(any(), any(), any());
+			verify(repository, never()).saveAndFlush(any());
+			verify(auditEventPublisher).publishDenied(eq(AuditAction.TRANSACTION_INITIATED), eq(reason), any());
+		}
+
+		@Test
+		void unregisteredSourceAccountIsRefusedAtCapture() {
+			account.setZimraTaxAccount(false);
+
+			assertRefusedAtCapture(domesticTax(TIN), "This account is not registered for ZIMRA tax payments");
+		}
+
+		@Test
+		void anotherTinIsRefusedAtCapture() {
+			assertRefusedAtCapture(domesticTax("9999999999"), "Tax can only be paid to your registered TIN");
+		}
+
+		@Test
+		void unregisteredParticipantIsRefusedAtCapture() {
+			corporate.setTin(null);
+
+			assertRefusedAtCapture(domesticTax(TIN), "Register your ZIMRA tax accounts first");
+		}
+
+		@Test
+		void registeredAccountToTheRegisteredTinPassesAndCarriesTheRegisteredTaxpayerName() {
+			queueAccepts();
+
+			ActionResponseDto response = service.initiate(domesticTax(" " + TIN + " "));
+
+			assertThat(response.getResponseCode()).isEqualTo("00");
+			var captor = ArgumentCaptor.forClass(Transaction.class);
+			verify(repository).saveAndFlush(captor.capture());
+			// The narration and the beneficiary name come from the REGISTRATION, not the browser.
+			assertThat(captor.getValue().getBeneficiaryName()).isEqualTo("Acme Corp (Pvt) Ltd");
+			assertThat(captor.getValue().getNarration()).isEqualTo(TIN + " Acme Corp (Pvt) Ltd Domestic Tax");
+			verify(auditEventPublisher, never()).publishDenied(any(), any(), any());
+		}
+
+		@Test
+		void customsDutyFromAnUnregisteredAccountStillPasses() {
+			account.setZimraTaxAccount(false);
+			corporate.setTin(null);
+			queueAccepts();
+			var customs = domesticTax("C237-ZWBB-2026");
+			customs.setProviderProduct("CUSTOMS_DUTY");
+
+			ActionResponseDto response = service.initiate(customs);
+
+			assertThat(response.getResponseCode()).isEqualTo("00");
+			verify(auditEventPublisher, never()).publishDenied(any(), any(), any());
+		}
+
+		/** An approved domestic-tax payment as it rests before dispatch: sourceAccountId is transient and gone. */
+		private Transaction approved() {
+			var tx = domesticTax(TIN);
+			tx.setId("tx-approved");
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			tx.setSourceAccountId(null);
+			tx.setSourceAccount("1000000001");
+			tx.setBatchId("batch-1");   // suppress the per-transaction confirmation email
+			return tx;
+		}
+
+		private java.util.List<TranStatus> recordSavedStatuses(Transaction tx) {
+			java.util.List<TranStatus> savedStatuses = new java.util.ArrayList<>();
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> {
+				Transaction saved = i.getArgument(0);
+				savedStatuses.add(saved.getStatus());
+				return saved;
+			});
+			return savedStatuses;
+		}
+
+		private void assertRefusedAtDispatch(Transaction tx, java.util.List<TranStatus> savedStatuses, String reason) {
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.TRAN_PROCESSING_ERROR);
+			assertThat(result.getResponseDescription()).isEqualTo(reason);
+			assertThat(result.getProcessed()).isNotNull();
+			assertThat(savedStatuses).as("refused BEFORE the PROCESSING claim").containsExactly(TranStatus.ERROR);
+			verify(utilityAggregatorClient, never()).postTransaction(any());
+			// The same record every failed dispatch gets — through recordTransactionOutcome, not a second publish.
+			verify(auditEventPublisher).publish(argThat(event ->
+					event.getAction() == AuditAction.TRANSACTION_FAILED && event.getResult() == AuditResult.FAILURE));
+		}
+
+		@Test
+		void accountDeNominatedAfterCaptureFailsAtDispatchWithoutReachingTheAggregator() {
+			var tx = approved();
+			var savedStatuses = recordSavedStatuses(tx);
+			account.setZimraTaxAccount(false);
+			when(accountService.getClientAccountByNumber(TestFixtures.PARTICIPANT_ID, "1000000001"))
+					.thenReturn(Optional.of(account));
+
+			assertRefusedAtDispatch(tx, savedStatuses, "This account is not registered for ZIMRA tax payments");
+		}
+
+		@Test
+		void tinChangedAfterCaptureFailsAtDispatch() {
+			var tx = approved();
+			var savedStatuses = recordSavedStatuses(tx);
+			corporate.setTin("2002002002");
+			when(accountService.getClientAccountByNumber(TestFixtures.PARTICIPANT_ID, "1000000001"))
+					.thenReturn(Optional.of(account));
+
+			assertRefusedAtDispatch(tx, savedStatuses, "Tax can only be paid to your registered TIN");
+		}
+
+		@Test
+		void stillRegisteredAtDispatchIsSentToTheAggregator() {
+			var tx = approved();
+			var savedStatuses = recordSavedStatuses(tx);
+			when(accountService.getClientAccountByNumber(TestFixtures.PARTICIPANT_ID, "1000000001"))
+					.thenReturn(Optional.of(account));
+			when(utilityAggregatorClient.postTransaction(any(TransactionDto.class)))
+					.thenReturn(TransactionDto.builder().responseCode("000").build());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(savedStatuses.get(0)).isEqualTo(TranStatus.PROCESSING);
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			verify(utilityAggregatorClient).postTransaction(any(TransactionDto.class));
+		}
+	}
 }

@@ -344,7 +344,6 @@ class SecurityConfigCoverageTest {
 		assertRule("corporates/*/beneficiaries/**\"", "CORPORATE_BENEFICIARIES_VIEW");
 		assertRule("corporates/*/standing-orders/**\"", "CORPORATE_STANDING_ORDERS_VIEW");
 		assertRule("corporates/*/details\"", "CORPORATE_DETAILS_VIEW");
-		assertRule("corporates/*/zimra\"", "CORPORATE_ZIMRA_VIEW");
 		assertRule("corporates/*/invoice-discounting\"", "INVOICE_DISCOUNTING_VIEW");
 	}
 

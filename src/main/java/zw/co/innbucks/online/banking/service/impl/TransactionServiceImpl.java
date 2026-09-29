@@ -455,6 +455,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var participant = participantOptional.get();
 		var accountType = "";
 		Currency sourceAccountCurrency = null;
+		ClientAccount sourceAccount = null;
 
 		// Server-side half of the client feature matrix. Hiding the nav is not security: every client
 		// user holds the same ROLE_CLIENT authorities regardless of type, so a withdrawn feature must
@@ -500,6 +501,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setSourceAccount(account.getAccountNumber());
 			accountType = account.getAccountType();
 			sourceAccountCurrency = account.getCurrency();
+			sourceAccount = account;
 
 			if ("WALLET".equalsIgnoreCase(accountType)) {
 				transaction.setSourceMsisdn(account.getMobileNumber());
@@ -507,6 +509,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		} else {
 			transaction.setSourceAccount(transaction.getSourceAccountId());
+		}
+
+		// Domestic tax: a registered account, to the registered TIN, or nothing. The page's account list
+		// is convenience; a direct POST is what this stops.
+		var zimraRefusal = validateZimraDomesticTax(transaction, participant, sourceAccount);
+		if (zimraRefusal != null) {
+			return zimraRefusal;
 		}
 
 		// ZIPIT v1: gated by the rollout flag, and bank-account sources only. The wallet block
@@ -522,7 +531,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		if (TranType.UTILITY == transaction.getType()) {
-			enrichUtilityTransaction(transaction);
+			enrichUtilityTransaction(transaction, participant);
 		}
 
 		// Set sourceAccountName for non-backoffice participants (backoffice sets it manually)
@@ -1158,8 +1167,56 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 	}
 
+	/**
+	 * Which of the two ZIMRA domestic-tax rules a payment breaks, or null when it passes: the participant
+	 * must be registered, the source must be one of ITS nominated accounts, and the TIN paid to (it rides
+	 * beneficiaryAccount) must be the registered one. One predicate for capture AND dispatch, so a payment
+	 * captured before the client changed its registration cannot pay under the old one.
+	 *
+	 * <p>A null account is a refusal: no back-office, batch or standing-order producer emits a UTILITY
+	 * payment today (TranType.UTILITY appears only here and in FileUtils, and the standing-order emitter
+	 * refuses anything but INTERNAL / RTGS / ZIPIT), so a caller with no linked client account is not a
+	 * legitimate path to this rail.
+	 */
+	private static String zimraDomesticTaxRefusal(zw.co.innbucks.online.banking.domain.model.Participant participant,
+	                                              ClientAccount account, String tin) {
+
+		if (participant == null || !StringUtils.hasText(participant.getTin())) {
+			return "Register your ZIMRA tax accounts first";
+		}
+		if (account == null || !account.isZimraTaxAccount()) {
+			return "This account is not registered for ZIMRA tax payments";
+		}
+		if (!StringUtils.hasText(tin) || !tin.trim().equals(participant.getTin().trim())) {
+			return "Tax can only be paid to your registered TIN";
+		}
+		return null;
+	}
+
+	/** The capture-time half of the rule above: a soft refusal, recorded like the feature-off one. */
+	private ActionResponseDto validateZimraDomesticTax(Transaction transaction,
+	                                                   zw.co.innbucks.online.banking.domain.model.Participant participant,
+	                                                   ClientAccount account) {
+
+		if (ClientFeature.ZIMRA_DOMESTIC_TAX != featureGate(transaction)) {
+			return null;
+		}
+		var refusal = zimraDomesticTaxRefusal(participant, account, transaction.getBeneficiaryAccount());
+		if (refusal == null) {
+			return null;
+		}
+		log.warn("ZIMRA domestic tax refused for clientId: {}, requestedBy: {}: {}",
+				transaction.getClientId(), WebUtil.getUserFullName(), refusal);
+		auditEventPublisher.publishDenied(AuditAction.TRANSACTION_INITIATED, refusal, transactionDetails(transaction));
+		return ActionResponseDto.builder()
+				.responseCode(ResponseCodes.INVALID_REQUEST)
+				.responseDescription(refusal)
+				.build();
+	}
+
 	@SneakyThrows
-	private void enrichUtilityTransaction(Transaction transaction) {
+	private void enrichUtilityTransaction(Transaction transaction,
+	                                      zw.co.innbucks.online.banking.domain.model.Participant participant) {
 
 		// ZIMRA and other non-airtime providers: provider is set from the frontend
 		if (isUtilityProvider(transaction.getProvider())) {
@@ -1170,8 +1227,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			var product = transaction.getProviderProduct();
 			if ("DOMESTIC_TAX".equalsIgnoreCase(product)) {
-				var taxpayerName = StringUtils.hasText(transaction.getBeneficiaryName())
-						? transaction.getBeneficiaryName() : "";
+				// The registered taxpayer's name, never whatever the browser put in beneficiaryName.
+				var taxpayerName = StringUtils.hasText(participant.getTaxpayerName())
+						? participant.getTaxpayerName() : "";
+				transaction.setBeneficiaryName(taxpayerName);
 				transaction.setNarration(String.format("%s %s Domestic Tax",
 						transaction.getBeneficiaryAccount(), taxpayerName).replaceAll("\\s+", " ").trim());
 			} else if ("CUSTOMS_DUTY".equalsIgnoreCase(product)) {
@@ -1973,6 +2032,29 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			// After the commit — an email failure must never roll back the queued review.
 			notifyBackOfficeOfTelegraphicTransfer(withTelegraphicTransferDetails(transaction), participantName);
 			return transaction;
+		}
+
+		// Domestic tax is re-checked at dispatch, not only at capture: a payment waiting on a BASIC or
+		// EXTENDED corporate's approvers can outlive a change to the registration (D3), and it must then
+		// fail here rather than pay from a de-nominated account or to a TIN that is no longer the
+		// company's. The account is re-read by NUMBER — sourceAccountId is transient and gone by now.
+		// Refused BEFORE the PROCESSING claim, and settled through the same three calls the dispatch's
+		// finally makes, so the refusal is audited (TRANSACTION_FAILED) exactly like any failed dispatch.
+		if (ClientFeature.ZIMRA_DOMESTIC_TAX == featureGate(transaction)) {
+			var participant = participantService.get(transaction.getClientId()).orElse(null);
+			var account = accountService.getClientAccountByNumber(transaction.getClientId(),
+					transaction.getSourceAccount()).orElse(null);
+			var refusal = zimraDomesticTaxRefusal(participant, account, transaction.getBeneficiaryAccount());
+			if (refusal != null) {
+				log.warn("ZIMRA domestic tax {} refused at dispatch: {}", transaction.getId(), refusal);
+				transaction.setStatus(TranStatus.ERROR);
+				transaction.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
+				transaction.setResponseDescription(refusal);
+				transaction.setProcessed(LocalDateTime.now());
+				syncVersion(transaction, put(transaction));
+				recordTransactionOutcome(transaction);
+				return transaction;
+			}
 		}
 
 		// Resolve the outgoing reference ONCE, up front — getReference() mints a FRESH STAN on every

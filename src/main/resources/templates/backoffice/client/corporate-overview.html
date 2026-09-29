@@ -47,6 +47,9 @@
             <th>Currency</th>
             <th>Product</th>
             <th>Access</th>
+            <!-- Corporate only: which accounts the client nominated to pay its ZIMRA domestic tax. Back
+                 office reads it here, it no longer manages it (the client registers its own accounts). -->
+            <th>ZIMRA tax</th>
             <th>Linked</th>
             <th>Actions</th>
           </tr>
@@ -186,6 +189,8 @@
   <script th:inline="javascript">
     /*<![CDATA[*/
     clientId = /*[[${client.id}]]*/ 'default';
+    // The accounts script is shared with the individual landing, which has no ZIMRA column.
+    var showZimraColumn = /*[[${client.participantType != null and client.participantType.name() == 'CORPORATE'}]]*/ false;
     /*]]>*/
   </script>
 

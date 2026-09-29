@@ -51,6 +51,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	public static final String             REQUEST_APPROVED_MESSAGE           = "Request was approved";
 	public static final String             REQUEST_PARTIALLY_APPROVED_MESSAGE = "Request is partially approved";
 	public static final String             REQUEST_REJECTED_MESSAGE           = "Request was rejected";
+	public static final String             SELF_SERVICE_INITIATOR_ONLY_ERROR  =
+			"Only the user who captured this request can confirm it";
 
 	final               TokenService         tokenService;
 	final               ActionService        actionService;
@@ -91,7 +93,11 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				// URL rules as the only thing standing between any signed-in back office user and
 				// capturing one. Every action whose initiate permission is worth checking belongs here.
 				|| Action.CLIENT_ONBOARDING == actionRequest.getAction()
-				|| Action.CLIENT_MAINTENANCE == actionRequest.getAction())) {
+				|| Action.CLIENT_MAINTENANCE == actionRequest.getAction()
+				// A ZIMRA registration changes which accounts may pay the company's tax, so it answers to
+				// the same initiator gate as a transfer — an approve-only user must be refused on a
+				// direct POST, and without this line the gate below never runs for it.
+				|| Action.ZIMRA_REGISTRATION == actionRequest.getAction())) {
 			// INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION is deliberately NOT listed: nobody initiates it from
 			// a request. The service queues it in-process, in the supplier's FINAL approver's session, when
 			// that leg completes — and that approver need not hold INITIATE_TRANSACTION (an approve-only
@@ -128,6 +134,15 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			 */
 			actionRequest.setAuthType(participantOptional.get().getAuthType());
 			actionRequest.setTwoFactorAuthEnabled(participantOptional.get().isTwoFactorAuthEnabled());
+
+			// Self-service actions are decided by the person who captured them, with an OTP if the
+			// participant runs 2FA, and never by a second signatory: the business decided a corporate's
+			// own tax-account nomination is not a payment and must not wait on its approvers. Forced
+			// HERE, before the TIERED block, or a TIERED corporate would still be routed through its
+			// tiers. 2FA deliberately still follows the participant.
+			if (isSelfServiceAction(actionRequest.getAction())) {
+				actionRequest.setAuthType(AuthType.SIMPLE);
+			}
 
 			// TIERED authority routing. If the caller passed amount + currency (amount-bearing
 			// actions — Transaction, Batch, CashInstruction, Standing-Order setup and execution),
@@ -208,6 +223,16 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			return ActionResponseDto.builder()
 					.responseCode(ResponseCodes.FORBIDDEN)
 					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
+					.build();
+		}
+
+		// The inverse rule for a self-service action: ONLY the initiator may confirm it. The guard above
+		// never fires for SIMPLE, so without this a colleague holding the initiate permission could be
+		// sent the OTP for someone else's nomination and confirm it.
+		if (isSelfServiceAction(queuedAction.getAction()) && !isInitiatorActing(queuedAction)) {
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.FORBIDDEN)
+					.responseDescription(SELF_SERVICE_INITIATOR_ONLY_ERROR)
 					.build();
 		}
 
@@ -360,6 +385,19 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					return ActionResponseDto.builder()
 							.responseCode(ResponseCodes.FORBIDDEN)
 							.responseDescription("User unauthorized for requested action")
+							.build();
+				}
+			}
+			// Self-service, so the client's INITIATOR (isClientApprover is initiate-based for it) and
+			// nobody else — not the company's approvers, not a colleague with the same permission, and
+			// never back office. Kept out of the TRANSACTION arm above, which admits back office approvers.
+			case ZIMRA_REGISTRATION -> {
+				if (!isClientApprover || !isInitiatorActing(queuedAction)) {
+					return ActionResponseDto.builder()
+							.responseCode(ResponseCodes.FORBIDDEN)
+							.responseDescription(isClientApprover
+									? SELF_SERVICE_INITIATOR_ONLY_ERROR
+									: "User unauthorized for requested action")
 							.build();
 				}
 			}
@@ -691,7 +729,22 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		if (Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION == action) {
 			return approver || WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE));
 		}
+		// A self-service action is confirmed by the person who captured it, and capture needs INITIATE —
+		// so INITIATE is the deciding authority too. initiateActionApproval runs this BEFORE it mints the
+		// OTP, so under the default rule an initiate-only user's nomination would die at "request code".
+		if (isSelfServiceAction(action)) {
+			return WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));
+		}
 		return approver;
+	}
+
+	/**
+	 * Actions a client user completes on their own: forced to SIMPLE at initiation, confirmed only by
+	 * their initiator (with the participant's OTP when 2FA is on), and never routed to the company's
+	 * approvers. A new self-service action is one entry here — every engine site reads this.
+	 */
+	private static boolean isSelfServiceAction(Action action) {
+		return action == Action.ZIMRA_REGISTRATION;
 	}
 
 	// Back office authority over the maker-checker actions, by granular permission.
@@ -796,12 +849,15 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	// The onboarding/maintenance change requests carry no amount at all — onboarding a client is not
 	// a payment — so without them here a TIERED back office participant would refuse every submit
 	// with "Approval tier could not be determined".
+	// ZIMRA_REGISTRATION is forced to SIMPLE before tier routing, so this entry is a belt: the day the
+	// forcing is removed, a TIERED corporate still resolves a tier instead of refusing every nomination.
 	private static boolean isAmountLessAction(Action action) {
 		return action == Action.ADD_BENEFICIARY
 				|| action == Action.ADD_CLIENT_ACCOUNT
 				|| action == Action.REMOVE_CLIENT_ACCOUNT
 				|| action == Action.CLIENT_ONBOARDING
-				|| action == Action.CLIENT_MAINTENANCE;
+				|| action == Action.CLIENT_MAINTENANCE
+				|| action == Action.ZIMRA_REGISTRATION;
 	}
 
 	private static boolean isInitiatorActing(QueuedAction queuedAction) {

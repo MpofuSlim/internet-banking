@@ -27,7 +27,19 @@
                     <img class="avatar avatar-xl mb-3" th:src="@{/svg/illustrations-light/oc-browse.svg}"
                          data-hs-theme-appearance="dark" alt="">
                     <p class="mb-1">No eligible accounts available</p>
-                    <p class="text-muted small">Contact your bank to register accounts for this payment type</p>
+                    <!-- Domestic tax is paid from the accounts the corporate nominated itself, so the way out is
+                         its own registration page — for the users who may manage it. Other providers keep the
+                         generic text. -->
+                    <th:block th:if="${providerProduct == 'DOMESTIC_TAX' and canManageZimraRegistration}">
+                        <p class="text-muted small mb-3">Nominate the accounts that will pay your ZIMRA domestic tax</p>
+                        <a class="btn btn-sm btn-soft-primary" th:href="@{/payment/zimra/registration}">
+                            <i class="bi-pencil-square me-1"></i> Register ZIMRA tax accounts
+                        </a>
+                    </th:block>
+                    <p class="text-muted small"
+                       th:unless="${providerProduct == 'DOMESTIC_TAX' and canManageZimraRegistration}">
+                        Contact your bank to register accounts for this payment type
+                    </p>
                 </div>
             </div>
 
