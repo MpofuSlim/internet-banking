@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - When a supplier withdraws an invoice the anchor was asked to confirm, the anchor's confirmers are told it is withdrawn
   - Due dates in the approval and bank-review emails read like "29 Nov 2026"
 
+### Fixed
+- Invoice discounting set-up: a save the screen refuses (for example a supplier switched on without its facility account) no longer partly takes effect — nothing is saved until every check passes
+
 ## [1.3.1] - 2026-09-29
 
 ### Added
