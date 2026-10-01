@@ -149,6 +149,8 @@ public class ServiceConfig {
 	private List<String> invoiceReviewNotificationCcRecipients = List.of();
 	private List<String> invoiceDisbursementRegisterRecipients   = List.of();
 	private List<String> invoiceDisbursementRegisterCcRecipients = List.of();
+	private List<String> invoiceFacilityNotificationRecipients   = List.of();
+	private List<String> invoiceFacilityNotificationCcRecipients = List.of();
 
 	// Tiered approval — whether the initiator's transaction-detail page exposes the names of
 	// pending-tier approvers. Per-participant override may follow if a large corporate requires anonymity.

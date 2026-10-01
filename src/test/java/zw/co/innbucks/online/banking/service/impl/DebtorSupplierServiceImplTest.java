@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -47,6 +48,7 @@ class DebtorSupplierServiceImplTest {
 	@Mock private DebtorSupplierRepository repository;
 	@Mock private ParticipantService       participantService;
 	@Mock private AuditEventPublisher      auditEventPublisher;
+	@Mock private InvoiceFacilityNotifier  facilityNotifier;
 
 	private final InMemoryFacilityService facilities = new InMemoryFacilityService();
 
@@ -54,7 +56,8 @@ class DebtorSupplierServiceImplTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new DebtorSupplierServiceImpl(repository, participantService, facilities, auditEventPublisher);
+		service = new DebtorSupplierServiceImpl(repository, participantService, facilities, auditEventPublisher,
+				facilityNotifier);
 		MockSecurityContext.setDefaultUser();
 		lenient().when(repository.saveAndFlush(any(DebtorSupplier.class))).thenAnswer(i -> {
 			DebtorSupplier saved = i.getArgument(0);
@@ -130,6 +133,10 @@ class DebtorSupplierServiceImplTest {
 			assertThat(details.getValue())
 					.containsEntry("debtorName", "Anchor Ltd")
 					.containsEntry("supplierName", "Supplier Ltd");
+
+			// anchor, supplier and bank are told — with whether the supplier can submit yet
+			verify(facilityNotifier).supplierLinked(eq(saved.getValue()),
+					argThat(p -> DEBTOR_ID.equals(p.getId())), argThat(p -> SUPPLIER_ID.equals(p.getId())), eq(false));
 		}
 
 		@Test
@@ -242,6 +249,8 @@ class DebtorSupplierServiceImplTest {
 
 			verify(auditEventPublisher).publishSuccess(eq(AuditAction.INVOICE_DISCOUNTING_ANCHOR_SUPPLIER_REMOVED),
 					eq("DebtorSupplier"), eq("entry-1"), anyMap());
+			verify(facilityNotifier).supplierUnlinked(argThat(p -> DEBTOR_ID.equals(p.getId())),
+					argThat(p -> SUPPLIER_ID.equals(p.getId())));
 		}
 
 		/**

@@ -50,6 +50,7 @@ public class DebtorSupplierServiceImpl implements DebtorSupplierService {
 	private final ParticipantService       participantService;
 	private final InvoiceDiscountingFacilityService facilityService;
 	private final AuditEventPublisher      auditEventPublisher;
+	private final InvoiceFacilityNotifier  facilityNotifier;
 
 	@Override
 	@Transactional(readOnly = true)
@@ -133,7 +134,10 @@ public class DebtorSupplierServiceImpl implements DebtorSupplierService {
 		log.info("User [{}] added supplier [{}] to debtor [{}]'s approved list",
 				WebUtil.getUserFullName(), supplierId, debtorParticipantId);
 
-		return toDto(saved, supplier, facilityService.isSupplierEnabled(saved.getSupplierParticipantId()));
+		var supplierEnabled = facilityService.isSupplierEnabled(saved.getSupplierParticipantId());
+		facilityNotifier.supplierLinked(saved, debtor, supplier, supplierEnabled);
+
+		return toDto(saved, supplier, supplierEnabled);
 	}
 
 	@Override
@@ -160,6 +164,11 @@ public class DebtorSupplierServiceImpl implements DebtorSupplierService {
 
 		log.info("User [{}] removed supplier [{}] from debtor [{}]'s approved list",
 				WebUtil.getUserFullName(), entry.getSupplierParticipantId(), debtorParticipantId);
+
+		// Both names resolve for any live entry; a participant deleted underneath one leaves nobody to tell.
+		if (debtor != null && supplier != null) {
+			facilityNotifier.supplierUnlinked(debtor, supplier);
+		}
 	}
 
 	@Override

@@ -47,6 +47,7 @@ class ParticipantServiceImplTest {
 	@Mock private UserRepository userRepository;
 	@Mock private zw.co.innbucks.online.banking.repository.DebtorSupplierRepository debtorSupplierRepository;
 	@Mock private zw.co.innbucks.online.banking.audit.AuditEventPublisher auditEventPublisher;
+	@Mock private InvoiceFacilityNotifier facilityNotifier;
 	@Spy private InMemoryFacilityService facilities = new InMemoryFacilityService();
 
 	@InjectMocks
@@ -134,6 +135,8 @@ class ParticipantServiceImplTest {
 					.hasMessageContaining("BR unreachable");
 
 			assertThat(facilities.saved()).isEmpty();
+			// a limit the bank refused is never announced to the client
+			verify(facilityNotifier, never()).facilityChanged(any(), any(), any());
 			// the refused credit-limit change is recorded BEFORE the throw rolls the tx back
 			verify(auditEventPublisher).publishFailure(
 					org.mockito.ArgumentMatchers.eq(
@@ -170,6 +173,15 @@ class ParticipantServiceImplTest {
 					org.mockito.ArgumentMatchers.eq("Participant"),
 					org.mockito.ArgumentMatchers.eq("client-1"),
 					org.mockito.ArgumentMatchers.any());
+
+			// the client and the bank read back the terms now in force, against what was there before
+			var before = org.mockito.ArgumentCaptor.forClass(InvoiceFacilityNotifier.FacilityTerms.class);
+			var after = org.mockito.ArgumentCaptor.forClass(InvoiceFacilityNotifier.FacilityTerms.class);
+			verify(facilityNotifier).facilityChanged(org.mockito.ArgumentMatchers.eq(participant),
+					before.capture(), after.capture());
+			assertThat(before.getValue().supplierEnabled()).isFalse();
+			assertThat(after.getValue().supplierEnabled()).isTrue();
+			assertThat(after.getValue().supplierLimit()).isEqualByComparingTo("100000");
 		}
 
 		/**

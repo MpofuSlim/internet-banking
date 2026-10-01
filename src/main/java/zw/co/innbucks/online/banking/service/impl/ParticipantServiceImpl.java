@@ -53,6 +53,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	final DebtorSupplierRepository debtorSupplierRepository;
 	final InvoiceDiscountingFacilityService facilityService;
 	final AuditEventPublisher auditEventPublisher;
+	final InvoiceFacilityNotifier facilityNotifier;
 
 	// @Lazy on the overdraft service: it drags in the BankersRealm Feign client, whose creation
 	// initialises WebMvc -> WebConfig -> ProfileSwitchService -> back to this service — a cycle
@@ -64,7 +65,8 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	                              UserRepository userRepository,
 	                              DebtorSupplierRepository debtorSupplierRepository,
 	                              InvoiceDiscountingFacilityService facilityService,
-	                              AuditEventPublisher auditEventPublisher) {
+	                              AuditEventPublisher auditEventPublisher,
+	                              InvoiceFacilityNotifier facilityNotifier) {
 
 		this.repository = repository;
 		this.overdraftFacilityService = overdraftFacilityService;
@@ -73,6 +75,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		this.debtorSupplierRepository = debtorSupplierRepository;
 		this.facilityService = facilityService;
 		this.auditEventPublisher = auditEventPublisher;
+		this.facilityNotifier = facilityNotifier;
 	}
 
 	@Override
@@ -270,6 +273,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		// no row yet = never configured: getOrNew hands back an unsaved all-off facility, persisted below
 		// only once a change survives every guard
 		var facility = facilityService.getOrNew(participant.getId());
+		var termsBefore = InvoiceFacilityNotifier.FacilityTerms.of(facility);
 
 		List<String> changes = new ArrayList<>();
 
@@ -455,6 +459,10 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		// across the move of these fields off the participant.
 		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_CONFIG_CHANGED,
 				"Participant", participant.getId(), configChangeDetails(participant, changes));
+
+		// The client's approvers and the bank read back what was captured — on a single-person screen
+		// that read-back is the check on a mis-keyed limit.
+		facilityNotifier.facilityChanged(participant, termsBefore, InvoiceFacilityNotifier.FacilityTerms.of(facility));
 
 		return participant;
 	}
