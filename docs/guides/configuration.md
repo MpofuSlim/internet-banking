@@ -375,7 +375,10 @@ the application from starting. Set `service-config.invoice-review-notification-r
 the terminal-failure email goes nowhere and the only surfaces left are the invoices attention chip
 and the back-office dashboard card. The daily register's recipients are
 `service-config.invoice-disbursement-register-recipients` / `-cc-recipients` (overridable from
-System Settings like every other list). See [scheduled-jobs.md](scheduled-jobs.md) §10 / §10a.
+System Settings like every other list). Set-up alerts (a supplier or anchor enabled or disabled, a
+limit / expiry / rate change, a supplier added to or removed from an anchor's list) copy the bank on
+`service-config.invoice-facility-notification-recipients` / `-cc-recipients`, overridable as
+`INVOICE_FACILITY_NOTIFICATION_RECIPIENTS`. See [scheduled-jobs.md](scheduled-jobs.md) §10 / §10a.
 
 **Standing Order business rules:**
 ```yaml
@@ -489,7 +492,7 @@ Settings; it bites on the next request, no restart.
 | `RTGS_NOTIFICATIONS_ENABLED` | A completed RTGS transfer queues a client notification | `true` / `false` | `rtgs-notifications-enabled` |
 | `TELEGRAPHIC_TRANSFER_NOTIFICATIONS_ENABLED` | Telegraphic transfers email the client and International Banking | `true` / `false` | `telegraphic-transfer-notifications-enabled` |
 | `SHOW_APPROVER_NAMES_TO_INITIATOR` | The initiator's transaction page names the approvers still to act | `true` / `false` | `show-approver-names-to-initiator` |
-| `<LIST>_RECIPIENTS` / `<LIST>_CC_RECIPIENTS` | The To / Cc addresses for one notification family. `<LIST>` is one of `PAYROLL_REPORT`, `TRANSACTIONS_REPORT`, `RTGS_REPORT`, `PRIVATE_BANKING_ACTIVITY_REPORT`, `TRANSACTION_SUMMARY_REPORT`, `SERVICE_REQUEST_NOTIFICATION`, `RTGS_REVIEW_NOTIFICATION`, `INVOICE_REVIEW_NOTIFICATION`, `TELEGRAPHIC_TRANSFER_NOTIFICATION` (`RecipientList`) | comma-separated addresses, e.g. `ops@innbucks.co.zw, recon@innbucks.co.zw` — plain `mailbox@domain.tld` only, no display names; semicolons and line breaks are tolerated | the matching `*-recipients` / `*-cc-recipients` list |
+| `<LIST>_RECIPIENTS` / `<LIST>_CC_RECIPIENTS` | The To / Cc addresses for one notification family. `<LIST>` is one of `PAYROLL_REPORT`, `TRANSACTIONS_REPORT`, `RTGS_REPORT`, `PRIVATE_BANKING_ACTIVITY_REPORT`, `TRANSACTION_SUMMARY_REPORT`, `SERVICE_REQUEST_NOTIFICATION`, `RTGS_REVIEW_NOTIFICATION`, `INVOICE_REVIEW_NOTIFICATION`, `INVOICE_DISBURSEMENT_REGISTER`, `INVOICE_FACILITY_NOTIFICATION`, `TELEGRAPHIC_TRANSFER_NOTIFICATION` (`RecipientList`) | comma-separated addresses, e.g. `ops@innbucks.co.zw, recon@innbucks.co.zw` — plain `mailbox@domain.tld` only, no display names; semicolons and line breaks are tolerated | the matching `*-recipients` / `*-cc-recipients` list |
 | `AIRTIME_PRODUCTS` | Airtime product catalogue per provider; a provider with products makes the client pick one instead of typing an amount | JSON object, same shape as `airtime-products` (tick **JSON value**): `{"NetOne":[{"displayName":"$1 bundle","name":"BUNDLE_1","price":100}]}`, price in cents | `airtime-products` |
 
 **Values are validated when saved.** The screen is generic, so `SystemSettingServiceImpl` checks every

@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On the submission form the supplier now only sees the debtors that list them; an invoice submitted against any other debtor is refused
   - Removing a supplier stops new submissions against that debtor only — invoices already in flight carry on — and the supplier can be listed again later
   - Every addition and removal is recorded in the audit trail
-  - Existing environments: any supplier already set up cannot submit until its debtors' lists are captured, and the accompanying script docs/db/invoice-discounting-debtor-suppliers.sql must run after the upgrade
+  - Existing environments: any supplier already set up cannot submit until its debtors' lists are captured, and the accompanying script docs/db/idc-schema-indexes.sql must run once after the upgrade has started
 - Invoice discounting: the debtor now confirms each invoice before the bank reviews it
   - Once a supplier's own approvers have approved an invoice, it goes to the debtor named on it rather than straight to the bank. The debtor's users see it under a new **Invoices to Confirm** page, with the invoice number, amount, due date and the supplier's supporting documents, and confirm or decline it with a verification code under the debtor's own approval rules — the same single, dual or tiered approval the debtor uses for its own payments
   - Confirming needs a new **Confirm Invoice** permission on the debtor's users, granted from the user's mandate like any other; it is separate from Approve Transaction, so the people who vouch for suppliers' invoices need not be the people who sign the company's own payments
@@ -39,7 +39,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Credit captures the supplier's overdraft (facility) account beside the bank client ID on the Invoice Discounting tab; it is required to enable a supplier, and an invoice can no longer name it as the settlement account. Suppliers set up before this change need it captured before their invoices can pay out
   - The reviewer's first look is now approve, hold or reject as raised — approving at a lower amount has been removed, since the debtor has confirmed the invoice and the bank's charge is applied at payout
   - The credit team receives a daily register email at 07:00 on business days listing the previous day's payouts (Monday covers the weekend) — date, supplier, invoice number, amount applied, charge deducted, amount paid, status — sent even when there were none. Recipients are set under System Settings (Invoice Disbursement Register)
-  - Existing environments: nothing to run; the new column is added on start-up. Set the register recipients, and capture facility accounts for every enabled supplier
+  - Existing environments: set the register recipients, and capture facility accounts for every enabled supplier (see the storage move below for the scripts)
+- Invoice discounting: the client and the bank are emailed whenever credit changes a company's set-up
+  - When a company is enabled or disabled as a supplier or as an anchor, or its limit, expiry or rates change, the company's transaction approvers get one email per save showing what is now in force — limit, expiry, discount rate and processing fee for a supplier, the anchor limit for an anchor — with the previous value beside anything that changed. An anchor's users who hold Confirm Invoice are included
+  - When a supplier is added to or removed from an anchor's approved list, both companies are told. The anchor's email repeats the rates it suggested; the supplier's never shows them. The supplier is told whether it can submit now or once its facility is set up; on removal, both are told invoices already submitted carry on
+  - The bank gets a copy of every one of these, naming the officer who made the change, on a new recipient list under System Settings (Invoice Facility Notification)
+  - Nothing is sent to a company while invoice discounting is switched off for it on the Client Features screen (the bank's copy still goes), and nothing is sent if the save is refused or the core banking system rejects the limit
+  - Existing environments: set the Invoice Facility Notification recipients under System Settings; until then only the client emails go out
+- Invoice discounting: invoices, approved-supplier lists and each company's facility settings now have their own storage
+  - Nothing changes on screen. Each company's discounting settings (enabled flags, limits, expiry, rates, client ID, facility account) are kept together in one place instead of on the company record
+  - Existing environments: nothing is carried over from the old storage, so run docs/db/idc-schema-precheck.sql BEFORE the upgrade — on production every "must be 0" row must read 0, or stop; start the upgrade, then run docs/db/idc-schema-indexes.sql; run docs/db/idc-schema-drop-legacy.sql only once a rollback is off the table. On test environments credit re-captures every facility afterwards (docs/db/idc-carry-bank-limit-ids.sql first keeps the bank's limit IDs, so the re-capture is not refused as a duplicate limit)
+- Invoice discounting: a retried payout now pays the net the bank sanctioned, and the charge is quoted to four decimals
+  - A payout that failed after the bank had sanctioned it used to be refused on every retry; it now sends the sanctioned net and pays
+  - The charge percentage sent to the bank carries four decimals, so the amount paid matches the estimate on the invoice
+- Invoice discounting: the supplier sees the debtor as a company, never the individual who confirmed; the invoice pages show the payout as the bank sanctioned it
+- Invoice discounting screens: validation messages sit inside their fields, the approved-suppliers table fits on a phone, the due-date hint quotes the minimum tenor, the summary lists the amount last, and document links are announced to screen readers
+  - Going back a step in a wizard now clears the confirmation tick and authorisation panel, so an edited form is always re-confirmed
+- Invoice discounting emails now match what the invoice pages show
+  - The bank-approval email shows the invoice amount once (it used to show a blank "Approved Amount") and says the payout is made on business days between 08:00 and 17:00
+  - The payout email shows what the bank sanctioned, the charge it deducted and what was transferred to the settlement account
+  - When a supplier withdraws an invoice the anchor was asked to confirm, the anchor's confirmers are told it is withdrawn
+  - Due dates in the approval and bank-review emails read like "29 Nov 2026"
 
 ## [1.3.1] - 2026-09-29
 
