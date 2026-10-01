@@ -98,6 +98,24 @@ class ParticipantServiceImplTest {
 	@Nested
 	class UpdateInvoiceDiscountingConfig {
 
+		/**
+		 * REGRESSION GUARD — the guards throw core's CHECKED ValidationException after the setters have
+		 * changed the managed facility row, and jakarta rolls back only on RuntimeException/Error. Without
+		 * rollbackOn = Exception a refused save commits half of itself. Rollback is container behaviour, so
+		 * the annotation that drives it is what a unit test can pin.
+		 */
+		@Test
+		void aRefusedSaveRollsBackOnACheckedValidationException() throws NoSuchMethodException {
+			var tx = ParticipantServiceImpl.class
+					.getMethod("updateInvoiceDiscountingConfig", String.class, UpdateInvoiceDiscountingDto.class)
+					.getAnnotation(jakarta.transaction.Transactional.class);
+
+			assertThat(tx).as("method-level @Transactional must be present").isNotNull();
+			assertThat(tx.rollbackOn())
+					.as("must roll back on checked exceptions — core ValidationException extends Exception")
+					.contains(Exception.class);
+		}
+
 		@Test
 		void limitRequiresBankClientId() {
 

@@ -265,8 +265,14 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		return repository.saveAndFlush(participant);
 	}
 
+	// rollbackOn = Exception: the guards below throw core's CHECKED ValidationException AFTER the setters
+	// have changed the managed facility row, and jakarta rolls back only on RuntimeException/Error by
+	// default. Without this a refused save COMMITS — e.g. a supplier switched on with no facility account
+	// is told "Facility account is required" and is enabled anyway, with no limit at the bank, no audit
+	// record and no email. Method-level so the rest of this service keeps its existing semantics.
 	@Override
 	@SneakyThrows
+	@Transactional(rollbackOn = Exception.class)
 	public Participant updateInvoiceDiscountingConfig(String clientId, UpdateInvoiceDiscountingDto request) {
 
 		Participant participant = getParticipant(clientId);
