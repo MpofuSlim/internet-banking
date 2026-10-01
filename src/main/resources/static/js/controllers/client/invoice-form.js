@@ -135,6 +135,8 @@ const setup = {
         // Recover from a failed submission without hunting the progress stepper
         authBackToEditBtn.click(function () {
             readyToInitiate = false;
+            // a backward jump through the stepper: stepFormDirectionAware routes it through onPrevStep,
+            // which resets the authorization step and the summary acceptances
             var detailsLink = document.querySelector(
                 '#invoiceStepFormProgress [data-hs-step-form-next-options*="invoiceDetailsStep"]');
             if (detailsLink) detailsLink.click();
@@ -147,6 +149,9 @@ const setup = {
             success: function (response) {
                 if (!isNullOrUndefined(response)) {
                     debtors = response;
+                    // Only debtors whose approved supplier list names this organisation come back, so an
+                    // empty list is a real state — say what it means rather than show an empty picker.
+                    toggleElementVisibility('noDebtorsNote', response.length === 0);
                     var tomSelectInstance = debtorInput[0] ? debtorInput[0].tomselect : null;
                     if (tomSelectInstance) {
                         response.forEach(function (debtor) {
@@ -192,7 +197,8 @@ const setup = {
         HSBsValidation.init('.js-validate');
     },
     initializeStepForm: () => {
-        new HSStepForm('.js-step-form', {
+        // wrapped so a jump back through the progress stepper also runs onPrevStep (helper.js)
+        new HSStepForm('.js-step-form', stepFormDirectionAware('.js-step-form', {
             validator: HSBsValidation.init('.js-validate'),
             finish: () => {
                 document.getElementById("invoiceStepFormProgress").style.display = 'none';
@@ -228,7 +234,7 @@ const setup = {
                 recourseTermsSwitch.prop('checked', false);
                 readyToInitiate = false;
             }
-        });
+        }));
     }
 }
 
@@ -321,8 +327,12 @@ const events = {
                 recourseTermsAccepted: recourseTermsSwitch.prop('checked')
             }),
             success: function (response) {
-                if (isSuccessfulResponse(response)) {
-                    invoiceResponseMessageHeader.text("Your invoice has been submitted successfully!");
+                // "003" here is the SIMPLE initiator's own final approval landing the invoice with the
+                // DEBTOR for confirmation — a success, not the failure a bare code check reads it as.
+                if (isSuccessfulResponse(response) || isResponseCode(response, '003')) {
+                    invoiceResponseMessageHeader.text(isResponseCode(response, '003')
+                        ? "Your invoice has been submitted and sent to the debtor for confirmation"
+                        : "Your invoice has been submitted successfully!");
                     // approve returns the InvoiceDto, so this is the INVOICE reference (IBZ...), not the
                     // 2FA token reference that shares the field name on the initiate response above.
                     if (!isNullOrUndefined(response.reference)) {
@@ -395,7 +405,8 @@ const helper = {
 
     populateSummary: () => {
         summaryInvoiceNumber.text(invoiceNumberInput.val());
-        summaryAmount.text(formatAmount(amountInput.val()));
+        // '' = no symbol: #summaryCurrency beside it already renders the code (was "USD $5,000.00")
+        summaryAmount.text(formatAmount(amountInput.val(), ''));
         summaryCurrency.text(currencyInput.val());
         // Display the masked option label (e.g. "0153*****2001 - USD"), never the UUID or raw number
         var settlementOption = settlementAccountInput.find(':selected');

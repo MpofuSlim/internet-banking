@@ -48,7 +48,7 @@ public interface SystemSettingService extends JpaCrudService<SystemSetting> {
 	int getInvoiceDiscountingMinTenorDays();
 
 	// NOTE: there is no global discount/fee rate setting. Rates are per supplier, set by credit on the
-	// corporate's Invoice Discounting tab (Participant.discountingDiscountRate / discountingFeeRate) —
+	// corporate's Invoice Discounting tab (InvoiceDiscountingFacility.discountRate / feeRate) —
 	// a global default would quietly re-price every supplier who had not been priced individually.
 	BigDecimal getInvoiceDiscountingMaxInvoiceAmount();
 

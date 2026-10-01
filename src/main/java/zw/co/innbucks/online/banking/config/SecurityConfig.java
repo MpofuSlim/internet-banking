@@ -374,6 +374,13 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_BENEFICIARIES_VIEW")
 						.requestMatchers(HttpMethod.GET, "/api/back-office/client/*/standing-order/**")
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_STANDING_ORDERS_VIEW")
+						// An anchor's approved supplier list. Reading it is part of the tab (same authority as
+						// the tab's own GET); adding to or removing from it decides who may draw against the
+						// debtor, so it is a LIMITS decision like the facility size below.
+						.requestMatchers(HttpMethod.GET, "/api/back-office/client/*/invoice-discounting/suppliers/**")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_VIEW")
+						.requestMatchers("/api/back-office/client/*/invoice-discounting/suppliers/**")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_LIMITS_MANAGE")
 						// Corporate invoice discounting config update (limit, expiry, bank client id). PUT-only
 						// controller, so this matcher gates the write and nothing else — the tab's own GET is
 						// matched above on INVOICE_DISCOUNTING_VIEW and is unaffected. LIMITS rather than
@@ -421,7 +428,7 @@ public class SecurityConfig {
 						// does fall through to anyRequest().authenticated() — reachable by ANY signed-in user,
 						// back office included. /exchange-rates is deliberately NOT in this list: it is shared
 						// with the back office sidebar and serves a public view to an anonymous caller.
-						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**","/service-requests/**","/standing-orders/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/invoice-discounting/**","/profiles/**","/api/client/**")
+						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**","/service-requests/**","/standing-orders/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/invoice-discounting/**","/invoice-confirmations/**","/profiles/**","/api/client/**")
 							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())

@@ -5,15 +5,18 @@ import org.springframework.data.domain.Pageable;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.AttachmentDto;
 import zw.co.innbucks.online.banking.domain.dto.DebtorOptionDto;
 import zw.co.innbucks.online.banking.domain.dto.FacilityHeadroomDto;
-import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
+import zw.co.innbucks.online.banking.domain.model.Attachment;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 
@@ -26,6 +29,45 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 	Invoice cancel(String invoiceId);
 
 	Page<Invoice> getClientInvoices(String clientId, String search, Pageable pageable);
+
+	// --- The debtor's (anchor's) confirmation leg: after the supplier's approvers, before the bank ---
+
+	/** Everything raised against the signed-in debtor, newest first — the "invoices to confirm" list. */
+	Page<Invoice> getDebtorInvoices(String debtorParticipantId, String search, Pageable pageable);
+
+	/** How many invoices are waiting on the signed-in debtor's confirmation. */
+	long countAwaitingDebtorConfirmation(String debtorParticipantId);
+
+	/** An invoice raised against the signed-in debtor; refuses one that is not. */
+	Invoice getDebtorInvoice(String invoiceId);
+
+	/** Opens the debtor user's authorization (token) for the confirmation queued against their company. */
+	ActionResponseDto initiateDebtorConfirmation(String invoiceId);
+
+	/** The debtor user's decision — confirm or decline — under the debtor's own approval rules. */
+	Invoice processDebtorConfirmation(ActionApprovalRequest request);
+
+	/** The supplier's supporting documents, readable by the debtor asked to confirm the invoice. */
+	List<AttachmentDto> getDebtorInvoiceDocuments(String invoiceId);
+
+	/** One of those documents, for download — refused unless it belongs to the debtor's invoice. */
+	Attachment getDebtorInvoiceDocument(String invoiceId, String attachmentId);
+
+	/** Everything disbursed inside [from, to), in payout order — the daily register's rows. */
+	List<Invoice> getDisbursedBetween(LocalDateTime from, LocalDateTime to);
+
+	/**
+	 * The daily disbursement register as CSV: one row per payout in the window (date, supplier, invoice
+	 * number, amount applied, charge deducted, amount paid, status), formula-escaped like the export.
+	 * An empty window still yields the header row — the email goes out regardless.
+	 */
+	byte[] disbursementRegisterCsv(List<Invoice> disbursed);
+
+	/**
+	 * Back office re-drives a confirmation the debtor's approval rules refused to queue (a TIERED anchor
+	 * whose tiers did not cover the amount) once credit has fixed those rules.
+	 */
+	Invoice resendToDebtor(String invoiceId);
 
 	/**
 	 * The debtor-dropdown options for the CURRENT client — id + name only, and gated the same
@@ -49,6 +91,9 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 	 */
 	Page<Invoice> getAllInvoices(String search, LocalDate from, LocalDate to, Pageable pageable);
 
+	/** The bank's read of one invoice — empty while it is still with the supplier's own approvers. */
+	Optional<Invoice> getForBackOffice(String invoiceId);
+
 	Page<Invoice> getInvoicesByStatus(InvoiceStatus status, String search, LocalDate from, LocalDate to,
 			Pageable pageable);
 
@@ -60,7 +105,8 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 	 */
 	byte[] exportCsv(InvoiceStatus status, String search, LocalDate from, LocalDate to);
 
-	Invoice boReview(String invoiceId, InvoiceBoReviewRequest request);
+	/** The reviewer's sign-off — a viewer's first look (approve / hold / reject), never an amount. */
+	Invoice boReview(String invoiceId);
 
 	Invoice boApprove(String invoiceId);
 

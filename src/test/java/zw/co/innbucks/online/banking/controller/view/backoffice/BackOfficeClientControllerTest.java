@@ -17,6 +17,7 @@ import zw.co.innbucks.online.banking.domain.mapper.StandingOrderMapper;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.service.DebtorSupplierService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
@@ -47,6 +48,7 @@ class BackOfficeClientControllerTest {
 	@Mock private BeneficiaryMapper       beneficiaryMapper;
 	@Mock private StandingOrderMapper     standingOrderMapper;
 	@Mock private ClientFeatureService    clientFeatureService;
+	@Mock private DebtorSupplierService   debtorSupplierService;
 
 	private MockMvc mockMvc;
 
@@ -56,7 +58,7 @@ class BackOfficeClientControllerTest {
 				new BackOfficeClientController(participantService, permissionService, userService,
 						beneficiaryService, standingOrderService, participantMapper, userMapper,
 						beneficiaryMapper, standingOrderMapper,
-						clientFeatureService)).build();
+						clientFeatureService, debtorSupplierService)).build();
 	}
 
 	@Nested
@@ -81,7 +83,10 @@ class BackOfficeClientControllerTest {
 					.andExpect(view().name("backoffice/client/corporate-invoice-discounting"))
 					// the template reads limits, bank client id and the debtor toggle off "client";
 					// without it the page renders blank controls and a save wipes the facility ids
-					.andExpect(model().attributeExists("client"));
+					.andExpect(model().attributeExists("client"))
+					// the rate fields pre-fill from the anchors' suggestions; the template indexes
+					// the list, so it must be present (empty is fine) or the page 500s
+					.andExpect(model().attributeExists("supplierRateSuggestions"));
 		}
 	}
 }

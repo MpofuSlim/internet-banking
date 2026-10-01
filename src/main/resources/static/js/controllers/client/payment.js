@@ -42,7 +42,8 @@ const setup = {
     initializeComponents: () => {
         HSBsDropdown.init();
         HSCore.components.HSTomSelect.init('.js-select');
-        new HSStepForm('.js-step-form', {
+        // wrapped so a jump back through the progress stepper also runs onPrevStep (helper.js)
+        new HSStepForm('.js-step-form', stepFormDirectionAware('.js-step-form', {
             validator: HSBsValidation.init('.js-validate'),
             finish: () => {
                 document.getElementById("paymentStepFormProgress").style.display = 'none';
@@ -70,7 +71,7 @@ const setup = {
                 authSpinnerText.text("");
                 helper.scrollToTop();
             }
-        });
+        }));
 
         // Currency prefix on amount, derived from selected source account
         const paymentAmountCurrencyAddon = $('#paymentAmountCurrencyAddon');

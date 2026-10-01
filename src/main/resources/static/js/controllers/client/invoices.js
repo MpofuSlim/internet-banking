@@ -49,13 +49,19 @@ const events = {
                     // resubmit is the fix). Labels match the invoice details banner, so the list and
                     // the page it opens never call one state two different things.
                     const token = oData.clientDisplayStatus || oData.status;
+                    // From the bank's approval until the money lands the supplier sees ONE state —
+                    // the in-flight payout (SUBMITTED) and a payout being re-driven (PROCESSING_PAYOUT)
+                    // are the bank's business, not a change the supplier should read anything into.
                     const displayNames = {
                         INITIATED: 'AUTH APPROVAL PENDING',
+                        PENDING_DEBTOR_APPROVAL: 'AWAITING DEBTOR CONFIRMATION',
                         APPROVED: 'APPROVED - PENDING BANK REVIEW',
-                        SUBMITTED: 'SUBMITTED FOR DISCOUNTING'
+                        BANK_APPROVED: 'BANK APPROVED - PENDING DISBURSEMENT',
+                        SUBMITTED: 'BANK APPROVED - PENDING DISBURSEMENT',
+                        PROCESSING_PAYOUT: 'BANK APPROVED - PENDING DISBURSEMENT'
                     };
                     // borrow the badge helper's colour families for the two derived tokens
-                    const toneState = token === 'PROCESSING_PAYOUT' ? 'PROCESSING'
+                    const toneState = token === 'PROCESSING_PAYOUT' ? 'BANK_APPROVED'
                         : token === 'SUBMISSION_FAILED' ? 'ERROR' : oData.status;
                     $(nTd).html(getTranDisplayBadge(
                         displayNames[token] || token.replaceAll('_', ' '), toneState, ''));

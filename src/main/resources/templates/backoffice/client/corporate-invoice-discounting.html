@@ -57,8 +57,26 @@
                                     <small class="form-text text-muted">
                                         Lets this corporate submit invoices for discounting against approved debtors.
                                     </small>
+                                    <!-- Anchor-led: the listing is the precondition for enabling, so say up front whether
+                                         it holds rather than let the save be the first to mention it. -->
+                                    <small class="form-text d-block mt-2" id="listingDebtorsNote"
+                                           th:if="${!listingDebtors.isEmpty()}">
+                                        <i class="bi-check-circle text-success me-1"></i>
+                                        Approved supplier of
+                                        <strong th:text="${#strings.listJoin(listingDebtors, ', ')}">Anchor Ltd</strong>.
+                                    </small>
+                                    <small class="form-text d-block mt-2 text-warning" id="listingDebtorsNote"
+                                           th:if="${listingDebtors.isEmpty()}">
+                                        <i class="bi-exclamation-triangle me-1"></i>
+                                        Not on any anchor's approved supplier list — capture it on the anchor's
+                                        Invoice Discounting tab first; enabling as a supplier is refused until then.
+                                    </small>
                                 </div>
                             </div>
+
+                            <!-- The supplier's settings show only once the toggle is on (and stay hidden for a
+                                 corporate that is a debtor only) — the JS mirrors the toggle live. -->
+                            <div id="supplierFields" th:classappend="${client.invoiceDiscountingSupplierEnabled} ? '' : 'd-none'">
 
                             <!-- Supplier limit -->
                             <div class="row mb-4">
@@ -102,13 +120,20 @@
                                     Discount Rate (% p.a.) <span class="text-danger">*</span>
                                 </label>
                                 <div class="col-sm-8">
-                                    <div class="input-group">
+                                    <div class="input-group has-validation">
+                                        <!-- Pre-filled from the first anchor's suggestion ONLY while the supplier has
+                                             no rate of its own: a saved price must never be silently restated by a
+                                             suggestion captured later. The note below says where the figure came from. -->
                                         <input class="form-control" type="number" min="0" step="0.01"
                                                id="discountingDiscountRate" placeholder="e.g. 12.00"
-                                               th:value="${client.discountingDiscountRate}">
+                                               th:value="${T(zw.co.innbucks.online.banking.util.WebUtil).formatRate(client.discountingDiscountRate != null ? client.discountingDiscountRate
+                                                   : (supplierRateSuggestions.isEmpty() ? null : supplierRateSuggestions[0].suggestedDiscountRate))}">
                                         <span class="input-group-text">% p.a.</span>
+                                        <!-- Inside the group (has-validation): Bootstrap shows .invalid-feedback only as a
+                                             later sibling of the .is-invalid input, so outside the group the refusal was a
+                                             red outline with no words. -->
+                                        <div class="invalid-feedback" id="discountingDiscountRateError"></div>
                                     </div>
-                                    <div class="invalid-feedback" id="discountingDiscountRateError"></div>
                                     <small class="form-text text-muted">
                                         Annual rate used to price this supplier's invoices, pro-rated over each invoice's
                                         tenor. Required when this corporate is enabled as a supplier.
@@ -122,17 +147,42 @@
                                     Processing Fee (%) <span class="text-danger">*</span>
                                 </label>
                                 <div class="col-sm-8">
-                                    <div class="input-group">
+                                    <div class="input-group has-validation">
                                         <input class="form-control" type="number" min="0" step="0.01"
                                                id="discountingFeeRate" placeholder="e.g. 2.50"
-                                               th:value="${client.discountingFeeRate}">
+                                               th:value="${T(zw.co.innbucks.online.banking.util.WebUtil).formatRate(client.discountingFeeRate != null ? client.discountingFeeRate
+                                                   : (supplierRateSuggestions.isEmpty() ? null : supplierRateSuggestions[0].suggestedFeeRate))}">
                                         <span class="input-group-text">%</span>
+                                        <div class="invalid-feedback" id="discountingFeeRateError"></div>
                                     </div>
-                                    <div class="invalid-feedback" id="discountingFeeRateError"></div>
                                     <small class="form-text text-muted">
                                         Flat fee charged on the invoice amount. Required when this corporate is enabled
                                         as a supplier.
                                     </small>
+                                </div>
+                            </div>
+
+                            <!-- Where a pre-filled rate came from. Rendered only while the pre-fill is in effect
+                                 (no saved rates, at least one anchor suggestion) so a priced supplier never sees it. -->
+                            <div class="row mb-4" id="supplierRateSuggestionNote"
+                                 th:if="${client.discountingDiscountRate == null and client.discountingFeeRate == null
+                                         and !supplierRateSuggestions.isEmpty()}">
+                                <div class="col-sm-8 offset-sm-4">
+                                    <div class="alert alert-soft-info text-dark mb-0" role="note">
+                                        <i class="bi-lightbulb me-1"></i>
+                                        The rates above are pre-filled from
+                                        <strong th:text="${supplierRateSuggestions[0].debtorName}">Anchor Ltd</strong>'s
+                                        suggestion for this supplier. Nothing is saved until you click Save changes —
+                                        change them first if credit prices this supplier differently.
+                                        <span class="d-block mt-2 fs-6" th:if="${supplierRateSuggestions.size() > 1}">
+                                            Other debtors also suggested rates:
+                                            <span th:each="suggestion, stat : ${supplierRateSuggestions}" th:if="${!stat.first}">
+                                                <strong th:text="${suggestion.debtorName}">Debtor</strong>
+                                                (<span th:text="${suggestion.suggestedDiscountRate != null ? T(zw.co.innbucks.online.banking.util.WebUtil).formatRate(suggestion.suggestedDiscountRate) + '% p.a.' : 'no discount rate'}"></span>,
+                                                <span th:text="${suggestion.suggestedFeeRate != null ? T(zw.co.innbucks.online.banking.util.WebUtil).formatRate(suggestion.suggestedFeeRate) + '% fee' : 'no fee rate'}"></span>)<span th:unless="${stat.last}">;</span>
+                                            </span>
+                                        </span>
+                                    </div>
                                 </div>
                             </div>
 
@@ -142,8 +192,8 @@
                                         <i class="bi-info-circle-fill me-1"></i>
                                         These two rates are what the supplier is quoted on the submission form, and they
                                         are recorded on each invoice at submission — changing them later re-prices new
-                                        invoices only. The payout itself is the full approved amount; the discount and
-                                        fee are charged on the facility.
+                                        invoices only. The bank deducts the discount and fee at payout and transfers the
+                                        balance to the supplier's settlement account.
                                     </small>
                                 </div>
                             </div>
@@ -151,14 +201,35 @@
                             <!-- Bank client ID -->
                             <div class="row mb-4">
                                 <label class="col-sm-4 col-form-label form-label" for="bankClientId">
-                                    Bank Client ID
+                                    Client ID
                                 </label>
                                 <div class="col-sm-8">
-                                    <input class="form-control" type="text" maxlength="50"
+                                    <input class="form-control" type="text" maxlength="50" inputmode="numeric"
                                            id="bankClientId" placeholder="e.g. 012216"
                                            th:value="${client.bankClientId}">
                                     <small class="form-text text-muted">
-                                        The corporate's client ID at the bank. Required before a supplier limit can be set.
+                                        The corporate's client ID in the core banking system, as linked to its accounts.
+                                        Required before a supplier limit can be set.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <!-- Facility (OD) account — opened by the bank against the client id when the supplier
+                                 is enabled; credit captures it here. The disbursement raises the application on it
+                                 and pays OUT of it into the settlement account, so it is required for a supplier. -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="bankFacilityAccount">
+                                    Facility Account <span class="text-danger">*</span>
+                                </label>
+                                <div class="col-sm-8">
+                                    <input class="form-control" type="text" maxlength="30" inputmode="numeric"
+                                           id="bankFacilityAccount" placeholder="e.g. 010060137450001"
+                                           th:value="${client.bankFacilityAccount}">
+                                    <div class="invalid-feedback" id="bankFacilityAccountError"></div>
+                                    <small class="form-text text-muted">
+                                        The supplier's overdraft (facility) account number in the core banking system.
+                                        Discounted invoices are paid out of this account into the supplier's settlement
+                                        account. Required when this corporate is enabled as a supplier.
                                     </small>
                                 </div>
                             </div>
@@ -166,16 +237,19 @@
                             <!-- Bank overdraft ID / ref — populated by the bank once the facility is registered -->
                             <div class="row mb-4" th:if="${client.bankLimitId != null and !client.bankLimitId.isEmpty()}">
                                 <label class="col-sm-4 col-form-label form-label" for="bankLimitIdDisplay">
-                                    Bank Overdraft ID
+                                    Facility ID
                                 </label>
                                 <div class="col-sm-8">
                                     <input class="form-control-plaintext" type="text" id="bankLimitIdDisplay" readonly
                                            th:value="${client.bankLimitId + (client.bankLimitRefNo != null and !client.bankLimitRefNo.isEmpty() ? ' (ref ' + client.bankLimitRefNo + ')' : '')}">
                                     <small class="form-text text-muted">
-                                        The bank's ID for the overdraft facility. Tracked automatically for limit updates.
+                                        The core banking system's ID for this facility, assigned when the limit is first
+                                        set. Tracked automatically for limit updates.
                                     </small>
                                 </div>
                             </div>
+
+                            </div><!-- /supplierFields -->
 
                             <hr/>
 
@@ -201,7 +275,8 @@
                                 </div>
                             </div>
 
-                            <!-- Debtor limit -->
+                            <!-- Debtor limit — shown once the debtor toggle is on -->
+                            <div id="debtorFields" th:classappend="${client.invoiceDiscountingDebtorEnabled} ? '' : 'd-none'">
                             <div class="row mb-4">
                                 <label class="col-sm-4 col-form-label form-label" for="discountingDebtorLimit">
                                     Debtor Limit (USD)
@@ -218,6 +293,7 @@
                                     </small>
                                 </div>
                             </div>
+                            </div><!-- /debtorFields -->
 
                             <div class="d-flex justify-content-end"
                                  sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_LIMITS_MANAGE')">
@@ -237,16 +313,138 @@
                 </div>
             </div>
         </div>
+
+        <!-- Wider than the configuration card above (col-lg-10 vs col-lg-8), like the Profile Access
+             list under the corporate user page: four columns with a date and a button need the room,
+             and at col-lg-8 beside an open sidebar every cell wrapped to three lines. -->
+        <div class="row justify-content-center">
+            <div class="col-lg-10">
+                <!-- Approved suppliers — the anchor's list, rendered only once the corporate is a debtor.
+                     Enabling the debtor toggle above and saving reloads the page with this card in place.
+                     The list is captured BEFORE the suppliers are set up: it gates which debtors a
+                     supplier may submit against, and seeds the supplier's own rates when credit sets it up. -->
+                <div id="approvedSuppliersSection" class="card mt-3 mt-lg-5"
+                     th:if="${client.invoiceDiscountingDebtorEnabled}">
+                    <div class="card-header card-header-content-md-between">
+                        <h4 class="card-title">Approved Suppliers</h4>
+                        <button type="button" id="addSupplierBtn" class="btn btn-sm btn-soft-success"
+                                data-bs-toggle="modal" data-bs-target="#addSupplierModal"
+                                sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_LIMITS_MANAGE')">
+                            <i class="bi-building-add me-2"></i>Add supplier
+                        </button>
+                    </div>
+                    <div class="card-body pb-0">
+                        <p class="text-muted fs-6 mb-3">
+                            The suppliers this debtor accepts invoices from. A supplier can only submit against a debtor
+                            that lists them; the suggested rates pre-fill the supplier's own pricing when it is set up.
+                        </p>
+                    </div>
+                    <!-- The table is a direct child of the card (the list-page idiom), NOT inside .card-body:
+                         on a phone the body padding plus the card-line padding left the value column ~50px,
+                         and "12.00% p.a. · 2.50% fee" broke into seven lines. No sideways-scroll wrapper on
+                         purpose: four columns fit the card at every width, and below md the shared mobile
+                         layer reflows the rows into cards. -->
+                        <table id="approvedSuppliersTable"
+                               class="table table-hover table-borderless table-thead-bordered table-align-middle card-table w-100">
+                            <thead class="thead-light">
+                            <tr>
+                                <!-- Four columns, short headers: the card is col-lg-8 (~550px beside an open
+                                     sidebar) and below md every header becomes a card line label that must
+                                     leave room for its value. -->
+                                <th style="width: 28%">Supplier</th>
+                                <th style="width: 32%">Suggested Rates</th>
+                                <th style="width: 24%">Added</th>
+                                <th style="width: 16%">Actions</th>
+                            </tr>
+                            </thead>
+                            <tbody id="approvedSuppliersTableBody">
+                            <tr>
+                                <td colspan="4" class="text-center text-muted py-4">Loading approved suppliers…</td>
+                            </tr>
+                            </tbody>
+                        </table>
+                </div>
+            </div>
+        </div>
     </div>
+
+    <!-- Add supplier modal. Page level, not inside the card grid — a modal nested in a card inherits its
+         stacking and clipping. Rendered with the card, on the same condition. -->
+    <div class="modal fade" id="addSupplierModal" tabindex="-1" aria-labelledby="addSupplierModalLabel"
+         aria-hidden="true" th:if="${client.invoiceDiscountingDebtorEnabled}">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="addSupplierForm" class="needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h4 class="modal-title" id="addSupplierModalLabel">Add an approved supplier</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body pb-0">
+                        <div class="mb-4">
+                            <label class="form-label" for="supplierSelect">Supplier</label>
+                            <select class="form-select" id="supplierSelect" required>
+                                <option value="">Choose a corporate…</option>
+                            </select>
+                            <div class="invalid-feedback" id="supplierSelectError"></div>
+                            <small class="form-text text-muted">
+                                Any active corporate client. It does not need to be set up as a supplier yet.
+                            </small>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label" for="suggestedDiscountRate">Suggested Discount Rate (% p.a.)</label>
+                            <div class="input-group">
+                                <input class="form-control" type="number" min="0" step="0.01"
+                                       id="suggestedDiscountRate" placeholder="e.g. 12.00">
+                                <span class="input-group-text">% p.a.</span>
+                            </div>
+                            <div class="invalid-feedback" id="suggestedDiscountRateError"></div>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label" for="suggestedFeeRate">Suggested Processing Fee (%)</label>
+                            <div class="input-group">
+                                <input class="form-control" type="number" min="0" step="0.01"
+                                       id="suggestedFeeRate" placeholder="e.g. 2.50">
+                                <span class="input-group-text">%</span>
+                            </div>
+                            <div class="invalid-feedback" id="suggestedFeeRateError"></div>
+                            <small class="form-text text-muted">
+                                Both rates are optional — the debtor's suggestion, used only to pre-fill the
+                                supplier's pricing when credit sets the supplier up.
+                            </small>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <div class="d-flex justify-content-end gap-3 ms-auto">
+                            <button id="addSupplierCancelBtn" type="button" class="btn btn-white" data-bs-dismiss="modal"
+                                    aria-label="Close">Cancel
+                            </button>
+                            <button id="addSupplierSubmitBtn" type="submit" class="btn btn-primary">Add supplier</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Confirmation Dialog — used by confirmationPrompt() when removing a supplier from the list -->
+    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
 </div>
 
 <section layout:fragment="optional">
     <script th:src="@{/js/controllers/backoffice/onboarding/change-request-common.js}"></script>
     <script th:src="@{/js/controllers/backoffice/onboarding/client-change-banner.js}"></script>
+    <!-- moment: list dates are rendered client-side in the app's standard format -->
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <!-- Tom Select turns the supplier picker into a type-to-search dropdown — the list is every corporate
+         client, unusable as a plain scroll-through select. CSS is loaded globally in layout.html. -->
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
     <script th:inline="javascript">
         var clientId = /*[[${client.id}]]*/ '';
     </script>
     <script th:src="@{/js/controllers/backoffice/corporate-invoice-discounting.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/approved-suppliers.js}"></script>
 </section>
 </body>
 </html>

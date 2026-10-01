@@ -98,7 +98,8 @@ const setup = {
     initializeComponents: () => {
         HSBsDropdown.init();
         HSCore.components.HSTomSelect.init('.js-select')
-        new HSStepForm('.js-step-form', {
+        // wrapped so a jump back through the progress stepper also runs onPrevStep (helper.js)
+        new HSStepForm('.js-step-form', stepFormDirectionAware('.js-step-form', {
             validator: HSBsValidation.init('.js-validate'),
             finish: () => {
                 document.getElementById("transferStepFormProgress").style.display = 'none'
@@ -136,7 +137,7 @@ const setup = {
                 authSpinnerText.text("");
                 helper.scrollToTop();
             }
-        });
+        }));
 
         tranAmountInput.on('input', function () {
             let value = $(this).val();

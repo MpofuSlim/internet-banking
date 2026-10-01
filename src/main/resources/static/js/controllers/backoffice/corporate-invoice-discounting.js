@@ -1,6 +1,6 @@
 let invoiceDiscountingForm, saveBtn;
 let supplierEnabledCheckbox, supplierLimitInput, debtorEnabledCheckbox, debtorLimitInput;
-let bankClientIdInput, supplierLimitExpiryInput;
+let bankClientIdInput, bankFacilityAccountInput, supplierLimitExpiryInput;
 let discountRateInput, feeRateInput;
 
 const fieldMap = {
@@ -9,6 +9,7 @@ const fieldMap = {
     'invoiceDiscountingDebtorEnabled': 'invoiceDiscountingDebtorEnabled',
     'discountingDebtorLimit': 'discountingDebtorLimit',
     'bankClientId': 'bankClientId',
+    'bankFacilityAccount': 'bankFacilityAccount',
     'discountingDiscountRate': 'discountingDiscountRate',
     'discountingFeeRate': 'discountingFeeRate'
 };
@@ -29,6 +30,15 @@ const setup = {
         debtorEnabledCheckbox = $('#invoiceDiscountingDebtorEnabled');
         debtorLimitInput = $('#discountingDebtorLimit');
         bankClientIdInput = $('#bankClientId');
+        bankFacilityAccountInput = $('#bankFacilityAccount');
+        // core-banking identifiers are digits: drop anything else as it is typed or pasted, so the
+        // "digits only" validation below is a backstop rather than the first thing the user hears
+        bankClientIdInput.add(bankFacilityAccountInput).on('input', function () {
+            const digits = this.value.replace(/\D/g, '');
+            if (digits !== this.value) {
+                this.value = digits;
+            }
+        });
         discountRateInput = $('#discountingDiscountRate');
         feeRateInput = $('#discountingFeeRate');
     },
@@ -52,10 +62,13 @@ const setup = {
 
         supplierEnabledCheckbox.on('change', function () {
             $(this).siblings('.toggle-label').text(this.checked ? 'Enabled' : 'Disabled');
+            // the supplier's settings only mean something once it is one
+            toggleElementVisibility('supplierFields', this.checked);
         });
 
         debtorEnabledCheckbox.on('change', function () {
             $(this).siblings('.toggle-label').text(this.checked ? 'Enabled' : 'Disabled');
+            toggleElementVisibility('debtorFields', this.checked);
         });
     }
 };
@@ -87,6 +100,16 @@ const events = {
             return;
         }
 
+        // ...and the account the payouts come out of. Mirrors the server guard, which is the one that counts.
+        if (supplierEnabledCheckbox.is(':checked') && !bankFacilityAccountInput.val().trim()) {
+            showFieldError('bankFacilityAccount', 'Facility account is required when enabled as a supplier');
+            return;
+        }
+        if (bankFacilityAccountInput.val().trim() && !/^\d+$/.test(bankFacilityAccountInput.val().trim())) {
+            showFieldError('bankFacilityAccount', 'Facility account must be digits only');
+            return;
+        }
+
         const parseOptionalNumber = (raw) => (raw === null || raw === undefined || String(raw).trim() === '')
             ? null : Number(raw);
 
@@ -97,6 +120,7 @@ const events = {
             invoiceDiscountingDebtorEnabled: debtorEnabledCheckbox.is(':checked'),
             discountingDebtorLimit: parseOptionalNumber(debtorLimitInput.val()),
             bankClientId: bankClientIdInput.val().trim() || null,
+            bankFacilityAccount: bankFacilityAccountInput.val().trim() || null,
             discountingDiscountRate: parseOptionalNumber(discountRateInput.val()),
             discountingFeeRate: parseOptionalNumber(feeRateInput.val())
         };

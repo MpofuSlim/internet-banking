@@ -98,6 +98,10 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				// the same initiator gate as a transfer — an approve-only user must be refused on a
 				// direct POST, and without this line the gate below never runs for it.
 				|| Action.ZIMRA_REGISTRATION == actionRequest.getAction())) {
+			// INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION is deliberately NOT listed: nobody initiates it from
+			// a request. The service queues it in-process, in the supplier's FINAL approver's session, when
+			// that leg completes — and that approver need not hold INITIATE_TRANSACTION (an approve-only
+			// signatory is the common case). The service marks it systemInitiated for the same reason.
 
 			boolean isClientInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
 					&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));
@@ -356,6 +360,17 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT -> {
 				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.CORPORATE_ACCOUNTS_MANAGE)) &&
 						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN))) {
+					return ActionResponseDto.builder()
+							.responseCode(ResponseCodes.FORBIDDEN)
+							.responseDescription("User unauthorized for requested action")
+							.build();
+				}
+			}
+			// The debtor's own users only — its transaction approvers or a CONFIRM_INVOICE holder
+			// (isClientApprover). No back office arm: the bank has its own review leg after this one,
+			// and a bank officer confirming on the anchor's behalf would collapse the two.
+			case INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION -> {
+				if (!isClientApprover) {
 					return ActionResponseDto.builder()
 							.responseCode(ResponseCodes.FORBIDDEN)
 							.responseDescription("User unauthorized for requested action")
@@ -699,13 +714,20 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 	/**
 	 * A client user's authority to decide {@code action}. Every client-side action is decided under
-	 * APPROVE_TRANSACTION, except a self-service one (see below). ROLE_CLIENT is the base membership and
-	 * is always required alongside.
+	 * APPROVE_TRANSACTION. The debtor's confirmation of a supplier's invoice is decided by the
+	 * company's transaction approvers too (the business's ask: whoever can authorise a payment can
+	 * confirm an invoice) OR by a holder of CONFIRM_INVOICE — the narrower grant for a user who
+	 * vouches for invoices without authority over the company's own payments. ROLE_CLIENT is the base
+	 * membership and is always required alongside.
 	 */
 	private static boolean isClientApprover(Action action) {
 
 		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))) {
 			return false;
+		}
+		var approver = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION));
+		if (Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION == action) {
+			return approver || WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE));
 		}
 		// A self-service action is confirmed by the person who captured it, and capture needs INITIATE —
 		// so INITIATE is the deciding authority too. initiateActionApproval runs this BEFORE it mints the
@@ -713,7 +735,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		if (isSelfServiceAction(action)) {
 			return WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));
 		}
-		return WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION));
+		return approver;
 	}
 
 	/**

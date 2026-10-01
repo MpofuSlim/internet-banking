@@ -400,6 +400,20 @@ public class WebUtil {
         return Objects.isNull(date) ? "" : date.format(EMAIL_DATE_FORMAT);
     }
 
+    /**
+     * A percentage rate for display: at least two decimals, and no trailing zeros past them — 12.0000 reads
+     * "12.00", 12.3750 reads "12.375". Rates are stored to four decimals, and a raw BigDecimal in a template
+     * prints every one of them. Null stays null so a template's own fallback still applies.
+     */
+    public static String formatRate(BigDecimal rate) {
+
+        if (Objects.isNull(rate)) {
+            return null;
+        }
+        var stripped = rate.stripTrailingZeros();
+        return (stripped.scale() < 2 ? stripped.setScale(2) : stripped).toPlainString();
+    }
+
     public static String formatAmount(BigDecimal amount, String currency) {
 
         if (!Objects.isNull(amount)) {

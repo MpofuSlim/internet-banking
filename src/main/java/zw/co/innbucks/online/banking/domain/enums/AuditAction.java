@@ -121,6 +121,13 @@ public enum AuditAction {
 	INVOICE_DISCOUNTING_VERIFIED(TRANSACTION),
 	INVOICE_DISCOUNTING_REJECTED(TRANSACTION),
 	INVOICE_DISCOUNTING_CANCELLED(TRANSACTION),
+	// The debtor's (anchor's) confirmation leg, between the supplier's approval and the bank's review.
+	// REQUESTED is published by the service when the leg opens (or is refused by the debtor's approval
+	// rules); the three decisions are audited centrally by ApprovalDelegator via ApprovalAuditActions.
+	INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION_REQUESTED(TRANSACTION),
+	INVOICE_DISCOUNTING_DEBTOR_CONFIRMED(TRANSACTION),
+	INVOICE_DISCOUNTING_DEBTOR_VERIFIED(TRANSACTION),
+	INVOICE_DISCOUNTING_DEBTOR_DECLINED(TRANSACTION),
 	INVOICE_DISCOUNTING_BANK_REVIEWED(TRANSACTION),
 	INVOICE_DISCOUNTING_BANK_APPROVED(TRANSACTION),
 	INVOICE_DISCOUNTING_BANK_REJECTED(TRANSACTION),
@@ -133,6 +140,11 @@ public enum AuditAction {
 	/** The bank's supplier/debtor enablement or credit-limit configuration for a client changed —
 	 *  it changes who may borrow and how much, so the change itself must leave a record. */
 	INVOICE_DISCOUNTING_CONFIG_CHANGED(SYSTEM),
+	/** A supplier joined or left an anchor's approved supplier list. The list gates which supplier may
+	 *  draw against which debtor, so a change to it is a change to who may borrow — recorded like the
+	 *  facility configuration above. */
+	INVOICE_DISCOUNTING_ANCHOR_SUPPLIER_ADDED(SYSTEM),
+	INVOICE_DISCOUNTING_ANCHOR_SUPPLIER_REMOVED(SYSTEM),
 
 	// ----- service requests -----
 	SERVICE_REQUEST_INITIATED(AuditCategory.SERVICE_REQUEST),

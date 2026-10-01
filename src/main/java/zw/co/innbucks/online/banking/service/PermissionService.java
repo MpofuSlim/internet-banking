@@ -12,13 +12,14 @@ import java.util.Set;
 
 public interface PermissionService extends JpaCrudService<Permission> {
 
-	/** The five capabilities a client user can be granted, as the UI posts them (no ROLE_CLIENT_ prefix). */
+	/** The capabilities a client user can be granted, as the UI posts them (no ROLE_CLIENT_ prefix). */
 	Set<String> VALID_CLIENT_PERMISSION_SUFFIXES = Set.of(
 			"ACCOUNT_BALANCE",
 			"ACCOUNT_STATEMENT",
 			"INITIATE_TRANSACTION",
 			"APPROVE_TRANSACTION",
-			"VIEW_TRANSACTIONS"
+			"VIEW_TRANSACTIONS",
+			"CONFIRM_INVOICE"
 	);
 
 	Optional<Permission> getPermissionByName(SystemPermission permission);

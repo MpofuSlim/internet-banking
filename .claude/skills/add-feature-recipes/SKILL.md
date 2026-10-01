@@ -20,7 +20,7 @@ description: Step-by-step recipes for adding a new transaction type, approval ac
 
 ## Adding a New Approval Action
 0. **Map it in `audit/ApprovalAuditActions.java`** (resource type + approved/verified/rejected audit actions), or its approvals are NEVER recorded — a silent hole in the audit trail. `ApprovalAuditActionsTest` fails the build if you forget. The rest of its lifecycle (initiated / cancelled / completed / failed) is the service's own job — see Auditing Any New Feature.
-1. Add enum value to `Action` in `domain/enums/Action.java` (current: `AUTH, TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, ADD_BENEFICIARY, STANDING_ORDER, SERVICE_REQUEST_BATCH, STP_MESSAGE_RESUBMIT, INVOICE_DISCOUNTING, STP_MESSAGE_REPAIR, STP_MESSAGE_REPROCESS, CLIENT_ONBOARDING, CLIENT_MAINTENANCE, ZIMRA_REGISTRATION`)
+1. Add enum value to `Action` in `domain/enums/Action.java` (current: `AUTH, TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, ADD_BENEFICIARY, STANDING_ORDER, SERVICE_REQUEST_BATCH, STP_MESSAGE_RESUBMIT, INVOICE_DISCOUNTING, INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION, STP_MESSAGE_REPAIR, STP_MESSAGE_REPROCESS, CLIENT_ONBOARDING, CLIENT_MAINTENANCE, ZIMRA_REGISTRATION`)
 2. Create entity class with approval-required fields
 3. Build a `QueuedAction` and call `AuthorizationService.initiateAction(...)` (amount-aware overload if the action carries a value) — see Approval Workflow Integration. Then wire EVERY engine site in `AuthorizationServiceImpl` that applies — a miss fails silently, never at compile time:
    - `initiateActionInternal`'s hardcoded action list — GATES whether the initiator permission check runs at all (list it, or the URL matchers are the only gate)

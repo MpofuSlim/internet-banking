@@ -132,4 +132,58 @@ class InvoiceRepositoryTest {
 
 		assertThat(results.getContent()).extracting(Invoice::getInvoiceNumber).containsExactly("INV-001");
 	}
+
+	/**
+	 * The DEBTOR's reads: scoped by debtorParticipantId exactly as the supplier's are by clientId, so the
+	 * anchor's confirmation pages can never be pointed at another debtor's invoice by id.
+	 */
+	@Test
+	void debtorReadsAreScopedToTheDebtor() {
+
+		var mine = persistInvoice("INV-001", "ABC Holdings", "Probrands", "IBZ001", InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+		persistInvoice("INV-002", "Glowify", "Probrands", "IBZ002", InvoiceStatus.APPROVED);
+
+		assertThat(invoiceRepository.findFirstByIdAndDebtorParticipantId(mine.getId(), "debtor-1")).isPresent();
+		assertThat(invoiceRepository.findFirstByIdAndDebtorParticipantId(mine.getId(), "debtor-2")).isEmpty();
+
+		assertThat(invoiceRepository.findAllByDebtorParticipantId("debtor-1", PageRequest.of(0, 10)).getTotalElements())
+				.isEqualTo(2);
+		assertThat(invoiceRepository.findAllByDebtorParticipantId("debtor-2", PageRequest.of(0, 10)).getTotalElements())
+				.isZero();
+		// the debtor searches by the SUPPLIER's name (the supplier searches by the debtor's)
+		assertThat(invoiceRepository.searchByDebtorParticipantId("debtor-1", "glow", PageRequest.of(0, 10)).getContent())
+				.extracting(Invoice::getInvoiceNumber).containsExactly("INV-002");
+		assertThat(invoiceRepository.countByDebtorParticipantIdAndStatus("debtor-1", InvoiceStatus.PENDING_DEBTOR_APPROVAL))
+				.isEqualTo(1);
+	}
+
+	/**
+	 * Neither the anchor nor the bank sees an invoice before the supplier's own approval chain has
+	 * finished: INITIATED / PARTIALLY_APPROVED rows are invisible to both lists and to the anchor's
+	 * read by id, and a cancellation from before the debtor leg opened stays invisible while one from
+	 * after it (supplierApprovedAt stamped) shows. The one JPQL fragment serves every one of these.
+	 */
+	@Test
+	void anchorAndBankSeeOnlyWhatHasLeftTheSupplier() {
+
+		var withSupplier = persistInvoice("INV-001", "ABC Holdings", "Probrands", "IBZ001", InvoiceStatus.INITIATED);
+		persistInvoice("INV-002", "ABC Holdings", "Probrands", "IBZ002", InvoiceStatus.PARTIALLY_APPROVED);
+		var withAnchor = persistInvoice("INV-003", "ABC Holdings", "Probrands", "IBZ003", InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+		persistInvoice("INV-004", "ABC Holdings", "Probrands", "IBZ004", InvoiceStatus.CANCELLED);
+		var cancelledLater = persistInvoice("INV-005", "ABC Holdings", "Probrands", "IBZ005", InvoiceStatus.CANCELLED);
+		cancelledLater.setSupplierApprovedAt(java.time.LocalDateTime.now());
+		invoiceRepository.save(cancelledLater);
+		var legacyDisbursed = persistInvoice("INV-006", "ABC Holdings", "Probrands", "IBZ006", InvoiceStatus.DISBURSED);
+
+		var anchorSees = invoiceRepository.findAllByDebtorParticipantId("debtor-1", PageRequest.of(0, 10)).getContent();
+		assertThat(anchorSees).extracting(Invoice::getInvoiceNumber)
+				.containsExactlyInAnyOrder("INV-003", "INV-005", "INV-006");
+		assertThat(invoiceRepository.findVisibleByIdAndDebtorParticipantId(withSupplier.getId(), "debtor-1")).isEmpty();
+		assertThat(invoiceRepository.findVisibleByIdAndDebtorParticipantId(withAnchor.getId(), "debtor-1")).isPresent();
+
+		var bankSees = invoiceRepository.searchBackOffice(null, null, null, null, PageRequest.of(0, 10)).getContent();
+		assertThat(bankSees).extracting(Invoice::getInvoiceNumber)
+				.containsExactlyInAnyOrder("INV-003", "INV-005", "INV-006");
+		assertThat(legacyDisbursed.getSupplierApprovedAt()).as("legacy rows carry no marker yet are visible").isNull();
+	}
 }

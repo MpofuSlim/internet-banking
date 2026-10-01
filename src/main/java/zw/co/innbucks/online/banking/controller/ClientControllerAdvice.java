@@ -13,6 +13,7 @@ import zw.co.innbucks.online.banking.repository.ParticipantRepository;
 import zw.co.innbucks.online.banking.repository.UserProfileAccessRepository;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.service.InvoiceDiscountingFacilityService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.Map;
@@ -32,6 +33,9 @@ public class ClientControllerAdvice {
 
 	@Autowired
 	private ParticipantRepository participantRepository;
+
+	@Autowired
+	private InvoiceDiscountingFacilityService facilityService;
 
 	@Autowired
 	private UserProfileAccessRepository userParticipantLinkRepository;
@@ -71,7 +75,7 @@ public class ClientControllerAdvice {
 
 	// Whether this client is enabled as a discounting supplier. Gates the Invoice Discounting nav entry,
 	// which sits behind BOTH this and ClientFeature.INVOICE_DISCOUNTING — the same two layers the page
-	// guard applies, so a visible link and a reachable page can never disagree. Read from the participant
+	// guard applies, so a visible link and a reachable page can never disagree. Read from the facility
 	// rather than the principal on purpose: the principal is built at login, and the credit team enabling
 	// a supplier mid-session must not leave that client staring at a menu with no way in until they next
 	// sign out. Hiding is presentation only; ClientInvoiceDiscountingController refuses regardless.
@@ -80,9 +84,32 @@ public class ClientControllerAdvice {
 		var auth = SecurityContextHolder.getContext().getAuthentication();
 		if (auth == null || !(auth.getPrincipal() instanceof AuthenticatedUser user)) return false;
 		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))) return false;
-		return participantRepository.findById(user.getParticipantId())
-				.map(zw.co.innbucks.online.banking.domain.model.Participant::isInvoiceDiscountingSupplierEnabled)
-				.orElse(false);
+		return facilityService.isSupplierEnabled(user.getParticipantId());
+	}
+
+	/**
+	 * The debtor-side twin of the above: shows the anchor its "Supplier Invoices" entry. Same live read,
+	 * AND only for a user who may act there — the pages are for the people who confirm, so a user who
+	 * cannot has nothing to do on them (business, 2026-09-17). The controllers refuse regardless.
+	 */
+	@ModelAttribute("isInvoiceDiscountingDebtor")
+	public boolean isInvoiceDiscountingDebtor() {
+		var auth = SecurityContextHolder.getContext().getAuthentication();
+		if (auth == null || !(auth.getPrincipal() instanceof AuthenticatedUser user)) return false;
+		if (!canConfirmInvoices()) return false;
+		return facilityService.isDebtorEnabled(user.getParticipantId());
+	}
+
+	/**
+	 * Who may confirm a supplier's invoice at the anchor: the company's transaction approvers, or a
+	 * holder of the narrower CONFIRM_INVOICE — the same rule the approval engine applies
+	 * ({@code AuthorizationServiceImpl.isClientApprover}). Shared by the menu and both confirmation
+	 * controllers so the link and the page can never disagree.
+	 */
+	public static boolean canConfirmInvoices() {
+		return WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
+				&& (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION))
+						|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE)));
 	}
 
 	/**

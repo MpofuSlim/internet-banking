@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.service.DebtorSupplierService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
@@ -39,6 +40,7 @@ public class BackOfficeClientController {
 	protected final     BeneficiaryMapper  beneficiaryMapper;
 	protected final     StandingOrderMapper standingOrderMapper;
 	protected final     ClientFeatureService    clientFeatureService;
+	protected final     DebtorSupplierService   debtorSupplierService;
 	public static final String             NUMBER_OF_CORPORATES_TAG = "numberOfCorporates";
 	public static final String             NUMBER_OF_INDIVIDUALS_TAG = "numberOfIndividuals";
 
@@ -131,6 +133,12 @@ public class BackOfficeClientController {
 
 		var modelView = new ModelAndView("backoffice/client/corporate-invoice-discounting");
 		mapClient(corporateId, modelView);
+
+		// The rates each anchor suggested for THIS corporate as a supplier. The form pre-fills its own
+		// rate fields from the first one only while the supplier has no rates of its own, and names the
+		// anchor beside the field so credit knows the figure is a suggestion, not a saved price.
+		modelView.addObject("listingDebtors", debtorSupplierService.getListingDebtorNames(corporateId));
+		modelView.addObject("supplierRateSuggestions", debtorSupplierService.getRateSuggestions(corporateId));
 		return modelView;
 	}
 

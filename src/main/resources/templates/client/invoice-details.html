@@ -69,6 +69,10 @@
                                       th:if="${invoice.status.name() eq 'PARTIALLY_APPROVED'}">
                                     <span class="legend-indicator bg-primary"></span>PARTIALLY APPROVED
                                 </span>
+                                <span class="badge bg-soft-warning text-warning ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'PENDING_DEBTOR_APPROVAL'}">
+                                    <span class="legend-indicator bg-warning"></span>AWAITING DEBTOR CONFIRMATION
+                                </span>
                                 <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
                                       th:if="${invoice.status.name() eq 'APPROVED'}">
                                     <span class="legend-indicator bg-info"></span>APPROVED - PENDING BANK REVIEW
@@ -81,13 +85,12 @@
                                       th:if="${invoice.status.name() eq 'PENDING_BANK_APPROVAL'}">
                                     <span class="legend-indicator bg-info"></span>PENDING BANK APPROVAL
                                 </span>
+                                <!-- One state from the bank's approval until the money lands: the in-flight
+                                     payout (SUBMITTED) and a payout being re-driven (PROCESSING_PAYOUT) are
+                                     the bank's business. Same words as invoices.js. -->
                                 <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
-                                      th:if="${invoice.status.name() eq 'BANK_APPROVED'}">
-                                    <span class="legend-indicator bg-success"></span>BANK APPROVED
-                                </span>
-                                <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
-                                      th:if="${invoice.status.name() eq 'SUBMITTED'}">
-                                    <span class="legend-indicator bg-success"></span>SUBMITTED FOR DISCOUNTING
+                                      th:if="${invoice.status.name() eq 'BANK_APPROVED' or invoice.status.name() eq 'SUBMITTED' or invoice.clientDisplayStatus eq 'PROCESSING_PAYOUT'}">
+                                    <span class="legend-indicator bg-success"></span>BANK APPROVED - PENDING DISBURSEMENT
                                 </span>
                                 <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
                                       th:if="${invoice.status.name() eq 'DISBURSED'}">
@@ -113,10 +116,6 @@
                                      InvoiceMapper): bank-approved with the payout being re-driven is an
                                      in-flight state, not an alarm; a submission that never queued is a
                                      failure THEY can act on (resubmit). BO keeps NEEDS ATTENTION. -->
-                                <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
-                                      th:if="${invoice.clientDisplayStatus eq 'PROCESSING_PAYOUT'}">
-                                    <span class="legend-indicator bg-info"></span>PROCESSING PAYOUT
-                                </span>
                                 <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
                                       th:if="${invoice.clientDisplayStatus eq 'SUBMISSION_FAILED'}">
                                     <span class="legend-indicator bg-danger"></span>SUBMISSION FAILED
@@ -189,7 +188,7 @@
                                         <div class="row gy-3">
                                             <div class="col-6">
                                                 <span class="text-muted small d-block mb-1">Discount Rate</span>
-                                                <span th:text="${invoice.discountRate + '% p.a.' + (invoice.tenorDays != null ? ' over ' + invoice.tenorDays + ' days' : '')}"></span>
+                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatRate(invoice.discountRate) + '% p.a.' + (invoice.tenorDays != null ? ' over ' + invoice.tenorDays + ' days' : '')}"></span>
                                             </div>
                                             <div class="col-6" th:if="${invoice.feeAmount != null}">
                                                 <span class="text-muted small d-block mb-1">Processing Fee</span>
@@ -205,12 +204,51 @@
                                                 <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.discountAmount, invoice.currency?.name())}"></span>
                                             </div>
                                             <div class="col-6" th:if="${invoice.netAmount != null}">
-                                                <span class="text-muted small d-block mb-1">Estimated Net Proceeds</span>
+                                                <span class="text-muted small d-block mb-1">Estimated Payout</span>
                                                 <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.netAmount, invoice.currency?.name())}"></span>
                                                 <span class="badge bg-soft-secondary text-secondary ms-1">Indicative</span>
                                             </div>
                                         </div>
                                     </li>
+                                </ul>
+                            </th:block>
+
+                            <!-- The payout as the bank actually made it (D4): what it sanctioned, the charge it
+                                 deducted, and what reached the settlement account. Shown only once BR has
+                                 answered; the indicative block above stays as the quote it was. -->
+                            <th:block th:if="${invoice.bankAvailableBalance != null or invoice.bankApprovedLimit != null or invoice.bankChargeAmount != null or invoice.bankNetDisbursementAmount != null}">
+                                <small class="text-cap mb-2">Payout</small>
+                                <ul class="list-group mb-4">
+                                    <li class="list-group-item text-dark">
+                                        <div class="row gy-3">
+                                            <div class="col-6" th:if="${invoice.bankApprovedLimit != null}">
+                                                <span class="text-muted small d-block mb-1">Sanctioned</span>
+                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.bankApprovedLimit, invoice.currency?.name())}"></span>
+                                            </div>
+                                            <div class="col-6">
+                                                <span class="text-muted small d-block mb-1">Charge Deducted</span>
+                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.bankChargeAmount != null ? invoice.bankChargeAmount : (invoice.bankAvailableBalance != null ? invoice.amount.subtract(invoice.bankAvailableBalance) : null), invoice.currency?.name())}"></span>
+                                            </div>
+                                        </div>
+                                    </li>
+                                    <!-- Before the transfer the figure is what the bank sanctioned NET of its charge —
+                                         the amount BR-int moves (NetDisbursementAmount). The account balance is only the
+                                         v2 fallback: v3 returned it as 0.00 on a live sanction (2026-09-22), which read
+                                         as "To Be Transferred USD 0.00". No figure at all → no line, never a zero.
+                                         th:block carries the th:with: on one element th:if is evaluated first. -->
+                                    <th:block th:with="payout=${invoice.disbursedAmount != null ? invoice.disbursedAmount
+                                            : (invoice.bankNetDisbursementAmount != null ? invoice.bankNetDisbursementAmount
+                                            : (invoice.bankApprovedLimit != null and invoice.bankChargeAmount != null
+                                                ? invoice.bankApprovedLimit.subtract(invoice.bankChargeAmount)
+                                                : invoice.bankAvailableBalance))}">
+                                        <li class="list-group-item list-group-item-light text-dark"
+                                            th:if="${payout != null and payout.signum() > 0}">
+                                            <span class="text-muted small d-block mb-1"
+                                                  th:text="${invoice.disbursedAt != null ? 'Transferred' : 'To Be Transferred'}">Transferred</span>
+                                            <span class="h5 mb-0 d-block"
+                                                  th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(payout, invoice.currency?.name())}"></span>
+                                        </li>
+                                    </th:block>
                                 </ul>
                             </th:block>
 
@@ -236,13 +274,27 @@
                                         </div>
                                     </div>
                                 </li>
+                                <!-- The debtor's (anchor's) confirmation — its own leg between this company's
+                                     approvers and the bank. Names the debtor COMPANY only: who at the
+                                     debtor pressed the button is the debtor's business, not the supplier's
+                                     (the mapper's supplier copy already substitutes the company). -->
+                                <li class="list-group-item text-dark"
+                                    th:if="${invoice.debtorConfirmedBy != null and !invoice.debtorConfirmedBy.isEmpty()}">
+                                    <span class="text-muted small d-block mb-1">Debtor confirmation</span>
+                                    <span class="d-block" th:each="user : ${invoice.debtorConfirmedBy}">
+                                        <span th:text="${user}"></span>
+                                        <i class="bi-patch-check-fill text-success"
+                                           data-bs-toggle="tooltip" data-bs-placement="top"
+                                           aria-label="Confirmed" data-bs-original-title="Confirmed"></i>
+                                    </span>
+                                </li>
                                 <li class="list-group-item text-dark"
                                     th:if="${invoice.rejectedBy != null and !invoice.rejectedBy.isEmpty()}">
                                     <div class="row gy-3">
                                         <div class="col-6">
                                             <span class="text-muted small d-block mb-1">Rejected By</span>
-                                            <span class="d-block" th:each="user : ${invoice.rejectedBy}">
-                                                <span th:text="${user}"></span>
+                                            <span class="d-block" th:each="user, userStat : ${invoice.rejectedBy}">
+                                                <span th:text="${userStat.first and invoice.rejectedByParty != null and invoice.rejectedByParty.name() eq 'DEBTOR' ? 'Debtor: ' + user : user}"></span>
                                                 <i class="bi-patch-check-fill text-danger"
                                                    data-bs-toggle="tooltip" data-bs-placement="top"
                                                    aria-label="Rejected" data-bs-original-title="Rejected"></i>
@@ -251,7 +303,7 @@
                                         <div class="col-6"
                                              th:if="${invoice.rejectedReason != null and !invoice.rejectedReason.isEmpty()}">
                                             <span class="text-muted small d-block mb-1">Rejection Reason</span>
-                                            <span th:text="${invoice.rejectedReason}"></span>
+                                            <span th:text="${invoice.rejectedByParty != null and invoice.rejectedByParty.name() eq 'DEBTOR' ? 'Debtor: ' + invoice.rejectedReason : invoice.rejectedReason}"></span>
                                         </div>
                                     </div>
                                 </li>
@@ -335,6 +387,29 @@
                                            th:href="@{/invoice-discounting/new(from=${invoice.id})}">
                                             <i class="bi-arrow-clockwise"></i> Resubmit as new invoice
                                         </a>
+                                    </div>
+                                    <hr class="my-4">
+                                </div>
+                                <!-- While the debtor has it there is nothing for this company to approve, but
+                                     the initiator may still withdraw the invoice. -->
+                                <div id="debtorPendingDiv"
+                                     th:if="${invoice.status.name() eq 'PENDING_DEBTOR_APPROVAL'}">
+                                    <hr class="my-4">
+                                    <div class="alert alert-soft-info mb-3" role="status"
+                                         th:if="${invoice.responseCode eq '06'}">
+                                        The bank is correcting the debtor's approval set-up and will resend this
+                                        invoice for their confirmation. Nothing is needed from you.
+                                    </div>
+                                    <div class="alert alert-soft-info mb-3" role="status"
+                                         th:unless="${invoice.responseCode eq '06'}"
+                                         th:text="${'Waiting for ' + invoice.debtorName + ' to confirm this invoice. The bank reviews it once they have.'}">
+                                        Waiting for the debtor to confirm this invoice.
+                                    </div>
+                                    <div class="d-grid" th:if="${invoice.initiatedBy eq #authentication.getPrincipal().getId()}">
+                                        <button class="btn btn-soft-danger cancelBtn" type="button"
+                                                id="cancelBtn">
+                                            <i class="bi-x-octagon"></i> Cancel
+                                        </button>
                                     </div>
                                     <hr class="my-4">
                                 </div>

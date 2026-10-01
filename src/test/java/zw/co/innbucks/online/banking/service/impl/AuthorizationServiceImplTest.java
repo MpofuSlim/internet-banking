@@ -68,6 +68,12 @@ class AuthorizationServiceImplTest {
 	}
 
 	/**
+	 * The debtor's (anchor's) confirmation of a supplier's invoice is decided by the company's
+	 * transaction approvers (the business's rule: whoever can authorise a payment can confirm) OR by
+	 * a holder of the narrower CONFIRM_INVOICE permission, which never reaches the company's own
+	 * payments. Nobody else, and never the back office.
+	 */
+	/**
 	 * A corporate's own ZIMRA registration is self-service: forced to SIMPLE whatever the participant's
 	 * AuthType, confirmed by its initiator alone (INITIATE, not APPROVE, is the deciding authority) and
 	 * never by a colleague, an approver or the back office.
@@ -222,6 +228,118 @@ class AuthorizationServiceImplTest {
 					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
 
 			assertThat(result.getResponseCode()).isEqualTo("03");
+		}
+	}
+
+	@Nested
+	@DisplayName("debtor confirmation permission")
+	class DebtorConfirmation {
+
+		/** The business's rule: whoever can authorise the company's payments can confirm an invoice. */
+		@Test
+		void transactionApproverConfirmsAnInvoice() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION,
+					AuthType.BASIC, "supplier-initiator");
+			MockSecurityContext.setUserWithIdAndPermissions("anchor-signatory",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+		}
+
+		/** A viewer who can neither approve payments nor confirm invoices is refused. */
+		@Test
+		void aUserWithNeitherPermissionCannotConfirmAnInvoice() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION,
+					AuthType.BASIC, "supplier-initiator");
+			MockSecurityContext.setUserWithIdAndPermissions("anchor-viewer",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("unauthorized");
+			verify(actionService, never()).persistEvent(any());
+		}
+
+		@Test
+		void confirmInvoiceHolderConfirmsUnderTheDebtorsOwnRules() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION,
+					AuthType.BASIC, "supplier-initiator");
+			MockSecurityContext.setUserWithIdAndPermissions("anchor-confirmer",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE);
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+		}
+
+		/** A back office officer confirming on the anchor's behalf would collapse the debtor and bank legs. */
+		@Test
+		void backOfficeCannotConfirmOnTheDebtorsBehalf() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION,
+					AuthType.BASIC, "supplier-initiator");
+			MockSecurityContext.setUserWithIdAndPermissions("credit-officer",
+					SystemPermission.ROLE_ADMIN, SystemPermission.INVOICE_DISCOUNTING_APPROVE);
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+		}
+
+		/** Token issue is gated the same way as the decision, so the OTP never reaches the wrong holder. */
+		@Test
+		void tokenIssueNeedsTheSamePermission() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION,
+					AuthType.BASIC, "supplier-initiator");
+			MockSecurityContext.setUserWithIdAndPermissions("anchor-viewer",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			verify(tokenService, never()).generateAndSaveToken(any(), any(), anyInt());
+		}
+
+		/**
+		 * The leg is queued in the supplier's FINAL approver's session, who need not hold
+		 * INITIATE_TRANSACTION. System-initiated skips the initiator gate; the action must not be in
+		 * the gated list either, or the flag is the only thing keeping the hand-off working.
+		 */
+		@Test
+		void systemInitiatedConfirmationQueuesWithoutTheInitiatorPermission() {
+			MockSecurityContext.setUserWithIdAndPermissions("approve-only-signatory",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
+			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
+			when(participantService.get("debtor-1"))
+					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.BASIC)));
+			when(actionService.post(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			QueuedAction input = QueuedAction.builder()
+					.action(Action.INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION)
+					.status(ActionStatus.PENDING)
+					.resourceId("invoice-1")
+					.clientId("debtor-1")
+					.createdBy("supplier-initiator")
+					.systemInitiated(true)
+					.build();
+
+			ActionResponseDto result = service.initiateAction(input,
+					new java.math.BigDecimal("100.00"), zw.co.innbucks.core.dto.enums.Currency.USD);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			// the DEBTOR's rules, snapshotted from the debtor participant
+			assertThat(input.getAuthType()).isEqualTo(AuthType.BASIC);
 		}
 	}
 

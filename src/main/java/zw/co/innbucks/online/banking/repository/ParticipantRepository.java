@@ -36,26 +36,37 @@ public interface ParticipantRepository extends JpaCrudRepository<Participant> {
 			Pageable pageable
 	);
 
-	List<Participant> findAllByInvoiceDiscountingDebtorEnabledTrueOrderByNameAsc();
+	// --- Invoice-discounting roles. The flags live on InvoiceDiscountingFacility (idc_facilities); a
+	//     participant with no facility row is neither a supplier nor a debtor. ---
 
-	List<Participant> findAllByInvoiceDiscountingDebtorEnabledTrueAndIdNotOrderByNameAsc(String excludeId);
+	String SUPPLIERS = "p.id IN (SELECT f.participantId FROM InvoiceDiscountingFacility f "
+			+ "WHERE f.supplierEnabled = true AND f.deleted IS NULL)";
+	String DEBTORS = "p.id IN (SELECT f.participantId FROM InvoiceDiscountingFacility f "
+			+ "WHERE f.debtorEnabled = true AND f.deleted IS NULL)";
+	String NAME_OR_EMAIL_MATCHES = "(LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%')) "
+			+ "OR LOWER(p.email) LIKE LOWER(CONCAT('%', :search, '%')))";
 
-	List<Participant> findAllByInvoiceDiscountingSupplierEnabledTrueOrderByNameAsc();
+	@Query("SELECT p FROM Participant p WHERE " + DEBTORS + " ORDER BY p.name ASC")
+	List<Participant> findEnabledDebtors();
+
+	@Query("SELECT p FROM Participant p WHERE " + DEBTORS + " AND p.id <> :excludeId ORDER BY p.name ASC")
+	List<Participant> findEnabledDebtorsExcluding(@Param("excludeId") String excludeId);
+
+	@Query("SELECT p FROM Participant p WHERE " + SUPPLIERS + " ORDER BY p.name ASC")
+	List<Participant> findEnabledSuppliers();
 
 	// --- Paginated discounting role queries (for BO server-side DataTables) ---
 
-	Page<Participant> findAllByInvoiceDiscountingSupplierEnabledTrue(Pageable pageable);
+	@Query("SELECT p FROM Participant p WHERE " + SUPPLIERS)
+	Page<Participant> findEnabledSuppliers(Pageable pageable);
 
-	@Query("SELECT p FROM Participant p WHERE p.invoiceDiscountingSupplierEnabled = true " +
-			"AND (LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(p.email) LIKE LOWER(CONCAT('%', :search, '%')))")
+	@Query("SELECT p FROM Participant p WHERE " + SUPPLIERS + " AND " + NAME_OR_EMAIL_MATCHES)
 	Page<Participant> searchSuppliers(@Param("search") String search, Pageable pageable);
 
-	Page<Participant> findAllByInvoiceDiscountingDebtorEnabledTrue(Pageable pageable);
+	@Query("SELECT p FROM Participant p WHERE " + DEBTORS)
+	Page<Participant> findEnabledDebtors(Pageable pageable);
 
-	@Query("SELECT p FROM Participant p WHERE p.invoiceDiscountingDebtorEnabled = true " +
-			"AND (LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(p.email) LIKE LOWER(CONCAT('%', :search, '%')))")
+	@Query("SELECT p FROM Participant p WHERE " + DEBTORS + " AND " + NAME_OR_EMAIL_MATCHES)
 	Page<Participant> searchDebtors(@Param("search") String search, Pageable pageable);
 
 }

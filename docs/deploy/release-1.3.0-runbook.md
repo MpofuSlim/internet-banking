@@ -72,8 +72,8 @@ if in doubt, in any order.
   `SecurityConfigCoverageTest`. Widening `exposure.include` in config-vault does not widen access.
 
 NOT in 1.3.0 (on `develop`, ships in a later release, all dark in production): invoice discounting
-Round 3 and its two scripts `invoice-discounting-debtor-suppliers.sql` /
-`invoice-discounting-confirm-invoice-permission.sql`.
+Round 3 and its scripts (`invoice-discounting-confirm-invoice-permission.sql`, and the `idc-schema-*.sql`
+set that replaced `invoice-discounting-debtor-suppliers.sql` when the feature moved to its own tables).
 
 ## 2. SQL — per environment
 

@@ -217,17 +217,53 @@
                 <span class="nav-link-title">Service Requests</span>
               </a>
             </div>
-            <!-- Two gates, matching the page guard exactly: the type-level feature matrix AND this
-                 client's own supplier enablement. Without this entry an enabled supplier had no way to
-                 reach the feature at all except by typing the URL. -->
-            <div class="nav-item" sec:authorize="hasRole('ROLE_CLIENT')"
-                 th:if="${clientFeatures.INVOICE_DISCOUNTING and isInvoiceDiscountingSupplier}">
-              <a class="nav-link" th:href="@{/invoice-discounting}" data-placement="left"
+            <!-- Invoice Discounting groups the two sides a corporate can be on: My Invoices (it is a
+                 supplier, gated on its own supplier enablement) and Supplier Invoices (it is an anchor,
+                 gated on its debtor enablement — invoices suppliers raised against it, awaiting its
+                 confirmation). Both sit behind the type-level feature matrix, matching the page guards
+                 exactly. Batch Processing idiom: two entries show the collapsible group, a single entry
+                 collapses to one top-level link, none hides it all. -->
+            <!-- th:with on a wrapper, never on the element that reads it — th:if outranks th:with. -->
+            <th:block sec:authorize="hasRole('ROLE_CLIENT')"
+                      th:with="showMyInvoices=${clientFeatures.INVOICE_DISCOUNTING and isInvoiceDiscountingSupplier},
+                               showSupplierInvoices=${clientFeatures.INVOICE_DISCOUNTING and isInvoiceDiscountingDebtor}">
+            <div class="nav-item" th:if="${showMyInvoices or showSupplierInvoices}">
+              <a class="nav-link dropdown-toggle" th:if="${showMyInvoices and showSupplierInvoices}"
+                 href="#navbarClientInvoiceDiscountingMenu" role="button"
+                 data-bs-toggle="collapse" data-bs-target="#navbarClientInvoiceDiscountingMenu"
+                 th:attr="aria-expanded=${#strings.startsWith(servletPath, '/invoice-discounting') || #strings.startsWith(servletPath, '/invoice-confirmations')
+                 ? 'true' : 'false'}"
+                 th:classappend="${#strings.startsWith(servletPath, '/invoice-discounting') || #strings.startsWith(servletPath, '/invoice-confirmations')
+                    ? 'active':'collapsed'}"
+                 aria-controls="navbarClientInvoiceDiscountingMenu">
+                <i class="bi bi-receipt-cutoff nav-icon"></i>
+                <span class="nav-link-title">Invoice Discounting</span>
+              </a>
+              <div class="nav-collapse collapse" th:if="${showMyInvoices and showSupplierInvoices}"
+                   data-bs-parent="#navbarVerticalMenu"
+                   id="navbarClientInvoiceDiscountingMenu"
+                   th:classappend="${#strings.startsWith(servletPath, '/invoice-discounting') || #strings.startsWith(servletPath, '/invoice-confirmations') ? 'show':''}">
+                <a class="nav-link"
+                   th:classappend="${#strings.startsWith(servletPath, '/invoice-discounting') ? 'active':''}"
+                   th:href="@{/invoice-discounting}">My Invoices</a>
+                <a class="nav-link"
+                   th:classappend="${#strings.startsWith(servletPath, '/invoice-confirmations') ? 'active':''}"
+                   th:href="@{/invoice-confirmations}">Supplier Invoices</a>
+              </div>
+              <a class="nav-link" th:if="${showMyInvoices and not showSupplierInvoices}"
+                 th:href="@{/invoice-discounting}" data-placement="left"
                  th:classappend="${#strings.startsWith(servletPath, '/invoice-discounting') ? 'active':''}">
                 <i class="bi bi-receipt-cutoff nav-icon"></i>
                 <span class="nav-link-title">Invoice Discounting</span>
               </a>
+              <a class="nav-link" th:if="${showSupplierInvoices and not showMyInvoices}"
+                 th:href="@{/invoice-confirmations}" data-placement="left"
+                 th:classappend="${#strings.startsWith(servletPath, '/invoice-confirmations') ? 'active':''}">
+                <i class="bi bi-receipt-cutoff nav-icon"></i>
+                <span class="nav-link-title">Supplier Invoices</span>
+              </a>
             </div>
+            </th:block>
             <div class="nav-item">
               <a class="nav-link" th:href="@{/exchange-rates}" data-placement="left"
                  th:classappend="${servletPath == '/exchange-rates' ? 'active':''}">

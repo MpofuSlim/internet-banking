@@ -69,7 +69,8 @@ const setup = {
             });
         }
 
-        new HSStepForm('.js-step-form', {
+        // wrapped so a jump back through the progress stepper also runs onPrevStep (helper.js)
+        new HSStepForm('.js-step-form', stepFormDirectionAware('.js-step-form', {
             validator: HSBsValidation.init('.js-validate'),
             finish: () => {
                 document.getElementById("utilityStepFormProgress").style.display = 'none';
@@ -102,7 +103,7 @@ const setup = {
 
                 helper.scrollToTop();
             }
-        });
+        }));
 
         // OTP box wiring is handled by the shared initializeOtpEvents() (see $(document).ready).
         // The old bespoke handler here dumped an SMS-autofilled 6-digit code into box 1 on mobile

@@ -55,7 +55,9 @@ const setup = {
         });
 
         cancelBtn.click(function () {
-            confirmationPrompt(events.cancelInvoice, 'Cancel Invoice', 'Are you sure you want to cancel this invoice?');
+            confirmationPrompt(events.cancelInvoice, 'Cancel Invoice',
+                'Cancelling withdraws this invoice from discounting and frees the facility it was holding. '
+                + 'You can resubmit it as a new invoice later.');
         });
 
         rejectRequestForm.submit(function (event) {
@@ -147,6 +149,10 @@ const events = {
             success: function (response) {
                 if (isSuccessfulResponse(response)) {
                     helper.showSuccess('Invoice has been approved successfully');
+                    reloadPage();
+                } else if (response.responseCode === '003') {
+                    // the FINAL approval: the invoice now rests with the debtor for confirmation
+                    helper.showSuccess('Invoice approved and sent to the debtor for confirmation');
                     reloadPage();
                 } else if (response.responseCode === '01') {
                     helper.showSuccess(response.responseDescription || 'Invoice partially approved');
@@ -250,9 +256,9 @@ const helper = {
         authSpinnerText.text('');
         toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv',
             'noAuthDisplayDiv', 'authInputTextDiv', 'responseDisplayDiv', 'successImageDiv']);
-        toggleElementVisibility('processingDisplayDiv', true);
+        toggleElementsVisibility(['processingDisplayDiv', 'recourseTermsDisplayDiv'], true);
         toggleElementVisibility('errorImageDiv', true);
-        toggleElementVisibility('authFooter', true);
+        toggleElementsVisibility(['authFooter', 'authorizeBtn'], true);
         authorizeBtn.prop('disabled', true);
         approvalInitiated = false;
         approverRecourseTermsCheck.prop('checked', false);
@@ -292,6 +298,13 @@ const helper = {
         manageElementClass(authSpinnerText, 'text-danger', true);
         authSpinnerText.text(message);
         toggleElementVisibility('authSpinnerText', true);
+        // A refusal before approval even starts (the initiator approving their own invoice, an
+        // action that is no longer pending) leaves nothing to accept: keep the recourse terms and
+        // the Authorize button out of a dialog that has just said no.
+        if (!approvalInitiated) {
+            toggleElementVisibility('recourseTermsDisplayDiv');
+            toggleElementVisibility('authorizeBtn');
+        }
     },
 
     loadAttachments: () => {
@@ -335,8 +348,8 @@ const helper = {
             var row = $('<div class="' + rowClass + '"></div>')
                 .append('<i class="' + icon + ' fs-3 flex-shrink-0"></i>')
                 .append(details)
-                .append('<a class="btn btn-ghost-info btn-icon btn-sm flex-shrink-0 me-1" title="Preview" target="_blank" href="' + preview + '"><i class="bi-eye"></i></a>')
-                .append('<a class="btn btn-ghost-success btn-icon btn-sm flex-shrink-0" title="Download" href="' + download + '"><i class="bi-download"></i></a>');
+                .append('<a class="btn btn-ghost-info btn-icon btn-sm flex-shrink-0 me-1" title="Preview" aria-label="Preview document" target="_blank" href="' + preview + '"><i class="bi-eye"></i></a>')
+                .append('<a class="btn btn-ghost-success btn-icon btn-sm flex-shrink-0" title="Download" aria-label="Download document" href="' + download + '"><i class="bi-download"></i></a>');
             list.append(row);
         });
     }

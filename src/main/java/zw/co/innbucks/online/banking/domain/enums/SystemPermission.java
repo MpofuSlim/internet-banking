@@ -143,6 +143,15 @@ public enum SystemPermission {
 	ROLE_CLIENT_INITIATE_TRANSACTION("ROLE_CLIENT_INITIATE_TRANSACTION", CLIENT, null),
 	ROLE_CLIENT_APPROVE_TRANSACTION("ROLE_CLIENT_APPROVE_TRANSACTION", CLIENT, null),
 	ROLE_CLIENT_VIEW_TRANSACTIONS("ROLE_CLIENT_VIEW_TRANSACTIONS", CLIENT, null),
+	/** Decide, on the debtor's behalf, an invoice a supplier submitted against it for discounting. Its own
+	 *  permission rather than APPROVE_TRANSACTION: confirming a supplier's invoice is not authority over the
+	 *  company's own payments, and the people who hold one need not hold the other. */
+	// A real description, unlike its siblings above: the mandate screen renders the DESCRIPTION column,
+	// and the older client rows had theirs set by hand on each environment. On an environment that has
+	// already seeded this row, docs/db/invoice-discounting-confirm-invoice-permission.sql refreshes it.
+	ROLE_CLIENT_CONFIRM_INVOICE("Allows you to confirm invoices that suppliers submit against your organisation for discounting"
+			+ " (users who can approve transactions can confirm without it)",
+			CLIENT, null),
 
 	// ----- legacy back office bundles (kept so existing DB rows resolve while the
 	// startup migration converts users to roles; remove in the cleanup release) -----

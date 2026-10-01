@@ -17,9 +17,6 @@ import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
-
 @Getter
 @Setter
 @Builder
@@ -56,41 +53,5 @@ public class Participant extends AbstractEntity {
 	private String  tin;
 	private String  taxpayerName;
 
-	// @ColumnDefault is required on NOT NULL primitives added to an existing table:
-	// without a SQL-level DEFAULT, ddl-auto=update's ALTER TABLE ... ADD COLUMN ... NOT NULL
-	// fails on populated rows and the column silently never appears.
-	@Column(nullable = false)
-	@ColumnDefault("false")
-	private boolean invoiceDiscountingSupplierEnabled = false;
-
-	@Column(nullable = false)
-	@ColumnDefault("false")
-	private boolean invoiceDiscountingDebtorEnabled = false;
-
-	private BigDecimal discountingSupplierLimit;
-
-	// Facility expiry sent to BR (p_AddRDLimitClients @ExpiryDate). Nullable date — safe ddl-auto add;
-	// when null the BR side applies its default far-future expiry. Limit currency is USD-only for now
-	// (serviceConfig.overdraftFacilityLimitCurrency); revisit if multi-currency facilities are needed.
-	private LocalDate discountingSupplierLimitExpiry;
-
-	// Pricing credit sets when it sizes the facility (UAT round 1 — I5 "allow it to be set by credit",
-	// J3 "when setting the limit, interest rate must be set as well"). Percent p.a. and flat percent,
-	// the same units the retired global settings used. There is NO global fallback: these are the only
-	// source of a supplier's rates, so an invoice can be priced only for a supplier credit has priced.
-	// Nullable on purpose — "a supplier must have rates" is a BUSINESS rule enforced by the service
-	// guard, not the schema; a NOT NULL add would have to invent a rate for every existing row.
-	private BigDecimal discountingDiscountRate;
-	private BigDecimal discountingFeeRate;
-
-	private BigDecimal discountingDebtorLimit;
-
-	// --- Bank receivable-discounting facility (BankersRealm) ---
-	// Bank client identifier (e.g. "012216") — captured by credit staff when enabling a supplier;
-	// required before a supplier limit can sync to the bank.
-	private String bankClientId;
-	// Returned by p_AddRDLimitClients on first sync; sent back on later limit updates so the bank
-	// amends the same facility (NewRecord=2) instead of creating a new one.
-	private String bankLimitId;
-	private String bankLimitRefNo;
+	// Invoice-discounting configuration lives on InvoiceDiscountingFacility (idc_facilities), not here.
 }

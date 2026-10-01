@@ -12,6 +12,9 @@ public enum Action {
 	SERVICE_REQUEST_BATCH,
 	STP_MESSAGE_RESUBMIT,
 	INVOICE_DISCOUNTING,
+	/** The debtor's (anchor's) confirmation of an invoice a supplier raised against it — queued against the
+	 *  DEBTOR participant once the supplier's own approval leg completes, decided under the debtor's AuthType. */
+	INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION,
 	STP_MESSAGE_REPAIR,
 	STP_MESSAGE_REPROCESS,
 	CLIENT_ONBOARDING,

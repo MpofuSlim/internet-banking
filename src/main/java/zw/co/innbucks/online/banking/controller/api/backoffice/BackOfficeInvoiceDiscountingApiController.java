@@ -20,7 +20,6 @@ import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.util.PageUtil;
-import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceRetryDisbursementRequest;
@@ -112,7 +111,7 @@ public class BackOfficeInvoiceDiscountingApiController {
 	@GetMapping("/{invoiceId}")
 	ResponseEntity<InvoiceDto> getInvoice(@PathVariable String invoiceId) {
 
-		var invoice = service.get(invoiceId)
+		var invoice = service.getForBackOffice(invoiceId)
 				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
 
 		return ResponseEntity.ok(mapper.mapFromDomain(invoice));
@@ -133,11 +132,8 @@ public class BackOfficeInvoiceDiscountingApiController {
 	}
 
 	@PostMapping("/{invoiceId}/review")
-	ResponseEntity<InvoiceDto> review(@PathVariable String invoiceId,
-			@Valid @RequestBody InvoiceBoReviewRequest request) {
-
-		var invoice = service.boReview(invoiceId, request);
-		return ResponseEntity.ok(mapper.mapFromDomain(invoice));
+	ResponseEntity<InvoiceDto> review(@PathVariable String invoiceId) {
+		return ResponseEntity.ok(mapper.mapFromDomain(service.boReview(invoiceId)));
 	}
 
 	@PostMapping("/{invoiceId}/approve")
@@ -181,6 +177,17 @@ public class BackOfficeInvoiceDiscountingApiController {
 
 		var invoice = service.retryDisbursement(invoiceId, request.getReason(), request.isVerifiedAtBank());
 		return ResponseEntity.ok(mapper.mapFromDomain(invoice));
+	}
+
+	/**
+	 * Re-drives a debtor confirmation the debtor's own approval rules refused to queue (a TIERED anchor
+	 * whose tiers did not cover the amount), once credit has fixed those rules. Single
+	 * {@code INVOICE_DISCOUNTING_PROCESS} permission via the {@code /**} matcher: nothing is decided
+	 * here — the debtor still confirms — so there is no second pair of eyes to require.
+	 */
+	@PostMapping("/{invoiceId}/resend-to-debtor")
+	ResponseEntity<InvoiceDto> resendToDebtor(@PathVariable String invoiceId) {
+		return ResponseEntity.ok(mapper.mapFromDomain(service.resendToDebtor(invoiceId)));
 	}
 
 	/**

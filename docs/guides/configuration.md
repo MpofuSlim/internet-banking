@@ -358,18 +358,27 @@ Property override on the `@Scheduled` cron in `StandingOrderProcessor`. 07:00 st
 app:
   job:
     schedule:
-      invoice-disbursement-delay: 300000   # ms between runs; 24/7, nights and weekends included
+      invoice-disbursement-delay: 300000   # ms between runs (the job only pays inside the window below)
+      invoice-disbursement-register: "0 0 7 * * MON-FRI"   # daily payout register email
+    invoice-disbursement:
+      window-start: "08:00"   # weekday payout window (RTGS holidays honoured via BusinessDayGate)
+      window-end: "17:00"
 ```
-Property override on the `@Scheduled` **fixedDelay** in `InvoiceDisbursementProcessor`. ⚠️ **The old
+Property override on the `@Scheduled` **fixedDelay** in `InvoiceDisbursementProcessor`; the window
+is enforced in code (weekday, `[start, end)`, not an RTGS holiday), never by a cron. ⚠️ **The old
 key `app.job.schedule.invoice-disbursement` is dead — delete it from config server.** It carried a
 banking-hours CRON expression; the job is now a fixedDelay poller (credit's UAT answer to I7 was
 "anytime upon approval", and the bank integration is always available). Nothing reads the old key
 any more, so a leftover entry is inert — the hazard is COPYING its cron value onto the new `-delay`
 key, which must be a plain number of milliseconds: a cron string on a `fixedDelayString` key stops
-the application from starting. ⚠️ Because payouts now fail out of
-hours too, set `service-config.invoice-review-notification-recipients` — unset, the terminal-failure
-email goes nowhere and the only surfaces left are the invoices attention chip and the back-office
-dashboard card. See [scheduled-jobs.md](scheduled-jobs.md) §10.
+the application from starting. Set `service-config.invoice-review-notification-recipients` — unset,
+the terminal-failure email goes nowhere and the only surfaces left are the invoices attention chip
+and the back-office dashboard card. The daily register's recipients are
+`service-config.invoice-disbursement-register-recipients` / `-cc-recipients` (overridable from
+System Settings like every other list). Set-up alerts (a supplier or anchor enabled or disabled, a
+limit / expiry / rate change, a supplier added to or removed from an anchor's list) copy the bank on
+`service-config.invoice-facility-notification-recipients` / `-cc-recipients`, overridable as
+`INVOICE_FACILITY_NOTIFICATION_RECIPIENTS`. See [scheduled-jobs.md](scheduled-jobs.md) §10 / §10a.
 
 **Standing Order business rules:**
 ```yaml
@@ -483,7 +492,7 @@ Settings; it bites on the next request, no restart.
 | `RTGS_NOTIFICATIONS_ENABLED` | A completed RTGS transfer queues a client notification | `true` / `false` | `rtgs-notifications-enabled` |
 | `TELEGRAPHIC_TRANSFER_NOTIFICATIONS_ENABLED` | Telegraphic transfers email the client and International Banking | `true` / `false` | `telegraphic-transfer-notifications-enabled` |
 | `SHOW_APPROVER_NAMES_TO_INITIATOR` | The initiator's transaction page names the approvers still to act | `true` / `false` | `show-approver-names-to-initiator` |
-| `<LIST>_RECIPIENTS` / `<LIST>_CC_RECIPIENTS` | The To / Cc addresses for one notification family. `<LIST>` is one of `PAYROLL_REPORT`, `TRANSACTIONS_REPORT`, `RTGS_REPORT`, `PRIVATE_BANKING_ACTIVITY_REPORT`, `TRANSACTION_SUMMARY_REPORT`, `SERVICE_REQUEST_NOTIFICATION`, `RTGS_REVIEW_NOTIFICATION`, `INVOICE_REVIEW_NOTIFICATION`, `TELEGRAPHIC_TRANSFER_NOTIFICATION` (`RecipientList`) | comma-separated addresses, e.g. `ops@innbucks.co.zw, recon@innbucks.co.zw` — plain `mailbox@domain.tld` only, no display names; semicolons and line breaks are tolerated | the matching `*-recipients` / `*-cc-recipients` list |
+| `<LIST>_RECIPIENTS` / `<LIST>_CC_RECIPIENTS` | The To / Cc addresses for one notification family. `<LIST>` is one of `PAYROLL_REPORT`, `TRANSACTIONS_REPORT`, `RTGS_REPORT`, `PRIVATE_BANKING_ACTIVITY_REPORT`, `TRANSACTION_SUMMARY_REPORT`, `SERVICE_REQUEST_NOTIFICATION`, `RTGS_REVIEW_NOTIFICATION`, `INVOICE_REVIEW_NOTIFICATION`, `INVOICE_DISBURSEMENT_REGISTER`, `INVOICE_FACILITY_NOTIFICATION`, `TELEGRAPHIC_TRANSFER_NOTIFICATION` (`RecipientList`) | comma-separated addresses, e.g. `ops@innbucks.co.zw, recon@innbucks.co.zw` — plain `mailbox@domain.tld` only, no display names; semicolons and line breaks are tolerated | the matching `*-recipients` / `*-cc-recipients` list |
 | `AIRTIME_PRODUCTS` | Airtime product catalogue per provider; a provider with products makes the client pick one instead of typing an amount | JSON object, same shape as `airtime-products` (tick **JSON value**): `{"NetOne":[{"displayName":"$1 bundle","name":"BUNDLE_1","price":100}]}`, price in cents | `airtime-products` |
 
 **Values are validated when saved.** The screen is generic, so `SystemSettingServiceImpl` checks every
@@ -508,15 +517,12 @@ thread pools, poller limits). A System Setting is a single-person edit with an a
 maker-checker; those values need the change control a config-server release gives them.
 
 ⚠️ **Invoice discounting PRICING is not a system setting.** A supplier's discount rate and processing
-fee live on the supplier itself (`Participant.discountingDiscountRate` / `discountingFeeRate`), set by
+fee live on the supplier's facility (`InvoiceDiscountingFacility.discountRate` / `feeRate`), set by
 credit on the corporate's Invoice Discounting tab alongside the limit and expiry, and required whenever
 a corporate is enabled as a supplier. The old global keys
 `INVOICE_DISCOUNTING_DEFAULT_DISCOUNT_RATE` / `INVOICE_DISCOUNTING_DEFAULT_FEE_RATE` were **removed**
-(UAT round 1, I5/J3 — credit prices each supplier); `docs/db/invoice-discounting-per-supplier-rates.sql`
-carries the old values onto existing suppliers. Retiring the now-dead rows is a **separate, deferred**
-script (`invoice-discounting-retire-global-rate-settings.sql`) — deleting them at deploy time would
-make a JAR rollback show every supplier no pricing at all, and disabling them from the System Settings
-screen achieves the same tidy-up reversibly. Do **not** reintroduce a global
+(UAT round 1, I5/J3 — credit prices each supplier); nothing has read them since 1.2.9, and
+`docs/db/idc-schema-drop-legacy.sql` deletes any rows that are left. Do **not** reintroduce a global
 rate: it would silently re-price every supplier nobody had priced individually. Note the settings that
 remain (`INVOICE_DISCOUNTING_MAX_INVOICE_AMOUNT`, `_MAX_INVOICE_AGE_DAYS`, `_MIN_TENOR_DAYS`,
 `_RECOURSE_TERMS`) are risk/eligibility rules, which are bank-wide — pricing is per customer.

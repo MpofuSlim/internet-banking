@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto;
@@ -13,12 +14,14 @@ import zw.co.innbucks.online.banking.domain.dto.UpdateClientDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateInvoiceDiscountingDto;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
+import zw.co.innbucks.online.banking.domain.model.InvoiceDiscountingFacility;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
+import zw.co.innbucks.online.banking.support.InMemoryFacilityService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
@@ -42,10 +45,21 @@ class ParticipantServiceImplTest {
 	@Mock private OverdraftFacilityService overdraftFacilityService;
 	@Mock private ApprovalTierRepository approvalTierRepository;
 	@Mock private UserRepository userRepository;
+	@Mock private zw.co.innbucks.online.banking.repository.DebtorSupplierRepository debtorSupplierRepository;
 	@Mock private zw.co.innbucks.online.banking.audit.AuditEventPublisher auditEventPublisher;
+	@Mock private InvoiceFacilityNotifier facilityNotifier;
+	@Spy private InMemoryFacilityService facilities = new InMemoryFacilityService();
 
 	@InjectMocks
 	private ParticipantServiceImpl service;
+
+	@org.junit.jupiter.api.BeforeEach
+	void listedByAnAnchor() {
+		// Anchor-led: every supplier request below is for a corporate some anchor has listed; the one
+		// test about an UNLISTED corporate overrides this.
+		org.mockito.Mockito.lenient().when(debtorSupplierRepository.existsBySupplierParticipantId("client-1"))
+				.thenReturn(true);
+	}
 
 	private Participant supplier() {
 		var participant = new Participant();
@@ -65,6 +79,8 @@ class ParticipantServiceImplTest {
 		request.setInvoiceDiscountingSupplierEnabled(true);
 		request.setDiscountingDiscountRate(new BigDecimal("12.00"));
 		request.setDiscountingFeeRate(new BigDecimal("2.50"));
+		// ...and the OD (facility) account every enabled supplier must have (BR-1, option 3)
+		request.setBankFacilityAccount("010060137450001");
 		return request;
 	}
 
@@ -82,10 +98,29 @@ class ParticipantServiceImplTest {
 	@Nested
 	class UpdateInvoiceDiscountingConfig {
 
+		/**
+		 * REGRESSION GUARD — the guards throw core's CHECKED ValidationException after the setters have
+		 * changed the managed facility row, and jakarta rolls back only on RuntimeException/Error. Without
+		 * rollbackOn = Exception a refused save commits half of itself. Rollback is container behaviour, so
+		 * the annotation that drives it is what a unit test can pin.
+		 */
+		@Test
+		void aRefusedSaveRollsBackOnACheckedValidationException() throws NoSuchMethodException {
+			var tx = ParticipantServiceImpl.class
+					.getMethod("updateInvoiceDiscountingConfig", String.class, UpdateInvoiceDiscountingDto.class)
+					.getAnnotation(jakarta.transaction.Transactional.class);
+
+			assertThat(tx).as("method-level @Transactional must be present").isNotNull();
+			assertThat(tx.rollbackOn())
+					.as("must roll back on checked exceptions — core ValidationException extends Exception")
+					.contains(Exception.class);
+		}
+
 		@Test
 		void limitRequiresBankClientId() {
 
 			var participant = supplier();
+			var facility = facilities.of("client-1");
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 
 			var request = supplierRequest();
@@ -94,19 +129,20 @@ class ParticipantServiceImplTest {
 
 			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
 					.isInstanceOf(ValidationException.class)
-					.hasMessageContaining("BR client ID is required");
+					.hasMessageContaining("Client ID is required");
 
 			// BR-first: nothing persists when the sync precondition fails
-			verify(repository, never()).saveAndFlush(any(Participant.class));
+			assertThat(facilities.saved()).isEmpty();
 		}
 
 		@Test
 		void brFailureBlocksTheEntireSave() {
 
 			var participant = supplier();
-			participant.setBankClientId("012216");
+			var facility = facilities.of("client-1");
+			facility.setBankClientId("012216");
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
-			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
+			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class), any(InvoiceDiscountingFacility.class)))
 					.thenThrow(new RuntimeException("BR unreachable"));
 
 			var request = supplierRequest();
@@ -116,7 +152,9 @@ class ParticipantServiceImplTest {
 			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
 					.hasMessageContaining("BR unreachable");
 
-			verify(repository, never()).saveAndFlush(any(Participant.class));
+			assertThat(facilities.saved()).isEmpty();
+			// a limit the bank refused is never announced to the client
+			verify(facilityNotifier, never()).facilityChanged(any(), any(), any());
 			// the refused credit-limit change is recorded BEFORE the throw rolls the tx back
 			verify(auditEventPublisher).publishFailure(
 					org.mockito.ArgumentMatchers.eq(
@@ -129,21 +167,22 @@ class ParticipantServiceImplTest {
 		void successfulSyncPersistsLimitAndBrIds() {
 
 			var participant = supplier();
-			participant.setBankClientId("012216");
+			var facility = facilities.of("client-1");
+			facility.setBankClientId("012216");
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
-			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
-			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
+			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("123").limitRefNo("9").build());
 
 			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 
-			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
+			service.updateInvoiceDiscountingConfig("client-1", request);
 
-			assertThat(saved.getBankLimitId()).isEqualTo("123");
-			assertThat(saved.getBankLimitRefNo()).isEqualTo("9");
-			assertThat(saved.getDiscountingSupplierLimit()).isEqualByComparingTo("100000");
+			assertThat(facility.getBankLimitId()).isEqualTo("123");
+			assertThat(facility.getBankLimitRefNo()).isEqualTo("9");
+			assertThat(facilities.saved()).containsExactly(facility);
+			assertThat(facility.getSupplierLimit()).isEqualByComparingTo("100000");
 
 			// who may borrow and how much changed — the applied change must leave an audit record
 			verify(auditEventPublisher).publishSuccess(
@@ -152,19 +191,51 @@ class ParticipantServiceImplTest {
 					org.mockito.ArgumentMatchers.eq("Participant"),
 					org.mockito.ArgumentMatchers.eq("client-1"),
 					org.mockito.ArgumentMatchers.any());
+
+			// the client and the bank read back the terms now in force, against what was there before
+			var before = org.mockito.ArgumentCaptor.forClass(InvoiceFacilityNotifier.FacilityTerms.class);
+			var after = org.mockito.ArgumentCaptor.forClass(InvoiceFacilityNotifier.FacilityTerms.class);
+			verify(facilityNotifier).facilityChanged(org.mockito.ArgumentMatchers.eq(participant),
+					before.capture(), after.capture());
+			assertThat(before.getValue().supplierEnabled()).isFalse();
+			assertThat(after.getValue().supplierEnabled()).isTrue();
+			assertThat(after.getValue().supplierLimit()).isEqualByComparingTo("100000");
+		}
+
+		/**
+		 * A client nobody has configured has no facility row. Its first save must CREATE one keyed on the
+		 * participant — and the participant row itself is never written: these fields no longer live there.
+		 */
+		@Test
+		void firstSaveCreatesTheFacilityRowAndLeavesTheParticipantAlone() {
+
+			when(repository.findById("client-1")).thenReturn(Optional.of(supplier()));
+
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingDebtorEnabled(true);
+			request.setDiscountingDebtorLimit(new BigDecimal("50000"));
+
+			service.updateInvoiceDiscountingConfig("client-1", request);
+
+			assertThat(facilities.saved()).hasSize(1);
+			var created = facilities.saved().get(0);
+			assertThat(created.getParticipantId()).isEqualTo("client-1");
+			assertThat(created.isDebtorEnabled()).isTrue();
+			assertThat(created.getDebtorLimit()).isEqualByComparingTo("50000");
+			verify(repository, never()).saveAndFlush(any(Participant.class));
 		}
 
 		@Test
 		void debtorOnlyChangeDoesNotTouchBr() {
 
 			var participant = supplier();
-			participant.setBankClientId("012216");
-			participant.setInvoiceDiscountingSupplierEnabled(true);
-			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
-			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
-			participant.setBankLimitId("123"); // facility already registered
+			var facility = facilities.of("client-1");
+			facility.setBankClientId("012216");
+			facility.setSupplierEnabled(true);
+			facility.setSupplierLimit(new BigDecimal("100000"));
+			facility.setSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			facility.setBankLimitId("123"); // facility already registered
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
-			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
 
 			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000")); // unchanged
@@ -174,19 +245,19 @@ class ParticipantServiceImplTest {
 
 			service.updateInvoiceDiscountingConfig("client-1", request);
 
-			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class), any(InvoiceDiscountingFacility.class));
 		}
 
 		@Test
 		void capturedBankClientIdTriggersResyncOfExistingLimit() {
 
 			var participant = supplier();
-			participant.setInvoiceDiscountingSupplierEnabled(true);
-			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
-			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			var facility = facilities.of("client-1");
+			facility.setSupplierEnabled(true);
+			facility.setSupplierLimit(new BigDecimal("100000"));
+			facility.setSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 			when(repository.findById(anyString())).thenReturn(Optional.of(participant));
-			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
-			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
+			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("55").limitRefNo("1").build());
 
 			var request = supplierRequest();
@@ -194,23 +265,23 @@ class ParticipantServiceImplTest {
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 			request.setBankClientId("012216"); // newly captured — facility must now register in BR
 
-			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
+			service.updateInvoiceDiscountingConfig("client-1", request);
 
-			assertThat(saved.getBankClientId()).isEqualTo("012216");
-			assertThat(saved.getBankLimitId()).isEqualTo("55");
+			assertThat(facility.getBankClientId()).isEqualTo("012216");
+			assertThat(facility.getBankLimitId()).isEqualTo("55");
 		}
 
 		@Test
 		void expiryChangeTriggersResyncOfExistingLimit() {
 
 			var participant = supplier();
-			participant.setBankClientId("012216");
-			participant.setInvoiceDiscountingSupplierEnabled(true);
-			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
-			participant.setBankLimitId("123"); // facility already registered
+			var facility = facilities.of("client-1");
+			facility.setBankClientId("012216");
+			facility.setSupplierEnabled(true);
+			facility.setSupplierLimit(new BigDecimal("100000"));
+			facility.setBankLimitId("123"); // facility already registered
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
-			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
-			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
+			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class), any(InvoiceDiscountingFacility.class)))
 					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("123").build());
 
 			var request = supplierRequest();
@@ -218,18 +289,19 @@ class ParticipantServiceImplTest {
 			request.setBankClientId("012216");                             // unchanged
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2026, 12, 31)); // the only change
 
-			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
+			service.updateInvoiceDiscountingConfig("client-1", request);
 
 			// a facility expiry change must re-sync the limit to the bank
-			verify(overdraftFacilityService).syncSupplierLimit(any(Participant.class));
-			assertThat(saved.getDiscountingSupplierLimitExpiry()).isEqualTo(LocalDate.of(2026, 12, 31));
+			verify(overdraftFacilityService).syncSupplierLimit(any(Participant.class), any(InvoiceDiscountingFacility.class));
+			assertThat(facility.getSupplierLimitExpiry()).isEqualTo(LocalDate.of(2026, 12, 31));
 		}
 
 		@Test
 		void enablingSupplierWithoutExpiryIsRejected() {
 
 			var participant = supplier();
-			participant.setBankClientId("012216");
+			var facility = facilities.of("client-1");
+			facility.setBankClientId("012216");
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 
 			var request = new UpdateInvoiceDiscountingDto();
@@ -242,15 +314,16 @@ class ParticipantServiceImplTest {
 					.hasMessageContaining("expiry is required");
 
 			// validation precedes the bank sync — nothing reaches BR and nothing persists
-			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
-			verify(repository, never()).saveAndFlush(any(Participant.class));
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class), any(InvoiceDiscountingFacility.class));
+			assertThat(facilities.saved()).isEmpty();
 		}
 
 		@Test
 		void enablingSupplierWithoutRatesIsRejected() {
 
 			var participant = supplier();
-			participant.setBankClientId("012216");
+			var facility = facilities.of("client-1");
+			facility.setBankClientId("012216");
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 
 			// deliberately NOT supplierRequest() — this is the case that factory exists to prevent
@@ -264,15 +337,96 @@ class ParticipantServiceImplTest {
 					.isInstanceOf(ValidationException.class)
 					.hasMessageContaining("Discount rate and fee rate are required");
 
-			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
-			verify(repository, never()).saveAndFlush(any(Participant.class));
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class), any(InvoiceDiscountingFacility.class));
+			assertThat(facilities.saved()).isEmpty();
+		}
+
+		/**
+		 * The facility account is what the disbursement raises the application on and pays OUT of.
+		 * Without it the integration used to fall back to the settlement account — an OD paying into
+		 * itself, the self-transfer that has never paid a supplier — so a supplier cannot be enabled
+		 * without one. Checked on the RESULTING state like the expiry and rate guards.
+		 */
+		/**
+		 * Anchor-led (Round 3): a corporate becomes a supplier because an anchor named it. Enabling one
+		 * nobody lists would create a facility at the bank for a supplier who can never submit.
+		 */
+		@Test
+		void enablingAnUnlistedSupplierIsRefused() {
+
+			var participant = supplier();
+			var facility = facilities.of("client-1");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(debtorSupplierRepository.existsBySupplierParticipantId("client-1")).thenReturn(false);
+
+			var request = supplierRequest();
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+
+			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("not on any anchor's approved supplier list");
+			org.mockito.Mockito.verify(overdraftFacilityService, org.mockito.Mockito.never())
+					.syncSupplierLimit(any(Participant.class), any(InvoiceDiscountingFacility.class));
+		}
+
+		@Test
+		void enablingSupplierWithoutFacilityAccountIsRejected() {
+
+			var participant = supplier();
+			var facility = facilities.of("client-1");
+			facility.setBankClientId("012216");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+
+			var request = supplierRequest();
+			request.setBankFacilityAccount(null);
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+
+			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Facility account is required");
+
+			assertThat(facilities.saved()).isEmpty();
+		}
+
+		/** A facility-account-only save is a real change: applied, audited, and NOT a BR resync. */
+		@Test
+		void facilityAccountOnlyChangeIsAppliedAndAudited() {
+
+			var participant = supplier();
+			var facility = facilities.of("client-1");
+			facility.setSupplierEnabled(true);
+			facility.setBankClientId("012216");
+			facility.setBankLimitId("LIM-1");
+			facility.setSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			facility.setDiscountRate(new BigDecimal("12.00"));
+			facility.setFeeRate(new BigDecimal("2.50"));
+			facility.setBankFacilityAccount("010060137450001");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+
+			var request = supplierRequest();
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			request.setBankFacilityAccount("010060137450002");
+
+			service.updateInvoiceDiscountingConfig("client-1", request);
+
+			assertThat(facility.getBankFacilityAccount()).isEqualTo("010060137450002");
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class), any(InvoiceDiscountingFacility.class));
+			@SuppressWarnings("unchecked")
+			var details = (org.mockito.ArgumentCaptor<java.util.Map<String, Object>>)
+					(org.mockito.ArgumentCaptor<?>) org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+			verify(auditEventPublisher).publishSuccess(
+					org.mockito.ArgumentMatchers.eq(zw.co.innbucks.online.banking.domain.enums.AuditAction.INVOICE_DISCOUNTING_CONFIG_CHANGED),
+					org.mockito.ArgumentMatchers.eq("Participant"), org.mockito.ArgumentMatchers.eq("client-1"),
+					details.capture());
+			assertThat(String.valueOf(details.getValue().get("changes"))).contains("bankFacilityAccount");
 		}
 
 		@Test
 		void feeRateAloneIsNotEnough() {
 
 			var participant = supplier();
-			participant.setBankClientId("012216");
+			var facility = facilities.of("client-1");
+			facility.setBankClientId("012216");
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 
 			var request = new UpdateInvoiceDiscountingDto();
@@ -295,15 +449,15 @@ class ParticipantServiceImplTest {
 		void rateOnlyChangeIsAppliedAndAudited() {
 
 			var participant = supplier();
-			participant.setBankClientId("012216");
-			participant.setInvoiceDiscountingSupplierEnabled(true);
-			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
-			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
-			participant.setDiscountingDiscountRate(new BigDecimal("12.00"));
-			participant.setDiscountingFeeRate(new BigDecimal("2.50"));
-			participant.setBankLimitId("123"); // facility already registered
+			var facility = facilities.of("client-1");
+			facility.setBankClientId("012216");
+			facility.setSupplierEnabled(true);
+			facility.setSupplierLimit(new BigDecimal("100000"));
+			facility.setSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			facility.setDiscountRate(new BigDecimal("12.00"));
+			facility.setFeeRate(new BigDecimal("2.50"));
+			facility.setBankLimitId("123"); // facility already registered
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
-			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
 
 			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));         // unchanged
@@ -311,10 +465,10 @@ class ParticipantServiceImplTest {
 			request.setBankClientId("012216");                                     // unchanged
 			request.setDiscountingDiscountRate(new BigDecimal("15.00"));           // the only change
 
-			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
+			service.updateInvoiceDiscountingConfig("client-1", request);
 
-			assertThat(saved.getDiscountingDiscountRate()).isEqualByComparingTo("15.00");
-			assertThat(saved.getDiscountingFeeRate()).isEqualByComparingTo("2.50");
+			assertThat(facility.getDiscountRate()).isEqualByComparingTo("15.00");
+			assertThat(facility.getFeeRate()).isEqualByComparingTo("2.50");
 
 			// re-pricing a supplier is a credit decision — it must leave a record naming the change
 			var details = org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
@@ -339,15 +493,15 @@ class ParticipantServiceImplTest {
 		void rateOnlyChangeDoesNotResyncBr() {
 
 			var participant = supplier();
-			participant.setBankClientId("012216");
-			participant.setInvoiceDiscountingSupplierEnabled(true);
-			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
-			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
-			participant.setDiscountingDiscountRate(new BigDecimal("12.00"));
-			participant.setDiscountingFeeRate(new BigDecimal("2.50"));
-			participant.setBankLimitId("123");
+			var facility = facilities.of("client-1");
+			facility.setBankClientId("012216");
+			facility.setSupplierEnabled(true);
+			facility.setSupplierLimit(new BigDecimal("100000"));
+			facility.setSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			facility.setDiscountRate(new BigDecimal("12.00"));
+			facility.setFeeRate(new BigDecimal("2.50"));
+			facility.setBankLimitId("123");
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
-			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
 
 			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
@@ -357,7 +511,7 @@ class ParticipantServiceImplTest {
 
 			service.updateInvoiceDiscountingConfig("client-1", request);
 
-			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class), any(InvoiceDiscountingFacility.class));
 		}
 	}
 
@@ -537,8 +691,8 @@ class ParticipantServiceImplTest {
 		void getEnabledDebtorsAndSuppliersDelegate() {
 			var debtors = java.util.List.of(supplier());
 			var suppliers = java.util.List.of(supplier());
-			when(repository.findAllByInvoiceDiscountingDebtorEnabledTrueOrderByNameAsc()).thenReturn(debtors);
-			when(repository.findAllByInvoiceDiscountingSupplierEnabledTrueOrderByNameAsc()).thenReturn(suppliers);
+			when(repository.findEnabledDebtors()).thenReturn(debtors);
+			when(repository.findEnabledSuppliers()).thenReturn(suppliers);
 
 			assertThat(service.getEnabledDebtors()).isEqualTo(debtors);
 			assertThat(service.getEnabledSuppliers()).isEqualTo(suppliers);
@@ -547,7 +701,7 @@ class ParticipantServiceImplTest {
 		@Test
 		void getEnabledDebtorsForClientExcludesSelf() {
 			var debtors = java.util.List.of(supplier());
-			when(repository.findAllByInvoiceDiscountingDebtorEnabledTrueAndIdNotOrderByNameAsc("client-1"))
+			when(repository.findEnabledDebtorsExcluding("client-1"))
 					.thenReturn(debtors);
 			assertThat(service.getEnabledDebtorsForClient("client-1")).isEqualTo(debtors);
 		}
@@ -568,10 +722,10 @@ class ParticipantServiceImplTest {
 			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
 			org.springframework.data.domain.Page<Participant> page =
 					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
-			when(repository.findAllByInvoiceDiscountingSupplierEnabledTrue(any())).thenReturn(page);
+			when(repository.findEnabledSuppliers(any(org.springframework.data.domain.Pageable.class))).thenReturn(page);
 
 			assertThat(service.getEnabledSuppliers("  ", pageable)).isEqualTo(page);
-			verify(repository).findAllByInvoiceDiscountingSupplierEnabledTrue(any());
+			verify(repository).findEnabledSuppliers(any(org.springframework.data.domain.Pageable.class));
 		}
 
 		@Test
@@ -590,10 +744,10 @@ class ParticipantServiceImplTest {
 			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
 			org.springframework.data.domain.Page<Participant> page =
 					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
-			when(repository.findAllByInvoiceDiscountingDebtorEnabledTrue(any())).thenReturn(page);
+			when(repository.findEnabledDebtors(any(org.springframework.data.domain.Pageable.class))).thenReturn(page);
 
 			assertThat(service.getEnabledDebtors("", pageable)).isEqualTo(page);
-			verify(repository).findAllByInvoiceDiscountingDebtorEnabledTrue(any());
+			verify(repository).findEnabledDebtors(any(org.springframework.data.domain.Pageable.class));
 		}
 
 		@Test

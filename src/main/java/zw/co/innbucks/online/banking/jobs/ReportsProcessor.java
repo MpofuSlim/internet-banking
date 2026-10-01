@@ -120,22 +120,9 @@ public class ReportsProcessor {
 		}
 	}
 
-	/**
-	 * FAIL-OPEN by design, mirroring the swift-push gate in TransactionProcessor: on a trustlink
-	 * blip the report still goes out — today's behaviour — while failing closed would silently
-	 * kill the day's reports over an outage that has nothing to do with the calendar. Asked fresh
-	 * on every run, never cached: a holiday deleted same-day (a date entered in error) must
-	 * re-enable the very next run.
-	 */
+	/** Fail-open, asked fresh every run — see {@link BusinessDayGate}. */
 	private boolean isBusinessDay() {
-		try {
-			var status = holidayService.getBusinessDayStatus();
-			return status == null || status.isBusinessDay();
-		} catch (Exception e) {
-			log.warn("Could not read the RTGS business-day status — sending the report (fail-open): {}",
-					e.getMessage());
-			return true;
-		}
+		return BusinessDayGate.isBusinessDay(holidayService);
 	}
 
 	@Scheduled(cron = "0 0 6 * * *")

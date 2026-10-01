@@ -2,6 +2,7 @@ package zw.co.innbucks.online.banking.domain.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.Future;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -38,6 +39,13 @@ public class UpdateInvoiceDiscountingDto {
 	@PositiveOrZero(message = "Debtor limit cannot be negative")
 	private BigDecimal discountingDebtorLimit;
 
-	@Size(max = 50, message = "Bank client ID must not exceed 50 characters")
+	@Size(max = 50, message = "Client ID must not exceed 50 characters")
 	private String bankClientId;
+
+	// The supplier's OD (facility) account at the bank. Required whenever the corporate is enabled as a
+	// supplier (enforced in the service, where the resulting supplier state is known) — without it the
+	// disbursement chain has no account to raise the application on.
+	@Size(max = 30, message = "Facility account must not exceed 30 characters")
+	@Pattern(regexp = "^\\d*$", message = "Facility account must be digits only")
+	private String bankFacilityAccount;
 }

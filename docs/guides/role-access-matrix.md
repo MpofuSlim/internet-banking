@@ -252,6 +252,8 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 45 | any | `/api/back-office/client/*/user/**` | `CORPORATE_USERS_MANAGE` — after 39c this is the password reset only, which is deliberately **not** captured |
 | 46 | GET | `/api/back-office/client/*/beneficiary/**` | `CORPORATE_BENEFICIARIES_VIEW` |
 | 47 | GET | `/api/back-office/client/*/standing-order/**` | `CORPORATE_STANDING_ORDERS_VIEW` |
+| 47b | GET | `/api/back-office/client/*/invoice-discounting/suppliers/**` | `INVOICE_DISCOUNTING_VIEW` — the debtor's approved supplier list and the add-picker's candidates; part of the tab, so it shares the tab's authority. Precedes 47a, whose exact-path pattern would not match it anyway |
+| 47c | any | `/api/back-office/client/*/invoice-discounting/suppliers/**` | `INVOICE_DISCOUNTING_LIMITS_MANAGE` — adding a supplier to, or removing one from, a debtor's list decides who may draw against that debtor: a facility-sizing decision, kept with the limits and away from the reviewer's `_PROCESS`. Pinned by `SecurityConfigCoverageTest` |
 | 47a | any | `/api/back-office/client/*/invoice-discounting` | `INVOICE_DISCOUNTING_LIMITS_MANAGE` — PUT-only controller, so this gates the write and nothing else; the tab's own GET is rule 13n's sibling at `/back-office/clients/corporates/*/invoice-discounting` on `INVOICE_DISCOUNTING_VIEW`. **This one matcher IS the credit-team separation** (see role **CL**), pinned by `SecurityConfigCoverageTest` |
 | 48 | GET | `/api/back-office/client/**` | `CORPORATES_VIEW` |
 | 49 | any | `/api/back-office/client/**` | `CORPORATE_DETAILS_MANAGE` — details and status updates are captured by 39d, so this is now the catch-all for anything else appearing under `/api/back-office/client/**` |

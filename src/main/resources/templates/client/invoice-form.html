@@ -152,6 +152,13 @@
                                                     <option value="">Search for a debtor...</option>
                                                 </select>
                                                 <span class="invalid-feedback">Please select a debtor</span>
+                                                <!-- Shown only when the picker comes back empty: the list is the
+                                                     debtors whose approved supplier list names this organisation,
+                                                     and an empty search box explains nothing on its own. -->
+                                                <small id="noDebtorsNote" class="form-text text-muted d-none">
+                                                    No debtor has listed your organisation as an approved supplier yet.
+                                                    Ask the bank's credit team to capture the debtor's list before submitting.
+                                                </small>
                                             </div>
                                         </div>
                                         <div class="row mb-4">
@@ -224,7 +231,8 @@
                                             <div class="col-sm-6">
                                                 <input type="date" class="form-control" id="dueDateInput" required
                                                        th:min="${minDueDate}" aria-label="Due Date">
-                                                <span class="invalid-feedback">Due date must allow at least the minimum tenor</span>
+                                                <span class="invalid-feedback"
+                                                      th:text="${'Due date must be at least ' + minTenorDays + ' days from today'}">Due date must be at least 7 days from today</span>
                                             </div>
                                         </div>
                                         <div class="row mb-4">
@@ -293,15 +301,6 @@
                                                             <span id="summaryDebtorName"></span>
                                                         </div>
                                                     </li>
-                                                    <li class="list-group-item list-group-item-light text-dark">
-                                                        <div class="d-flex justify-content-between align-items-center">
-                                                            <strong>Amount</strong>
-                                                            <strong>
-                                                                <span id="summaryCurrency"></span>
-                                                                <span id="summaryAmount"></span>
-                                                            </strong>
-                                                        </div>
-                                                    </li>
                                                     <li class="list-group-item text-dark">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Issue Date</span>
@@ -324,6 +323,18 @@
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Documents</span>
                                                             <span id="summaryDocument"></span>
+                                                        </div>
+                                                    </li>
+                                                    <!-- Amount closes the group as its highlighted total row (the pricing list
+                                                         below ends on Estimated payout the same way): an emphasised row in the
+                                                         middle of a list breaks the top-to-bottom scan. -->
+                                                    <li class="list-group-item list-group-item-light text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <strong>Amount</strong>
+                                                            <strong>
+                                                                <span id="summaryCurrency"></span>
+                                                                <span id="summaryAmount"></span>
+                                                            </strong>
                                                         </div>
                                                     </li>
                                                 </ul>
@@ -366,7 +377,7 @@
                                                                      amount and the discount/fee are charged on the facility
                                                                      side, so a promise-shaped label here would be wrong even
                                                                      when the arithmetic is right. -->
-                                                                <strong>Estimated net proceeds</strong>
+                                                                <strong>Estimated payout</strong>
                                                                 <strong><span id="pricingNetAmount"></span></strong>
                                                             </div>
                                                         </li>
@@ -374,7 +385,9 @@
                                                     <small class="text-info d-block mt-3">
                                                         <i class="bi-info-circle-fill me-1"></i>
                                                         <strong>Indicative only.</strong>
-                                                        Final figures are confirmed by the bank during review.
+                                                        The bank deducts the discount and fee when it pays out and
+                                                        transfers the balance to your settlement account; the exact
+                                                        figures are confirmed at payout.
                                                     </small>
                                                 </div>
 

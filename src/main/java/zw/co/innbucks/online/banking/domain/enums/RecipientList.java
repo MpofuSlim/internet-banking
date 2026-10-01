@@ -16,6 +16,8 @@ public enum RecipientList {
 	SERVICE_REQUEST_NOTIFICATION("service request and cash-request batch confirmations"),
 	RTGS_REVIEW_NOTIFICATION("RTGS transactions flagged for back-office review"),
 	INVOICE_REVIEW_NOTIFICATION("invoice discounting reviews and failed payouts"),
+	INVOICE_DISBURSEMENT_REGISTER("daily register of invoice discounting payouts"),
+	INVOICE_FACILITY_NOTIFICATION("invoice discounting set-up changes and approved-supplier links"),
 	TELEGRAPHIC_TRANSFER_NOTIFICATION("telegraphic transfers awaiting International Banking");
 
 	private final String description;

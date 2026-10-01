@@ -12,7 +12,6 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceDto;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
@@ -215,7 +214,7 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 		@Test
 		void existingInvoiceReturns200() throws Exception {
 			Invoice invoice = new Invoice();
-			when(service.get("inv-1")).thenReturn(Optional.of(invoice));
+			when(service.getForBackOffice("inv-1")).thenReturn(Optional.of(invoice));
 			when(mapper.mapFromDomain(invoice)).thenReturn(new InvoiceDto());
 
 			mockMvc.perform(get(BASE + "/inv-1")).andExpect(status().isOk());
@@ -223,14 +222,14 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 
 		@Test
 		void missingInvoiceThrowsResourceNotFound() throws Exception {
-			when(service.get(anyString())).thenReturn(Optional.empty());
+			when(service.getForBackOffice(anyString())).thenReturn(Optional.empty());
 
 			try {
 				mockMvc.perform(get(BASE + "/missing"));
 			} catch (Exception ignored) {
 				// no global advice in standalone setup — assert delegation instead
 			}
-			verify(service).get("missing");
+			verify(service).getForBackOffice("missing");
 		}
 	}
 
@@ -238,25 +237,15 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 	@DisplayName("bank-review actions")
 	class Actions {
 
+		/** Review is a viewer's sign-off: no body, no amount — the invoice is approved as raised. */
 		@Test
-		void reviewDelegatesWithValidBody() throws Exception {
+		void reviewDelegatesWithoutABody() throws Exception {
 			Invoice invoice = new Invoice();
-			when(service.boReview(eq("inv-1"), any(InvoiceBoReviewRequest.class))).thenReturn(invoice);
+			when(service.boReview("inv-1")).thenReturn(invoice);
 			when(mapper.mapFromDomain(invoice)).thenReturn(new InvoiceDto());
 
-			mockMvc.perform(post(BASE + "/inv-1/review")
-							.contentType(MediaType.APPLICATION_JSON)
-							.content(objectMapper.writeValueAsString(
-									new InvoiceBoReviewRequest(new BigDecimal("350.00"), "adjusted down"))))
-					.andExpect(status().isOk());
-		}
-
-		@Test
-		void reviewRejectsMissingApprovedAmount() throws Exception {
-			mockMvc.perform(post(BASE + "/inv-1/review")
-							.contentType(MediaType.APPLICATION_JSON)
-							.content("{}"))
-					.andExpect(status().isBadRequest());
+			mockMvc.perform(post(BASE + "/inv-1/review")).andExpect(status().isOk());
+			verify(service).boReview("inv-1");
 		}
 
 		@Test
@@ -303,6 +292,23 @@ class BackOfficeInvoiceDiscountingApiControllerTest {
 
 			mockMvc.perform(post(BASE + "/inv-1/release-hold")).andExpect(status().isOk());
 			verify(service).boReleaseHold("inv-1");
+		}
+	}
+
+	@Nested
+	@DisplayName("POST /{id}/resend-to-debtor")
+	class ResendToDebtor {
+
+		@Test
+		void reDrivesTheDebtorConfirmation() throws Exception {
+			Invoice invoice = new Invoice();
+			when(service.resendToDebtor("inv-1")).thenReturn(invoice);
+			when(mapper.mapFromDomain(invoice)).thenReturn(new InvoiceDto());
+
+			mockMvc.perform(post(BASE + "/inv-1/resend-to-debtor"))
+					.andExpect(status().isOk());
+
+			verify(service).resendToDebtor("inv-1");
 		}
 	}
 

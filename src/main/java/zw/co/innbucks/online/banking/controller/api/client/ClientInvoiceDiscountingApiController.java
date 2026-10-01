@@ -61,7 +61,7 @@ public class ClientInvoiceDiscountingApiController {
 
 		request.setStatus(ApprovalStatus.APPROVED);
 		var response = service.processClientApproval(request);
-		return ResponseEntity.ok(invoiceMapper.mapFromDomain(response));
+		return ResponseEntity.ok(invoiceMapper.mapForSupplier(response));
 	}
 
 	@PostMapping(value = "reject")
@@ -74,14 +74,14 @@ public class ClientInvoiceDiscountingApiController {
 				.build();
 
 		var response = service.processClientApproval(approvalRequest);
-		return ResponseEntity.ok(invoiceMapper.mapFromDomain(response));
+		return ResponseEntity.ok(invoiceMapper.mapForSupplier(response));
 	}
 
 	@PostMapping(value = "cancel")
 	ResponseEntity<InvoiceDto> cancel(@RequestBody @Valid ActionRequestDto request) {
 
 		var response = service.cancel(request.getRequestId());
-		return ResponseEntity.ok(invoiceMapper.mapFromDomain(response));
+		return ResponseEntity.ok(invoiceMapper.mapForSupplier(response));
 	}
 
 	@PostMapping("resendToken")
@@ -116,7 +116,7 @@ public class ClientInvoiceDiscountingApiController {
 				.start(start)
 				.recordsTotal(invoicesPage.getTotalElements())
 				.recordsFiltered(invoicesPage.getTotalElements())
-				.data(invoiceMapper.mapFromDomainList(invoicesPage.getContent()))
+				.data(invoiceMapper.mapForSupplierList(invoicesPage.getContent()))
 				.build();
 
 		return ResponseEntity.ok(dataTable);

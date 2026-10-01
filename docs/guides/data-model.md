@@ -112,6 +112,9 @@ The sections below detail the money-path entities. This table names every entity
 | `ApprovalTierLimit` | `approval_tier_limits` | Amount bands that map an action's value to a required tier |
 | `ApprovalTierAuditLog` | `approval_tier_audit_logs` | Change history for tier configuration |
 | `BackOfficeReview` / `BackOfficeReviewEvent` | `back_office_reviews`, `back_office_review_events` | Back-office review workflow over client-submitted work |
+| `Invoice` | `idc_invoices` | An invoice a supplier discounts. Columns are grouped by prefix — `bo_` (the bank officer's review and hold), `quote_` (the indicative pricing snapshot), `disb_` (BankersRealm's disbursement chain); Java field names are unchanged |
+| `DebtorSupplier` | `idc_debtor_suppliers` | An anchor's approved-supplier list (with the rates it suggested) |
+| `InvoiceDiscountingFacility` | `idc_facilities` | A participant's invoice-discounting set-up: supplier/debtor flags, limits, expiry, rates, bank ids. One row per configured participant; **no row = all off**. `participant_id` is a plain id, not an association |
 | `Attachment` | `attachments` | Stored documents (TT supporting docs, invoices) |
 | `AttachmentUploadSession` | `attachment_upload_sessions` | Upload-first staging bound atomically to a resource at initiation |
 | `SystemSetting` | `system_settings` | System-wide runtime settings (`AUDIT_ENABLED`, RTGS thresholds, branch codes) — no restart to toggle. Client-facing feature gates live on `ClientFeatureSetting` instead |

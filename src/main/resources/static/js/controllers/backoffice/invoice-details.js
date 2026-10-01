@@ -2,9 +2,7 @@
  * Back Office Invoice Details - Review, Approve, Reject Handlers
  */
 
-let reviewForm, reviewModal, reviewSubmitBtn, reviewCancelBtn;
-let approvedAmountInput, adjustmentReasonInput;
-let approveBtn;
+let reviewBtn, approveBtn;
 let rejectForm, rejectModal, rejectSubmitBtn, rejectCancelBtn, rejectReasonInput;
 let holdForm, holdModal, holdSubmitBtn, holdCancelBtn, holdReasonInput;
 let releaseHoldBtn;
@@ -12,12 +10,7 @@ let retryForm, retryModal, retrySubmitBtn, retryCancelBtn, retryReasonInput, ver
 
 const setup = {
     bindUI: () => {
-        reviewForm = $('#reviewForm');
-        reviewModal = $('#reviewModal');
-        reviewSubmitBtn = $('#reviewSubmitBtn');
-        reviewCancelBtn = $('#reviewCancelBtn');
-        approvedAmountInput = $('#approvedAmountInput');
-        adjustmentReasonInput = $('#adjustmentReasonInput');
+        reviewBtn = $('#reviewBtn');
         approveBtn = $('#approveBtn');
         rejectForm = $('#rejectForm');
         rejectModal = $('#rejectModal');
@@ -40,23 +33,17 @@ const setup = {
         verifiedAtBankInput = $('#verifiedAtBankInput');
     },
     bindEvents: () => {
-        reviewForm.on('submit', function (e) {
-            e.preventDefault();
-
-            if (!helper.validateReviewForm()) return;
-
-            if (e.target.checkValidity()) {
-                events.submitReview();
-            } else {
-                $(this).addClass('was-validated');
-            }
+        // The reviewer approves the invoice AS RAISED (the debtor confirmed the figure; the bank's
+        // charge is applied at payout), so a confirmation replaces the old amount form.
+        reviewBtn.on('click', function () {
+            confirmationPrompt(events.submitReview, 'Approve Invoice',
+                'This is the first of two approvals. Confirm the invoice, its documents and the debtor\'s confirmation are in order — it then moves to a supervisor for the second approval.');
         });
 
         approveBtn.on('click', function () {
-            const amountSuffix = approvedAmountDisplay ? ' of ' + approvedAmountDisplay : '';
+            // the telegraphic-transfer two-approval wording, so both queues speak the same way
             confirmationPrompt(events.approveInvoice, 'Approve Invoice',
-                'This invoice has already been reviewed. Approving it now completes the bank approval'
-                + amountSuffix + '.');
+                'This is the second of two approvals. It completes the bank\'s approval; the payout then runs automatically inside the payout window.');
         });
 
         rejectForm.on('submit', function (e) {
@@ -82,6 +69,11 @@ const setup = {
                 'Release this invoice from hold? It will return to the review queue.');
         });
 
+        $('#resendToDebtorBtn').on('click', function () {
+            confirmationPrompt(events.resendToDebtor, 'Resend to Debtor',
+                'Queue this invoice for the debtor\'s confirmation again? Their approvers will be notified.');
+        });
+
         retryForm.on('submit', function (e) {
             e.preventDefault();
             if (e.target.checkValidity()) {
@@ -89,11 +81,6 @@ const setup = {
             } else {
                 $(this).addClass('was-validated');
             }
-        });
-
-        // Dynamic validation: require adjustment reason when amount differs
-        approvedAmountInput.on('input', function () {
-            helper.updateAdjustmentReasonRequirement();
         });
     },
     initializeComponents: () => {
@@ -103,32 +90,22 @@ const setup = {
 
 const events = {
     submitReview: () => {
-        const reviewData = {
-            approvedAmount: parseFloat(approvedAmountInput.val()),
-            adjustmentReason: adjustmentReasonInput.val().trim()
-        };
-
-        disableFormSubmit(true, reviewSubmitBtn);
-        disableFormSubmit(true, reviewCancelBtn);
+        disableFormSubmit(true, reviewBtn);
 
         $.ajax({
             type: 'POST',
             url: '/api/back-office/invoice-discounting/' + invoiceId + '/review',
             contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify(reviewData),
             success: function () {
-                reviewModal.modal('hide');
                 displayToaster('Review Submitted', 'Invoice has been reviewed successfully', 'success');
                 reloadPage();
             },
             error: function (xhr) {
-                reviewModal.modal('hide');
                 const message = getSafeErrorMessage(xhr, 'Failed to submit review');
                 displayToaster('Review Failed', message, 'error');
             },
             complete: function () {
-                disableFormSubmit(false, reviewSubmitBtn);
-                disableFormSubmit(false, reviewCancelBtn);
+                disableFormSubmit(false, reviewBtn);
             }
         });
     },
@@ -209,6 +186,24 @@ const events = {
         });
     },
 
+    resendToDebtor: () => {
+        $.ajax({
+            type: 'POST',
+            url: '/api/back-office/invoice-discounting/' + invoiceId + '/resend-to-debtor',
+            contentType: 'application/json; charset=utf-8',
+            success: function () {
+                displayToaster('Resent to Debtor',
+                    'The invoice is back in the debtor\'s confirmation queue and their approvers have been notified',
+                    'success');
+                reloadPage();
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Failed to resend the invoice to the debtor');
+                displayToaster('Resend Failed', message, 'error');
+            }
+        });
+    },
+
     retryDisbursement: () => {
         const retryData = {
             reason: retryReasonInput.val().trim(),
@@ -260,43 +255,6 @@ const events = {
 };
 
 const helper = {
-    validateReviewForm: () => {
-        const approvedAmount = parseFloat(approvedAmountInput.val());
-
-        if (isNaN(approvedAmount) || approvedAmount <= 0) {
-            displayToaster('Validation Error', 'Approved amount must be greater than zero', 'error');
-            return false;
-        }
-
-        if (approvedAmount > originalAmount) {
-            displayToaster('Validation Error', 'Approved amount cannot exceed the original invoice amount', 'error');
-            return false;
-        }
-
-        // require adjustment reason when amount differs (use toFixed to avoid float precision issues)
-        if (approvedAmount.toFixed(2) !== parseFloat(originalAmount).toFixed(2) && !adjustmentReasonInput.val().trim()) {
-            adjustmentReasonInput.addClass('is-invalid');
-            displayToaster('Validation Error', 'Please provide a reason for the amount adjustment', 'error');
-            return false;
-        }
-
-        return true;
-    },
-
-    updateAdjustmentReasonRequirement: () => {
-        const approvedAmount = parseFloat(approvedAmountInput.val());
-        const amountChanged = approvedAmount.toFixed(2) !== parseFloat(originalAmount).toFixed(2);
-
-        if (amountChanged) {
-            adjustmentReasonInput.attr('required', 'required');
-            adjustmentReasonInput.attr('placeholder', 'Required — explain why the amount was adjusted');
-        } else {
-            adjustmentReasonInput.removeAttr('required');
-            adjustmentReasonInput.removeClass('is-invalid');
-            adjustmentReasonInput.attr('placeholder', 'Optional — provide additional notes if needed');
-        }
-    },
-
     loadTimeline: () => {
         $.ajax({
             type: 'GET',
@@ -410,8 +368,8 @@ const helper = {
             var row = $('<div class="' + rowClass + '"></div>')
                 .append('<i class="' + icon + ' fs-3 flex-shrink-0"></i>')
                 .append(details)
-                .append('<a class="btn btn-ghost-info btn-icon btn-sm flex-shrink-0 me-1" title="Preview" target="_blank" href="' + preview + '"><i class="bi-eye"></i></a>')
-                .append('<a class="btn btn-ghost-success btn-icon btn-sm flex-shrink-0" title="Download" href="' + download + '"><i class="bi-download"></i></a>');
+                .append('<a class="btn btn-ghost-info btn-icon btn-sm flex-shrink-0 me-1" title="Preview" aria-label="Preview document" target="_blank" href="' + preview + '"><i class="bi-eye"></i></a>')
+                .append('<a class="btn btn-ghost-success btn-icon btn-sm flex-shrink-0" title="Download" aria-label="Download document" href="' + download + '"><i class="bi-download"></i></a>');
             list.append(row);
         });
     }
