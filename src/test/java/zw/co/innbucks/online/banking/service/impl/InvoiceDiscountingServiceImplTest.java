@@ -990,6 +990,34 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(audit.getValue().getAction()).isEqualTo(AuditAction.INVOICE_DISCOUNTING_DEBTOR_CONFIRMED);
 		}
 
+		/** The bank's review email prints the due date the way every other email does, not as ISO. */
+		@Test
+		void theBanksReviewEmailFormatsTheDueDate() {
+
+			MockSecurityContext.setUserWithIdAndPermissions("anchor-user",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_CONFIRM_INVOICE);
+			var invoice = invoiceIn(InvoiceStatus.PENDING_DEBTOR_APPROVAL);
+			invoice.setDueDate(LocalDate.of(2026, 11, 29));
+			when(actionService.get("debtor-action-1")).thenReturn(Optional.of(debtorAction()));
+			when(repository.findFirstByIdAndDebtorParticipantId(eq("invoice-1"), anyString()))
+					.thenReturn(Optional.of(invoice));
+			when(repository.findById(anyString())).thenReturn(Optional.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(systemSettingService.getRecipients(RecipientList.INVOICE_REVIEW_NOTIFICATION))
+					.thenReturn(new NotificationRecipients(java.util.List.of("creditoperations@innbucks.co.zw"),
+							java.util.List.of()));
+
+			service.processDebtorConfirmation(ActionApprovalRequest.builder()
+					.actionId("debtor-action-1").reference("REF1").status(ApprovalStatus.APPROVED).build());
+
+			var body = ArgumentCaptor.forClass(String.class);
+			verify(notificationService).sendEmail(any(String[].class), any(String[].class),
+					eq("Invoice Discounting Pending Review - REF1"), body.capture(), eq(true));
+			assertThat(body.getValue()).contains("Due Date: 29 Nov 2026").doesNotContain("2026-11-29");
+		}
+
 		/** A decline closes the invoice, named as the DEBTOR's refusal so the supplier can tell it apart. */
 		@Test
 		void debtorDeclineClosesTheInvoiceNamingTheDebtor() {
@@ -1055,11 +1083,41 @@ class InvoiceDiscountingServiceImplTest {
 			when(actionService.getActionByResource("invoice-1", TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.empty());
 			when(actionService.getActionByResource("invoice-1", DEBTOR_ID)).thenReturn(Optional.of(debtorAction));
 
+			var confirmer = new User();
+			confirmer.setId("u-cfo");
+			confirmer.setEmail("cfo@anchor.co.zw");
+			when(userService.getClientUsersByPermission(DEBTOR_ID, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION))
+					.thenReturn(java.util.List.of(confirmer));
+
 			var result = service.cancel("invoice-1");
 
 			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.CANCELLED);
 			assertThat(debtorAction.getStatus()).isEqualTo(ActionStatus.CANCELLED);
 			verify(actionService).put(debtorAction);
+
+			// the anchor's confirmers were asked to act on it, so they are told it is gone
+			var body = ArgumentCaptor.forClass(String.class);
+			verify(notificationService).sendEmail(eq(new String[]{"cfo@anchor.co.zw"}),
+					eq("Invoice Withdrawn by Supplier Ltd | REF1"), body.capture(), eq(true));
+			assertThat(body.getValue()).contains("Supplier Ltd has withdrawn the invoice below");
+		}
+
+		/** Before the debtor leg opens the anchor was never asked, so a withdrawal tells it nothing. */
+		@Test
+		void cancellingBeforeTheDebtorHasItTellsTheDebtorNothing() {
+
+			var invoice = invoiceIn(InvoiceStatus.INITIATED);
+			invoice.setInitiatedBy(TestFixtures.USER_ID);
+			when(repository.findFirstByIdAndClientId("invoice-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(invoice));
+			when(repository.findById(anyString())).thenReturn(Optional.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.cancel("invoice-1");
+
+			verify(userService, never()).getClientUsersByPermission(eq(DEBTOR_ID), any());
+			verify(notificationService, never()).sendEmail(any(String[].class), anyString(), anyString(),
+					org.mockito.ArgumentMatchers.anyBoolean());
 		}
 
 		@Test
@@ -1143,6 +1201,39 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(reviewed.getBoReviewedBy()).isEqualTo("reviewer-1");
 			verify(auditEventPublisher).publishSuccess(eq(AuditAction.INVOICE_DISCOUNTING_BANK_REVIEWED),
 					eq("Invoice"), eq("invoice-1"), any());
+		}
+
+		/**
+		 * The review no longer sets an approved amount, so the old "Approved Amount" row printed "- - -"
+		 * in every customer's approval email.
+		 */
+		@Test
+		void bankApprovalEmailShowsOneAmountAndWhenThePayoutComes() {
+
+			MockSecurityContext.setUserWithIdAndPermissions("approver-1", SystemPermission.INVOICE_DISCOUNTING_APPROVE);
+			Invoice invoice = Invoice.builder()
+					.clientId(TestFixtures.PARTICIPANT_ID).invoiceNumber("INV-1").debtorName("Anchor Ltd")
+					.amount(new BigDecimal("1500.00")).currency(zw.co.innbucks.core.dto.enums.Currency.USD)
+					.status(InvoiceStatus.PENDING_BANK_APPROVAL).reference("REF1").initiatedBy("supplier-initiator")
+					.boReviewedBy("reviewer-1").boReviewedByName("Reviewer One")
+					.approvedBy(new ArrayList<>()).rejectedBy(new ArrayList<>()).build();
+			invoice.setId("invoice-1");
+			when(repository.findById("invoice-1")).thenReturn(Optional.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			var maker = new User();
+			maker.setEmail("maker@supplier.co.zw");
+			when(userService.get("supplier-initiator")).thenReturn(Optional.of(maker));
+
+			service.boApprove("invoice-1");
+
+			var body = ArgumentCaptor.forClass(String.class);
+			verify(notificationService).sendEmail(eq(new String[]{"maker@supplier.co.zw"}),
+					eq("Your Invoice Has Been Approved | REF1"), body.capture(), eq(true));
+			assertThat(body.getValue())
+					.contains("Amount: USD 1,500.00")
+					.contains("between 08:00 and 17:00")
+					.doesNotContain("Approved Amount")
+					.doesNotContain("- - -");
 		}
 
 		@Test
@@ -1365,6 +1456,41 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(invoice.getDisbursementStage())
 					.isEqualTo(DisbursementStage.SANCTIONED);
 			assertThat(invoice.getDisbursementAttempts()).isEqualTo(1);
+		}
+
+		/** The supplier's email shows the payout as the bank made it, the same three figures as the page. */
+		@Test
+		void theDisbursedEmailShowsSanctionedChargeAndTransferred() {
+
+			var invoice = boApprovedInvoice();
+			stubQueue(invoice);
+			brSupplier();
+
+			var response = new TransactionDto();
+			response.setResponseCode("000");
+			response.setUpstreamReference("778899:42");
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(InvoiceDiscountingFacility.class)))
+					.thenReturn(response);
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.of(
+					OverdraftFacilityDetailsDto.builder()
+							.applicationId("2026000178").loanAccountId("010050122160002").sanctioned(true)
+							.approvedLimit(new BigDecimal("80.00"))
+							.chargeAmount(new BigDecimal("3.16"))
+							.netDisbursementAmount(new BigDecimal("76.84"))
+							.build()));
+			var maker = new User();
+			maker.setEmail("maker@supplier.co.zw");
+			when(userService.get("user-1")).thenReturn(Optional.of(maker));
+
+			service.processPendingDisbursements();
+
+			var body = ArgumentCaptor.forClass(String.class);
+			verify(notificationService).sendEmail(eq(new String[]{"maker@supplier.co.zw"}),
+					eq("Your Invoice Has Been Disbursed | REF1"), body.capture(), eq(true));
+			assertThat(body.getValue())
+					.contains("Sanctioned: USD 80.00")
+					.contains("Charge Deducted: USD 3.16")
+					.contains("Transferred to Settlement Account: USD 76.84");
 		}
 
 		/** A v2 integration returns only the account balance: that is what it transferred, so that is recorded. */

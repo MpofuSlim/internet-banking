@@ -731,6 +731,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			throw new ValidationException("The invoice is no longer eligible for cancellation");
 		}
 
+		// The anchor's confirmers were emailed to act on this invoice, so they are told it is gone.
+		boolean debtorWasAsked = InvoiceStatus.PENDING_DEBTOR_APPROVAL == invoice.getStatus();
+
 		invoice.setStatus(InvoiceStatus.CANCELLED);
 		invoice.setResponseCode("02");
 		invoice.setResponseDescription("Invoice cancelled by initiator");
@@ -751,6 +754,10 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_CANCELLED, AUDIT_RESOURCE_TYPE,
 				cancelled.getId(), invoiceDetails(cancelled));
+
+		if (debtorWasAsked) {
+			notifyDebtorOfWithdrawal(cancelled);
+		}
 
 		return cancelled;
 	}
@@ -2123,6 +2130,27 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		notificationService.sendEmail(recipients, subject, getDebtorConfirmationRequiredEmailBody(invoice), true);
 	}
 
+	/**
+	 * The supplier withdrew an invoice the debtor's confirmers had been asked to confirm. Failures are
+	 * swallowed like the disbursement notices: the withdrawal has happened, and a mail failure must not
+	 * report it to the supplier as refused.
+	 */
+	private void notifyDebtorOfWithdrawal(Invoice invoice) {
+
+		try {
+			var confirmers = debtorConfirmers(invoice.getDebtorParticipantId());
+			if (confirmers.isEmpty()) {
+				return;
+			}
+			var subject = String.format("Invoice Withdrawn by %s | %s", invoice.getSupplierName(),
+					invoice.getReference());
+			notificationService.sendEmail(confirmers.stream().map(User::getEmail).toArray(String[]::new), subject,
+					getDebtorWithdrawalEmailBody(invoice), true);
+		} catch (Exception exception) {
+			log.error("Failed to tell the debtor invoice {} was withdrawn", invoice.getReference(), exception);
+		}
+	}
+
 	/** The supplier's initiator: the debtor confirmed, or declined with the reason. */
 	private void notifyInitiatorOfDebtorDecision(Invoice invoice, boolean confirmed) {
 
@@ -2196,6 +2224,25 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				"<br/><p>Log in to Online Banking and open Invoices to Confirm to review the invoice and its " +
 				"supporting documents, then confirm or decline it.</p>" +
 				"<p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	private String getDebtorWithdrawalEmailBody(Invoice invoice) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				String.format("%s has withdrawn the invoice below, which was awaiting your confirmation. Nothing " +
+						"further is needed from you; it no longer appears under Supplier Invoices.",
+						escapeEmailHtml(invoice.getSupplierName())) +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
@@ -2316,7 +2363,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
 				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
-				String.format("<h4>Due Date: %s</h4>", invoice.getDueDate()) +
+				String.format("<h4>Due Date: %s</h4>", WebUtil.formatEmailDate(invoice.getDueDate())) +
 				"<br/><p>Please login to the online banking portal to approve or reject this request.</p>" +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
@@ -2338,7 +2385,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 						String.valueOf(invoice.getCurrency()))) +
 				String.format("<h4>Currency: %s</h4>", invoice.getCurrency()) +
 				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
-				String.format("<h4>Due Date: %s</h4>", invoice.getDueDate()) +
+				String.format("<h4>Due Date: %s</h4>", WebUtil.formatEmailDate(invoice.getDueDate())) +
 				"<br/><p>Please login to the back office portal to review this invoice.</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
@@ -2370,15 +2417,17 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
 				"font-family:Verdana'>Good day,<br/><br/>" +
-				"Your invoice discounting request has been approved by back office. See details below:" +
+				"Your invoice discounting request has been approved by the bank. See details below:" +
 				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
 				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
-				String.format("<h4>Original Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
-						String.valueOf(invoice.getCurrency()))) +
-				String.format("<h4>Approved Amount: %s</h4>", WebUtil.formatAmount(invoice.getApprovedAmount(),
+				// One amount: the bank approves an invoice as raised. The review no longer sets a separate
+				// approved figure, so a second "Approved Amount" row only ever printed blank.
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
 				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
-				"<br/><p>The invoice will now proceed to the next stage of processing.</p>" +
+				"<br/><p>The bank pays out on business days between 08:00 and 17:00: it deducts its charge and " +
+				"transfers the net amount to your settlement account. You will receive a further email once the " +
+				"funds have been transferred.</p>" +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
@@ -2394,8 +2443,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				"Funds for your discounted invoice have been credited to your settlement account. See details below:" +
 				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
 				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
-				String.format("<h4>Disbursed Amount: %s</h4>", WebUtil.formatAmount(invoice.getDisbursedAmount(),
-						String.valueOf(invoice.getCurrency()))) +
+				disbursementFiguresHtml(invoice) +
 				String.format("<h4>Settlement Account: %s</h4>",
 						maskAccountNumber(invoice.getSettlementAccount(), '*')) +
 				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
@@ -2407,6 +2455,25 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>";
+	}
+
+	/**
+	 * The payout as the bank made it: the same three figures, in the same order, as the invoice page's
+	 * Payout block (sanctioned, charge deducted, transferred). The sanctioned and charge rows are the bank's
+	 * own figures and are left out when it did not return them, rather than shown as an estimate.
+	 */
+	private String disbursementFiguresHtml(Invoice invoice) {
+
+		var currency = String.valueOf(invoice.getCurrency());
+		var charge = invoice.resolveBankCharge();
+		return (invoice.getBankApprovedLimit() != null
+						? String.format("<h4>Sanctioned: %s</h4>", WebUtil.formatAmount(invoice.getBankApprovedLimit(), currency))
+						: "") +
+				(charge != null
+						? String.format("<h4>Charge Deducted: %s</h4>", WebUtil.formatAmount(charge, currency))
+						: "") +
+				String.format("<h4>Transferred to Settlement Account: %s</h4>",
+						WebUtil.formatAmount(invoice.getDisbursedAmount(), currency));
 	}
 
 	private String getBoRejectionEmailBody(Invoice invoice) {
