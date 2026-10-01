@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-10-01
+
 ### Added
 - Invoice discounting: each debtor now keeps an approved supplier list, and a supplier can only submit invoices against a debtor that lists them
   - Back office (Invoice Discounting → Limits Manage) captures the list on the debtor's Invoice Discounting tab from what the debtor hands the bank: the supplier, and optionally the discount and fee rate the debtor suggested for them. Anybody who can view the tab can read the list
@@ -1270,7 +1272,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.3.1...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.3.2...HEAD
+[1.3.2]: https://github.com/innbucks/online-banking/compare/1.3.1...1.3.2
 [1.3.1]: https://github.com/innbucks/online-banking/compare/1.3.0...1.3.1
 [1.3.0]: https://github.com/innbucks/online-banking/compare/1.2.9...1.3.0
 [1.2.9]: https://github.com/innbucks/online-banking/compare/1.2.8...1.2.9
