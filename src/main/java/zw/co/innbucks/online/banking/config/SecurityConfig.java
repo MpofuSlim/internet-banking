@@ -13,6 +13,8 @@ import org.springframework.security.authentication.dao.DaoAuthenticationProvider
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.session.SessionRegistry;
@@ -24,6 +26,7 @@ import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.savedrequest.RequestCache;
+import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.session.InvalidSessionStrategy;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
@@ -432,7 +435,7 @@ public class SecurityConfig {
 							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())
-				.csrf(csrf -> {}) // CSRF protection enabled for all endpoints
+				.csrf(csrfPolicy())
 				.formLogin( config -> config
 								.loginPage("/auth/login")
 								.loginProcessingUrl("/auth/login")
@@ -474,6 +477,23 @@ public class SecurityConfig {
 						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
 				);
 		return http.build();
+	}
+
+	/**
+	 * CSRF protection on every endpoint except the password-reset submit.
+	 * <p>
+	 * That POST is anonymous and carries its own secret — the one-time reset token from the email —
+	 * so a forged request gains an attacker nothing, and there is no signed-in session to ride. The
+	 * session-held CSRF token, meanwhile, made it fail for real users: opening the reset link logs out
+	 * and mints a fresh session, so a page left open past the session timeout, opened in a second tab,
+	 * or a sign-in in the same browser left the page holding a dead token, and the submit answered
+	 * a bare "Access denied" with the reset token still unused. Exact path, POST only — a wider
+	 * pattern would quietly take protection off whatever is added under /api/auth later.
+	 */
+	static Customizer<CsrfConfigurer<HttpSecurity>> csrfPolicy() {
+
+		return csrf -> csrf.ignoringRequestMatchers(
+				AntPathRequestMatcher.antMatcher(HttpMethod.POST, "/api/auth/change-password"));
 	}
 
 	/**

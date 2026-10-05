@@ -440,6 +440,17 @@ class SecurityConfigCoverageTest {
 		assertThat(source).doesNotContain("\"/actuator/**\"");
 	}
 
+	/**
+	 * The production chain must take its CSRF rules from csrfPolicy() — CsrfPolicyTest proves what
+	 * that policy exempts, which is worth nothing if the chain stops using it.
+	 */
+	@Test
+	void csrfComesFromTheTestedPolicyAndIsNeverDisabled() {
+		assertThat(flatSource).contains(".csrf(csrfPolicy())");
+		assertThat(flatSource).doesNotContain("AbstractHttpConfigurer::disable");
+		assertThat(source).containsOnlyOnce("ignoringRequestMatchers(");
+	}
+
 	@Test
 	void clientRulesAreUntouched() {
 		assertRule("\"/api/client/**\"", "hasRole(\"CLIENT\")");

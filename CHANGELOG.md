@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Setting a password from the emailed link no longer fails with "Access denied"
+  - This happened to new users who left the Change Password page open for a while, opened the link in a second tab, or signed in elsewhere in the same browser before clicking Change Password
+  - The emailed link still works only once and still expires as before
+
 ## [1.3.2] - 2026-10-01
 
 ### Added
