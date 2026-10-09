@@ -343,12 +343,77 @@ class TransactionProcessorTest {
 			assertThat(a2Started).as("second debit dispatched after the first completed").isTrue();
 		}
 
-		// BULK children never debit the source at dispatch — the basket was already debited in one
-		// movement (INTERNAL pays out as BULK_DISBURSEMENT against a GL, RTGS makes no bank call,
-		// ZIPIT goes preApproved) — so the deadlock guard must NOT serialize them: a single-source
-		// payroll batch keeps the pool's full parallelism.
+		// Every bulk INTERNAL child pays out as BULK_DISBURSEMENT from the SAME pool GL of its currency
+		// (bankers-realm's bank-to-wallet suspense), whoever the payer — run in parallel they deadlocked
+		// 90–250 lines of every payroll run. They must dispatch one at a time per currency, across
+		// payers, while another currency's pool keeps running.
 		@Test
-		void bulkDebitChildrenOnTheSameSourceAccountDispatchInParallel() throws Exception {
+		void bulkInternalChildrenShareTheirCurrencyPoolAndDispatchSequentially() throws Exception {
+			ReflectionTestUtils.setField(processor, "batchExecutor", Executors.newFixedThreadPool(4));
+
+			Batch batch = TestFixtures.batch();
+			batch.setEntryValidationMode(BatchEntryValidationMode.PRE_APPROVAL);
+
+			Transaction usd1 = TestFixtures.transferTransaction();
+			Transaction usd2 = TestFixtures.transferTransaction();
+			Transaction zwg1 = TestFixtures.transferTransaction();
+			for (Transaction tx : List.of(usd1, usd2, zwg1)) {
+				tx.setStatus(TranStatus.BULK_DEBIT_APPROVED);
+				tx.setDebitMode(DebitMode.BULK);            // fixture is INTERNAL → BULK_DISBURSEMENT
+				tx.setBatchId(batch.getId());
+				tx.setSourceAccountName("Acme Corp");
+			}
+			usd1.setCurrency(Currency.USD);
+			usd2.setCurrency(Currency.USD);
+			zwg1.setCurrency(Currency.ZWG);
+			usd1.setSourceAccount("ACC-PAYER-1");
+			usd2.setSourceAccount("ACC-PAYER-2");          // a DIFFERENT payer still shares the USD pool
+			zwg1.setSourceAccount("ACC-PAYER-1");
+
+			var usd1Entered = new CountDownLatch(1);
+			var release = new CountDownLatch(1);
+			var zwg1Done = new CountDownLatch(1);
+			var usd2Started = new AtomicBoolean(false);
+
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingBatchTransactions(any(Integer.class), any(), any()))
+					.thenReturn(List.of(usd1, usd2, zwg1));
+			when(authProfileService.getBanksByTranType(any())).thenReturn(Collections.emptyList());
+			when(transactionService.claimForProcessing(any())).thenReturn(1);
+			when(batchService.get(batch.getId())).thenReturn(Optional.of(batch));
+			when(transactionService.processApprovedTransaction(any())).thenAnswer(invocation -> {
+				Transaction tx = invocation.getArgument(0);
+				if (tx == usd1) {
+					usd1Entered.countDown();
+					release.await(5, TimeUnit.SECONDS);   // hold the USD pool mid-posting
+				} else if (tx == usd2) {
+					usd2Started.set(true);
+				} else if (tx == zwg1) {
+					zwg1Done.countDown();
+				}
+				return tx;
+			});
+
+			var poller = new Thread(processor::processPendingBatchTransactions);
+			poller.start();
+			try {
+				assertThat(usd1Entered.await(5, TimeUnit.SECONDS)).isTrue();
+				// another currency's pool is a different GL row — not held up
+				assertThat(zwg1Done.await(5, TimeUnit.SECONDS)).isTrue();
+				Thread.sleep(200);
+				assertThat(usd2Started).as("second USD pool payout started concurrently").isFalse();
+			} finally {
+				release.countDown();
+				poller.join(5000);
+			}
+			assertThat(usd2Started).as("second USD pool payout dispatched after the first completed").isTrue();
+		}
+
+		// The other BULK children post nothing to core banking at dispatch (RTGS's credit is a later
+		// Trustlink notification, ZIPIT goes preApproved, BANK_TO_WALLET credits at Veengu), so they
+		// keep the pool's full parallelism. BANK_TO_WALLET stands in for the three here.
+		@Test
+		void bulkBankToWalletChildrenOnTheSameSourceAccountDispatchInParallel() throws Exception {
 			ReflectionTestUtils.setField(processor, "batchExecutor", Executors.newFixedThreadPool(4));
 
 			Batch batch = TestFixtures.batch();
@@ -359,6 +424,7 @@ class TransactionProcessorTest {
 			for (Transaction tx : List.of(c1, c2)) {
 				tx.setStatus(TranStatus.BULK_DEBIT_APPROVED);
 				tx.setDebitMode(DebitMode.BULK);
+				tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
 				tx.setBatchId(batch.getId());
 				tx.setSourceAccount("ACC-BULK");           // SAME source for both children
 				tx.setSourceAccountName("Acme Corp");

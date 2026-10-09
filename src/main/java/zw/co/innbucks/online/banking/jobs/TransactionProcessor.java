@@ -212,18 +212,22 @@ public class TransactionProcessor {
 		// DB query per child.
 		Map<String, Batch> batchCache = new ConcurrentHashMap<>();
 
-		// Serialize by SOURCE ACCOUNT only the entries whose dispatch debits a customer bank
-		// account at core banking — it row-locks that account per debit (debit + balance check),
-		// so concurrent debits against one account deadlock its DB under load (SQL Server 1205,
-		// deadlock victim), failing entries that would have succeeded seconds apart. Two kinds of
-		// entry never touch a customer bank row at dispatch and keep the pool's full parallelism
-		// (each is its own group): BULK children — the basket was already debited in one movement,
-		// so INTERNAL pays out as BULK_DISBURSEMENT against a GL, RTGS makes no bank call at all
-		// (the credit is a later Trustlink notification), and ZIPIT goes preApproved — and
-		// wallet-sourced entries, whose debit runs at Veengu where this contention does not occur.
-		// The wallet test is the SAME predicate processRequest routes on, so grouping can never
-		// parallelize an entry whose debit actually lands on a bank row. The poller orders by
-		// created ASC and grouping preserves that order within each serialized account group.
+		// Serialize the entries whose dispatch debits ONE bank row at core banking — it row-locks
+		// the debited account per posting (debit + balance check), so concurrent debits against one
+		// row deadlock its DB under load (SQL Server 1205, deadlock victim), failing entries that
+		// would have succeeded seconds apart. Two such rows: an INDIVIDUAL debit's source account,
+		// and the bulk pool GL that EVERY bulk INTERNAL child pays out of as BULK_DISBURSEMENT
+		// (bankers-realm sources each one from the bank-to-wallet suspense of its currency, whoever
+		// the payer). Running those children in parallel deadlocked 90–250 lines of every payroll
+		// run from 2026-08-16 to 2026-10-08, and a client re-uploading the rejects paid 113 people
+		// twice. The rest keep the pool's full parallelism (each is its own group): the other BULK
+		// children post nothing to core banking at dispatch — RTGS makes no bank call (the credit is
+		// a later Trustlink notification), ZIPIT goes preApproved, BANK_TO_WALLET credits at Veengu —
+		// and wallet-sourced entries debit at Veengu. Their WALLET_TO_BANK credit leg DOES post to
+		// core banking, from the wallet-to-bank suspense; left parallel because deadlocks there have
+		// been rare (a handful per payroll day, against hundreds on the bulk pool). The wallet test
+		// is the SAME predicate processRequest routes on. The poller orders by
+		// created ASC and grouping preserves that order within each serialized group.
 		var transactionsByDispatchGroup = transactions.stream()
 				.collect(Collectors.groupingBy(
 						TransactionProcessor::dispatchGroupKey,
@@ -245,17 +249,23 @@ public class TransactionProcessor {
 
 	/**
 	 * Serialization key for one dispatch cycle: bank-sourced INDIVIDUAL debits share their
-	 * account's group (sequential); BULK children and wallet-sourced entries each get their own
-	 * group (parallel). A null debitMode counts as INDIVIDUAL — the conservative default; a blank
+	 * account's group, bulk INTERNAL children share their currency's bulk-pool group (both
+	 * sequential); other BULK children and wallet-sourced entries each get their own group
+	 * (parallel). A null debitMode counts as INDIVIDUAL — the conservative default; a blank
 	 * source keys to "" and serializes, likewise conservative (sources are normally resolved by
-	 * the verification poller before rows reach dispatch).
+	 * the verification poller before rows reach dispatch). The "bulk-pool:" prefix cannot collide
+	 * with an account number.
 	 */
 	private static String dispatchGroupKey(Transaction transaction) {
 
-		if (DebitMode.BULK == transaction.getDebitMode()
-				|| TransactionUtil.isWalletTransaction(transaction.getSourceAccount(),
-						transaction.getCurrency())) {
+		if (TransactionUtil.isWalletTransaction(transaction.getSourceAccount(), transaction.getCurrency())) {
 			return transaction.getId();
+		}
+		if (DebitMode.BULK == transaction.getDebitMode()) {
+			// Mirrors processRequest: only a bulk INTERNAL child posts to core banking at dispatch
+			return ExtendedType.INTERNAL == transaction.getExtendedType()
+					? "bulk-pool:" + transaction.getCurrency()
+					: transaction.getId();
 		}
 		return Objects.toString(transaction.getSourceAccount(), "");
 	}

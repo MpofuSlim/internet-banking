@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Setting a password from the emailed link no longer fails with "Access denied"
   - This happened to new users who left the Change Password page open for a while, opened the link in a second tab, or signed in elsewhere in the same browser before clicking Change Password
   - The emailed link still works only once and still expires as before
+- Bulk salary payments should now see far fewer lines rejected as "Do not honor" while the batch pays out
+  - Lines paid from a single bulk debit were sent to the bank all at once, and the bank refused some of them when they collided — 90 to 250 lines on a busy payroll day, plus card and teller payments made at the same time
+  - These lines now go to the bank one after the other, so a large batch takes longer to finish
+  - While a large salary batch is paying out, other clients' batch payments may wait up to a minute or two longer to start
 
 ## [1.3.2] - 2026-10-01
 
