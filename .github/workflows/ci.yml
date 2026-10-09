@@ -1,19 +1,38 @@
 name: CI
 
-# Phase 1 — build + test only. Calls the shared reusable workflow at
-# innbucks/ci-workflows. Deployment (Phase 2) is layered on later; when it
-# is, only the trigger block and a couple of `with:` inputs change here.
+# Calls the shared reusable workflows at innbucks/ci-workflows. Release flow
+# only — deploys stay manual until the service moves to CodeDeploy (then copy
+# admin-portal's publish-revision, deploy-uat and id-token additions).
+#
+#   push/PR            -> build + test
+#   tag X.Y.Z-RCn      -> build + test; the tag must build exactly X.Y.Z-RCn
+#   tag X.Y.Z          -> same; tagged on main after the release PR merges
+#   push to main,      -> also back-merge: into develop, next snapshot,
+#   tag X.Y.Z (final)     release branch deleted once main has it
 
 on:
   push:
     branches: [develop, main, 'release/**']
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-RC[0-9]+'
   pull_request:
   workflow_dispatch:
 
 jobs:
   ci:
-    uses: innbucks/ci-workflows/.github/workflows/client-service-ci.yml@1.0.0
+    uses: innbucks/ci-workflows/.github/workflows/client-service-ci.yml@1.4.0
     with:
       java-version: '17'
       service-name: online-banking
     secrets: inherit
+
+  back-merge:
+    # After a push to main or a final X.Y.Z tag builds: merge it into develop
+    # (break-glass commits on main too), bump develop to the next snapshot,
+    # delete release/X.Y.Z once main has it.
+    needs: ci
+    if: github.ref == 'refs/heads/main' || (github.ref_type == 'tag' && !contains(github.ref_name, '-RC'))
+    uses: innbucks/ci-workflows/.github/workflows/release-backmerge.yml@1.4.0
+    permissions:
+      contents: write

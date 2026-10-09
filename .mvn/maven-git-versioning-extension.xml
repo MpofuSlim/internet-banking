@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Maps the git ref a build runs on to the version it produces. On develop
+     the pom <version> is the source of truth (bumped by hand on release);
+     release/X.Y.Z and tags derive the version from the ref name. Mirrors
+     core's config. This service is deployed, not published — the version only
+     feeds build-info, so nothing is pushed to a registry. -->
+<configuration xmlns="https://github.com/qoomon/maven-git-versioning-extension"
+               xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+               xsi:schemaLocation="https://github.com/qoomon/maven-git-versioning-extension https://qoomon.github.io/maven-git-versioning-extension/configuration-9.4.0.xsd">
+
+    <refs>
+        <!-- develop: the pom <version> is the source of truth for the next
+             snapshot. The team bumps it on release (patch by default, minor/
+             major by deliberate choice) so a 1.3.0-SNAPSHOT pom produces a
+             1.3.0-SNAPSHOT artifact — a tag-derived patch bump can never
+             express a minor/major increment. -->
+        <ref type="branch">
+            <pattern>develop</pattern>
+            <version>${version}</version>
+        </ref>
+
+        <!-- release/X.Y.Z: rolling snapshot of the stabilising release. Not
+             deployed — cut a frozen candidate for UAT by tagging X.Y.Z-RCn. -->
+        <ref type="branch">
+            <pattern><![CDATA[release/(?<version>\d+\.\d+\.\d+)]]></pattern>
+            <version>${ref.version}-SNAPSHOT</version>
+        </ref>
+
+        <!-- tag X.Y.Z-RCn: a frozen release candidate, deployed to UAT.
+             tag X.Y.Z: the final release, tagged on the signed-off RC's commit.
+             Either way the version is the tag name verbatim — the optional
+             -RCn is captured, so a 1.0.1-RC1 tag builds 1.0.1-RC1. -->
+        <ref type="tag">
+            <pattern><![CDATA[(?<version>\d+\.\d+\.\d+(?:-RC\d+)?)]]></pattern>
+            <version>${ref.version}</version>
+        </ref>
+
+        <!-- any other branch (feature/*, bugfix/*, main): the develop base
+             version + branch + commit, e.g. 1.0.4-feature-login-fix.8eb348c.
+             Only deployed to staging by a manual "deploy to staging" run;
+             can never look like a release, so it can never be promoted. -->
+        <ref type="branch">
+            <pattern>.+</pattern>
+            <version>${version.release}-${ref.slug}.${commit.short}</version>
+        </ref>
+    </refs>
+
+    <!-- detached HEAD with no matching ref (rare; CI always builds a ref) -->
+    <rev>
+        <version>${commit.short}-SNAPSHOT</version>
+    </rev>
+</configuration>

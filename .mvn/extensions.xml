@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Loads the git-versioning extension for every Maven invocation in this
+     project. The extension computes the project version from the git ref;
+     the pom <version> is the source of truth on develop. Mirrors core's
+     setup. This service is deployed, not published, so the version only
+     feeds build-info. -->
+<extensions xmlns="http://maven.apache.org/EXTENSIONS/1.0.0"
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            xsi:schemaLocation="http://maven.apache.org/EXTENSIONS/1.0.0 http://maven.apache.org/xsd/core-extensions-1.0.0.xsd">
+    <extension>
+        <groupId>me.qoomon</groupId>
+        <artifactId>maven-git-versioning-extension</artifactId>
+        <version>9.11.0</version>
+    </extension>
+</extensions>
