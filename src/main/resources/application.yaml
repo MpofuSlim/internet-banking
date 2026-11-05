@@ -18,6 +18,18 @@ spring:
           default:
             connect-timeout: 10000
             read-timeout: 60000
+          # The two money rails wait LONGER than the upstream's own worst case, never the same or less.
+          # When we give up first, the upstream's answer - including its "still being processed" - never
+          # arrives, and a payment that may have executed is left with no verdict at all. The wallet
+          # platform can take ~30 s on the transfer plus ~40 s confirming it settled; bankers-realm's own
+          # upstream ceiling is 60 s. Dispatch releases its DB connection for the round trip
+          # (processApprovedTransaction), so the longer wait holds a worker thread, not the pool.
+          veengu-integration:
+            connect-timeout: 10000
+            read-timeout: 90000
+          bankers-realm-integration:
+            connect-timeout: 10000
+            read-timeout: 90000
   # No hardcoded active profile: it MUST be supplied per environment via SPRING_PROFILES_ACTIVE (or
   # -Dspring-boot.run.profiles). A hardcoded 'staging' here silently ran staging config in any
   # environment that forgot to override it (incl. production). DEPLOY DEP: confirm every target —

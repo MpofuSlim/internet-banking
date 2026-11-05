@@ -653,7 +653,7 @@ private List<String> reversalFinalResponseCodes;      // final status codes
 
 ### Timeout Handling
 
-**ONE default for every Feign client — there is no per-operation tiering.** Pinned in
+**One default, and a longer wait on the two money rails — there is no per-operation tiering.** Pinned in
 `application.yaml`:
 
 ```yaml
@@ -665,11 +665,24 @@ spring:
           default:
             connect-timeout: 10000   # 10s
             read-timeout: 60000      # 60s
+          veengu-integration:
+            connect-timeout: 10000
+            read-timeout: 90000      # 90s
+          bankers-realm-integration:
+            connect-timeout: 10000
+            read-timeout: 90000      # 90s
 ```
 
+⚠️ **A money rail's read timeout MUST exceed the upstream's own worst case.** The wallet platform can
+take ~30 s on a transfer plus ~40 s confirming it settled, and bankers-realm's own upstream ceiling is
+60 s. At 60 s online banking gave up at the same moment the upstream answered, so its verdict — including
+"still being processed" — never arrived and the payment was left with no outcome at all.
+
 ⚠️ **The read timeout is also a database concern.** Feign calls run **inside `@Transactional` methods**
-in several flows, so 60s is the longest a pooled DB connection can be held hostage by a slow upstream.
-Raise it and you shorten the time it takes a sick upstream to exhaust the connection pool.
+in several flows, so the timeout is the longest a pooled DB connection can be held hostage by a slow
+upstream: 60s by default, 90s on the two money rails' lookups (balance, statement, account enquiry).
+Payment dispatch releases its connection for the round trip. Raise a timeout and you shorten the time it
+takes a sick upstream to exhaust the connection pool.
 
 Override per environment/client via config-server.
 
