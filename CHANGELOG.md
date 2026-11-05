@@ -10,7 +10,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Back office: a new **Unconfirmed Wallet Transfers** screen to settle transfers whose outcome was never confirmed
+  - It lists every transfer between a bank account and a wallet that is still waiting for an answer, across all clients, oldest first, with the client, reference, amount and what is still unknown: whether the wallet was credited, whether the wallet was debited, or whether the bank account was credited
+  - For each one, back office checks the wallet platform (or, for a bank credit, the bank's own records), chooses what happened, gives a reason and confirms they checked. The screen says beforehand what each choice will do — for example, that the bank debit will be refunded, or that the customer is owed a refund to be made by hand
+  - A transfer cannot be settled without that confirmation, and if someone else settles it first the screen says so instead of settling it twice
+  - Every settlement, and every refused attempt, is recorded in the audit trail with who decided and why. The reason stays internal; the customer never sees it
+  - Each such transfer keeps its batch open until it is settled, so the back-office dashboard shows a red alert with the number waiting
+  - Only the Operations Supervisor role can see and use the screen. Existing environments: run docs/db/wallet-outcome-process-role-grant.sql once after the upgrade has started, or the screen stays hidden from that role
+
+### Changed
+- A transfer to or from a wallet is now shown as still being processed, not as failed, when the wallet platform cannot yet confirm what happened
+  - Before, such a transfer was reported as failed even though the money might already have moved — inviting the client to send it again and pay twice
+  - The client sees it as being processed until back office settles it on the new Unconfirmed Wallet Transfers screen
+  - An approver who approves such a transfer is told it is being processed and not to send it again, instead of "Request failed"
+  - The daily transactions report for reconciliation now also lists transfers still waiting for an outcome on the day they were sent, and lists them again with their final result on the day they are settled
+- Online banking now waits up to 90 seconds, instead of 60, for an answer from the wallet platform and from core banking
+  - Both can take longer than a minute on a busy day; giving up first left the payment with no answer at all
+
 ### Fixed
+- The Failed Payments file for a batch no longer lists payments that are still being processed
+  - Re-uploading that file used to pay those beneficiaries a second time
+- A standing order no longer pays again when its payment is still being processed
+  - Before, it was treated as failed and retried, which could pay the beneficiary twice
 - Setting a password from the emailed link no longer fails with "Access denied"
   - This happened to new users who left the Change Password page open for a while, opened the link in a second tab, or signed in elsewhere in the same browser before clicking Change Password
   - The emailed link still works only once and still expires as before

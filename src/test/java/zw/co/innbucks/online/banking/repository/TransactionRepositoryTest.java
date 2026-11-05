@@ -97,17 +97,21 @@ class TransactionRepositoryTest {
 					.containsExactlyInAnyOrder(TranStatus.COMPLETED, TranStatus.ERROR);
 		}
 
+		// The service asks for PROCESSING too: a transfer held on an unknown outcome has been sent, and the
+		// dispatch stamps processed when the non-answer comes back. One still mid-call is not stamped yet, so
+		// the processed window is what keeps it out — not the status.
 		@Test
-		void inFlightAndUnprocessedTransactionsAreExcluded() {
+		void aSentTransferAwaitingItsOutcomeIsInButOneStillMidCallIsNot() {
 			LocalDateTime inWindow = LocalDateTime.now().minusHours(6);
-			saveProcessedTx(TranStatus.PROCESSING, inWindow);   // not terminal — outcome unknown
+			Transaction held = saveProcessedTx(TranStatus.PROCESSING, inWindow);
+			saveTx(TranStatus.PROCESSING);                       // mid-dispatch: processed not stamped
 			saveProcessedTx(TranStatus.INITIATED, inWindow);
 
 			var extract = repository.findAllByStatusInAndProcessedBetweenOrderByProcessedAsc(
-					List.of(TranStatus.COMPLETED, TranStatus.ERROR),
+					List.of(TranStatus.COMPLETED, TranStatus.ERROR, TranStatus.PROCESSING),
 					LocalDateTime.now().minusDays(1), LocalDateTime.now());
 
-			assertThat(extract).isEmpty();
+			assertThat(extract).extracting(Transaction::getId).containsExactly(held.getId());
 		}
 	}
 
@@ -374,6 +378,21 @@ class TransactionRepositoryTest {
 			assertThat(query).contains("on t.id = st.original_transaction_id");
 			assertThat(query).doesNotContain("original_transaction_id and t.deleted");
 		}
+
+		// A held line's wallet credit may have landed: refunding its bank debit would pay the customer twice.
+		// Same source-guard as above, for the same reason (the query cannot run on H2).
+		@Test
+		void neverSelectsALineHeldAwaitingTheWalletOutcome() throws Exception {
+			String source = Files.readString(Path.of(
+					"src/main/java/zw/co/innbucks/online/banking/repository/TransactionRepository.java"));
+			int start = source.indexOf("select t.* from transactions as t");
+			int end = source.indexOf("getFailedTransactions", start);
+
+			assertThat(source.substring(start, end))
+					// the query spells the code through the shared constant ("009"), so the guard reads in source form
+					.contains("and not (t.status = 'PROCESSING' and coalesce(t.response_code, '') = '\" + "
+							+ "WalletLegOutcome.IN_PROGRESS_CODE + \"')");
+		}
 	}
 
 	@Nested
@@ -479,6 +498,56 @@ class TransactionRepositoryTest {
 					.isEqualTo(summary.getTotalEntries());
 			assertThat(summary.getVerifiedEntries()).isEqualTo(1);
 		}
+
+		// A held wallet line (PROCESSING with an in-progress code and a processed stamp) is pending, not
+		// failed — so its batch stays open until the outcome is known instead of closing with it counted failed.
+		@Test
+		void aHeldWalletLineIsPendingNotFailed() {
+			String batchId = "batch-held";
+			LocalDateTime now = LocalDateTime.now();
+			saveChild(batchId, TranStatus.COMPLETED, "000", now, ExtendedType.BANK_TO_WALLET);
+			saveHeldChild(batchId, ExtendedType.BANK_TO_WALLET, "009");
+
+			var summary = repository.getBatchTransactionSummary(CLIENT_ID, batchId);
+
+			assertThat(summary.getFailedEntries()).isZero();
+			assertThat(summary.getPendingEntries()).isEqualTo(1);
+			assertThat(summary.getSuccessfulEntries() + summary.getFailedEntries())
+					.as("the reporter closes a batch only when these two reach the total")
+					.isLessThan(summary.getTotalEntries());
+		}
+	}
+
+	// A held wallet line: left PROCESSING with the wallet platform's "still being processed" code. The pair
+	// is the hold — there is no separate marker column.
+	private Transaction saveHeldChild(String batchId, ExtendedType type, String inProgressCode) {
+		return saveChild(batchId, TranStatus.PROCESSING, inProgressCode, LocalDateTime.now(), type);
+	}
+
+	// The Failed Payments CSV is in batch-upload format: whatever it lists, a client can re-upload and pay
+	// again. A line still in flight — a held wallet line, or a ZIPIT child the switch has not settled — has
+	// not failed, and listing it invites a second payment of the same beneficiary.
+	@Nested
+	@DisplayName("findAllByClientIdAndBatchIdAndResponseCodeNotAndStatusNot…() — the Failed Payments file")
+	class FailedBatchLines {
+
+		@Test
+		void listsAnsweredFailuresButNeverALineStillInFlight() {
+			String batchId = "batch-failed-file";
+			LocalDateTime now = LocalDateTime.now();
+			Transaction declined = saveChild(batchId, TranStatus.COMPLETED, "004", now, ExtendedType.BANK_TO_WALLET);
+			Transaction errored = saveChild(batchId, TranStatus.ERROR, "006", now, ExtendedType.BANK_TO_WALLET);
+			saveHeldChild(batchId, ExtendedType.BANK_TO_WALLET, "009");
+			saveChild(batchId, TranStatus.PROCESSING, "009", now, ExtendedType.ZIPIT);
+			saveChild(batchId, TranStatus.COMPLETED, "000", now, ExtendedType.BANK_TO_WALLET);
+			saveChild("another-batch", TranStatus.COMPLETED, "004", now, ExtendedType.BANK_TO_WALLET);
+
+			var rows = repository.findAllByClientIdAndBatchIdAndResponseCodeNotAndStatusNotOrderByCreatedDesc(
+					CLIENT_ID, batchId, "000", TranStatus.PROCESSING);
+
+			assertThat(rows).extracting(Transaction::getId)
+					.containsExactlyInAnyOrder(declined.getId(), errored.getId());
+		}
 	}
 
 	@Nested
@@ -508,6 +577,31 @@ class TransactionRepositoryTest {
 			assertThat(em.find(Transaction.class, done.getId()).getStatus()).isEqualTo(TranStatus.COMPLETED);
 			assertThat(em.find(Transaction.class, otherBatch.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
 		}
+
+		// A held wallet line looks exactly like a lost terminal write — PROCESSING, an answer code, a
+		// processed stamp — but its outcome is unknown. Settling it COMPLETED would read as a failed payment
+		// within seconds of the hold, so held rows are excluded, on both wallet crossings. "002" is an
+		// ordinary answer, so a line carrying it is settled like any other lost write.
+		@Test
+		void neverSettlesALineHeldAwaitingTheWalletOutcome() {
+			String batchId = "batch-settle-held";
+			LocalDateTime now = LocalDateTime.now();
+			Transaction heldCredit = saveHeldChild(batchId, ExtendedType.BANK_TO_WALLET, "009");
+			Transaction answered002 = saveHeldChild(batchId, ExtendedType.BANK_TO_WALLET, "002");
+			Transaction heldDebit = saveHeldChild(batchId, ExtendedType.WALLET_TO_BANK, "009");
+			Transaction stuck = saveChild(batchId, TranStatus.PROCESSING, "004", now, ExtendedType.BANK_TO_WALLET);
+			// "09" is a definitive answer, so a lost terminal write carrying it is still settled
+			Transaction stuckDefinitive = saveChild(batchId, TranStatus.PROCESSING, "09", now, ExtendedType.WALLET_TO_BANK);
+
+			assertThat(repository.settleAnsweredProcessingChildren(batchId)).isEqualTo(3);
+			em.clear();
+
+			assertThat(em.find(Transaction.class, heldCredit.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(em.find(Transaction.class, answered002.getId()).getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(em.find(Transaction.class, heldDebit.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(em.find(Transaction.class, stuck.getId()).getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(em.find(Transaction.class, stuckDefinitive.getId()).getStatus()).isEqualTo(TranStatus.COMPLETED);
+		}
 	}
 
 	@Nested
@@ -520,6 +614,243 @@ class TransactionRepositoryTest {
 
 			assertThat(repository.lockById(tx.getId())).map(Transaction::getStatus).contains(TranStatus.PROCESSING);
 			assertThat(repository.lockById("no-such-row")).isEmpty();
+		}
+	}
+
+	// A held wallet line (WalletLegOutcome): PROCESSING + "009". Every write here is guarded on that, so it
+	// lands only while the line is still held and returns 1 to the single caller that settled it.
+	@Nested
+	@DisplayName("held wallet lines — enquiry candidates, claims and guarded settle writes")
+	class HeldWalletLines {
+
+		private static final int MAX = 45;
+
+		private Transaction line(ExtendedType type, TranStatus status, String code, String consent,
+		                         String creditCode) {
+			Transaction t = Transaction.builder()
+					.type(TranType.TRANSFER)
+					.extendedType(type)
+					.status(status)
+					.responseCode(code)
+					.upstreamReference(consent)
+					.creditReference(ExtendedType.BANK_TO_WALLET == type ? consent : null)
+					.debitReference(ExtendedType.BANK_TO_WALLET == type ? "BULK-DEBIT-REF" : consent)
+					.debitResponseCode(ExtendedType.BANK_TO_WALLET == type ? "000" : code)
+					.creditResponseCode(creditCode)
+					.processed(LocalDateTime.now())
+					.batchId("batch-held")
+					.amount(BigDecimal.ONE)
+					.currency(Currency.USD)
+					.clientId(CLIENT_ID)
+					.debitMode(DebitMode.BULK)
+					.sourceAccount("1111")
+					.beneficiaryAccount("2222")
+					.reference("OBBP-SHARED")
+					.build();
+			return em.persistFlushFind(t);
+		}
+
+		private Transaction held(ExtendedType type) {
+			return line(type, TranStatus.PROCESSING, "009", "consent-" + System.nanoTime(), null);
+		}
+
+		// @UpdateTimestamp stamps every persist with now; an enquiry candidate must look older than that.
+		private Transaction age(Transaction t, LocalDateTime updated, int attempts) {
+			em.getEntityManager().createQuery(
+							"update Transaction t set t.updated = :u, t.reconciliationAttempts = :a where t.id = :id")
+					.setParameter("u", updated).setParameter("a", attempts).setParameter("id", t.getId())
+					.executeUpdate();
+			em.clear();
+			return em.find(Transaction.class, t.getId());
+		}
+
+		private Transaction reload(Transaction t) {
+			return repository.findById(t.getId()).orElseThrow();
+		}
+
+		@Test
+		void candidatesAreHeldLinesWithAConsentDueAnEnquiryOldestFirst() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			LocalDateTime cutoff = now.minusSeconds(60);
+			Transaction older = age(held(ExtendedType.WALLET_TO_BANK), now.minusMinutes(10), 3);
+			Transaction newer = age(held(ExtendedType.BANK_TO_WALLET), now.minusMinutes(5), 0);
+			// each exclusion on its own row
+			age(line(ExtendedType.BANK_TO_WALLET, TranStatus.PROCESSING, "009", null, null), now.minusMinutes(5), 0);
+			age(line(ExtendedType.BANK_TO_WALLET, TranStatus.PROCESSING, "009", "  ", null), now.minusMinutes(5), 0);
+			age(line(ExtendedType.WALLET_TO_BANK, TranStatus.PROCESSING, "009", "consent-claimed", "009"),
+					now.minusMinutes(5), 0);
+			age(held(ExtendedType.BANK_TO_WALLET), now.minusMinutes(5), MAX);
+			held(ExtendedType.BANK_TO_WALLET);                                       // enquired inside the interval
+			age(line(ExtendedType.BANK_TO_WALLET, TranStatus.COMPLETED, "009", "consent-done", null),
+					now.minusMinutes(5), 0);
+			age(line(ExtendedType.ZIPIT, TranStatus.PROCESSING, "009", "consent-zipit", null), now.minusMinutes(5), 0);
+			age(line(ExtendedType.BANK_TO_WALLET, TranStatus.PROCESSING, "002", "consent-002", null),
+					now.minusMinutes(5), 0);
+			age(line(ExtendedType.BANK_TO_WALLET, TranStatus.PROCESSING, null, "consent-nocode", null),
+					now.minusMinutes(5), 0);
+
+			var rows = repository.findHeldWalletLinesToEnquire(cutoff, MAX,
+					org.springframework.data.domain.PageRequest.of(0, 50));
+
+			assertThat(rows).extracting(Transaction::getId).containsExactly(older.getId(), newer.getId());
+		}
+
+		// The back-office queue takes every held line, including the ones the enquiry never handles: no
+		// consent, past the attempt cap, a claimed bank credit. Oldest first; nothing that is not held.
+		@Test
+		void theBackOfficeQueueListsEveryHeldLineOldestFirstAndCountsThem() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			Transaction noConsent = age(line(ExtendedType.BANK_TO_WALLET, TranStatus.PROCESSING, "009", null, null),
+					now.minusMinutes(30), 0);
+			Transaction atCap = age(held(ExtendedType.BANK_TO_WALLET), now.minusMinutes(20), MAX);
+			Transaction claimedCredit = age(line(ExtendedType.WALLET_TO_BANK, TranStatus.PROCESSING, "009", "c",
+					"009"), now.minusMinutes(10), 0);
+			// not held
+			age(line(ExtendedType.BANK_TO_WALLET, TranStatus.COMPLETED, "009", "consent-done", null), now.minusMinutes(40), 0);
+			age(line(ExtendedType.ZIPIT, TranStatus.PROCESSING, "009", "consent-zipit", null), now.minusMinutes(40), 0);
+			age(line(ExtendedType.BANK_TO_WALLET, TranStatus.PROCESSING, "09", "consent-09", null), now.minusMinutes(40), 0);
+			age(line(ExtendedType.WALLET_TO_BANK, TranStatus.PROCESSING, "096", "consent-096", null), now.minusMinutes(40), 0);
+			age(line(ExtendedType.BANK_TO_WALLET, TranStatus.PROCESSING, "002", "consent-002", null), now.minusMinutes(40), 0);
+
+			var page = repository.findHeldWalletLines(org.springframework.data.domain.PageRequest.of(0, 2));
+
+			assertThat(page.getContent()).extracting(Transaction::getId).containsExactly(noConsent.getId(), atCap.getId());
+			assertThat(page.getTotalElements()).isEqualTo(3);
+			assertThat(repository.findHeldWalletLines(org.springframework.data.domain.PageRequest.of(1, 2)).getContent())
+					.extracting(Transaction::getId).containsExactly(claimedCredit.getId());
+			assertThat(repository.countHeldWalletLines()).isEqualTo(3);
+		}
+
+		@Test
+		void anEnquiryClaimCountsOnceAndSpacesTheNext() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			LocalDateTime cutoff = now.minusSeconds(60);
+			Transaction t = age(held(ExtendedType.BANK_TO_WALLET), now.minusMinutes(5), 2);
+
+			assertThat(repository.claimHeldWalletLineForEnquiry(t.getId(), cutoff, MAX, now)).isEqualTo(1);
+			// a second node in the same cycle (same cutoff) misses: the claim stamped `updated`
+			assertThat(repository.claimHeldWalletLineForEnquiry(t.getId(), cutoff, MAX, now)).isZero();
+			em.clear();
+
+			Transaction claimed = em.find(Transaction.class, t.getId());
+			assertThat(claimed.getReconciliationAttempts()).isEqualTo(3);
+			assertThat(claimed.getUpdated()).isEqualTo(now);
+			assertThat(claimed.getStatus()).as("the claim leaves the line held").isEqualTo(TranStatus.PROCESSING);
+		}
+
+		@Test
+		void anEnquiryClaimMissesAtTheCapAndOnALineNotHeld() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			LocalDateTime cutoff = now.minusSeconds(60);
+			Transaction atCap = age(held(ExtendedType.BANK_TO_WALLET), now.minusMinutes(5), MAX);
+			Transaction done = age(line(ExtendedType.BANK_TO_WALLET, TranStatus.COMPLETED, "009", "c", null),
+					now.minusMinutes(5), 0);
+			Transaction claimedCredit = age(line(ExtendedType.WALLET_TO_BANK, TranStatus.PROCESSING, "009", "c",
+					"009"), now.minusMinutes(5), 0);
+
+			assertThat(repository.claimHeldWalletLineForEnquiry(atCap.getId(), cutoff, MAX, now)).isZero();
+			assertThat(repository.claimHeldWalletLineForEnquiry(done.getId(), cutoff, MAX, now)).isZero();
+			assertThat(repository.claimHeldWalletLineForEnquiry(claimedCredit.getId(), cutoff, MAX, now)).isZero();
+		}
+
+		@Test
+		void settlingABankToWalletWritesTheOutcomeAndReadsBackFresh() {
+			Transaction t = held(ExtendedType.BANK_TO_WALLET);
+			Long version = t.getVersion();
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+
+			assertThat(repository.settleHeldBankToWallet(t.getId(), "000", "Approved", "consent-x.1730", now))
+					.isEqualTo(1);
+
+			// No em.clear(): the reload must read the write, not the cached PROCESSING copy.
+			Transaction settled = reload(t);
+			assertThat(settled.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(settled.getResponseCode()).isEqualTo("000");
+			assertThat(settled.getCreditResponseCode()).isEqualTo("000");
+			assertThat(settled.getResponseDescription()).isEqualTo("Approved");
+			assertThat(settled.getCreditReference()).isEqualTo("consent-x.1730");
+			assertThat(settled.getUpstreamReference()).isEqualTo("consent-x.1730");
+			assertThat(settled.getDebitReference()).as("a bulk child's basket debit").isEqualTo("BULK-DEBIT-REF");
+			assertThat(settled.getProcessed()).isEqualTo(now);
+			assertThat(settled.getUpdated()).isEqualTo(now);
+			assertThat(settled.getVersion()).isEqualTo(version + 1);
+			// settled once: a second caller finds it no longer held
+			assertThat(repository.settleHeldBankToWallet(t.getId(), "006", "x", "y", now)).isZero();
+		}
+
+		@Test
+		void aBankToWalletSettleMissesEveryLineThatIsNotHeld() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			for (Transaction t : List.of(
+					line(ExtendedType.BANK_TO_WALLET, TranStatus.COMPLETED, "009", "c", null),
+					line(ExtendedType.BANK_TO_WALLET, TranStatus.PROCESSING, null, "c", null),
+					line(ExtendedType.BANK_TO_WALLET, TranStatus.PROCESSING, "002", "c", null),
+					line(ExtendedType.ZIPIT, TranStatus.PROCESSING, "009", "c", null),
+					held(ExtendedType.WALLET_TO_BANK))) {
+				assertThat(repository.settleHeldBankToWallet(t.getId(), "000", "d", "r", now))
+						.as("%s %s %s", t.getExtendedType(), t.getStatus(), t.getResponseCode()).isZero();
+			}
+		}
+
+		@Test
+		void aDeclinedWalletDebitSettlesOnlyAnUnclaimedWalletToBank() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			Transaction t = held(ExtendedType.WALLET_TO_BANK);
+			Transaction claimed = line(ExtendedType.WALLET_TO_BANK, TranStatus.PROCESSING, "009", "c", "009");
+
+			assertThat(repository.settleHeldWalletToBankDebit(claimed.getId(), "006", "d", "r", now)).isZero();
+			assertThat(repository.settleHeldWalletToBankDebit(held(ExtendedType.BANK_TO_WALLET).getId(), "006", "d",
+					"r", now)).isZero();
+			assertThat(repository.settleHeldWalletToBankDebit(t.getId(), "006", "Declined", "r", now)).isEqualTo(1);
+
+			Transaction settled = reload(t);
+			assertThat(settled.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(settled.getResponseCode()).isEqualTo("006");
+			assertThat(settled.getDebitResponseCode()).isEqualTo("006");
+			assertThat(settled.getCreditResponseCode()).isNull();
+			assertThat(repository.settleHeldWalletToBankDebit(t.getId(), "006", "d", "r", now)).isZero();
+		}
+
+		@Test
+		void aClaimedBankCreditKeepsTheLineHeldAndOutOfEveryOtherPath() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			Transaction t = age(held(ExtendedType.WALLET_TO_BANK), now.minusMinutes(5), 0);
+
+			assertThat(repository.claimHeldWalletToBankCredit(t.getId(), "Approved", "consent-x.1", now)).isEqualTo(1);
+			assertThat(repository.claimHeldWalletToBankCredit(t.getId(), "Approved", "consent-x.1", now))
+					.as("the credit is claimed once").isZero();
+
+			Transaction claimed = reload(t);
+			assertThat(claimed.getDebitResponseCode()).isEqualTo("000");
+			assertThat(claimed.getDebitReference()).isEqualTo("consent-x.1");
+			assertThat(claimed.getCreditResponseCode()).isEqualTo("009");
+			assertThat(claimed.getCreditResponseDescription()).isEqualTo("Bank credit in progress");
+			assertThat(zw.co.innbucks.online.banking.util.WalletLegOutcome.isHeld(claimed)).isTrue();
+			// still held: the lost-write sweep leaves it, the enquiry never picks it again, nor settles its debit
+			assertThat(repository.settleAnsweredProcessingChildren("batch-held")).isZero();
+			assertThat(repository.findHeldWalletLinesToEnquire(now.plusMinutes(1), MAX,
+					org.springframework.data.domain.PageRequest.of(0, 50))).isEmpty();
+			assertThat(repository.settleHeldWalletToBankDebit(t.getId(), "006", "d", "r", now)).isZero();
+		}
+
+		@Test
+		void theBankCreditsAnswerSettlesOnlyAClaimedCredit() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			Transaction unclaimed = held(ExtendedType.WALLET_TO_BANK);
+			Transaction t = line(ExtendedType.WALLET_TO_BANK, TranStatus.PROCESSING, "009", "consent-x", "009");
+
+			assertThat(repository.settleWalletToBankCredit(unclaimed.getId(), "000", "d", "BR-1", "BR-1", now)).isZero();
+			assertThat(repository.settleWalletToBankCredit(t.getId(), "000", "Credited", "BR-1", "BR-1", now))
+					.isEqualTo(1);
+
+			Transaction settled = reload(t);
+			assertThat(settled.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(settled.getResponseCode()).isEqualTo("000");
+			assertThat(settled.getCreditResponseCode()).isEqualTo("000");
+			assertThat(settled.getCreditReference()).isEqualTo("BR-1");
+			assertThat(settled.getUpstreamReference()).isEqualTo("BR-1");
+			assertThat(settled.getDebitReference()).isEqualTo("consent-x");
+			assertThat(repository.settleWalletToBankCredit(t.getId(), "006", "d", "r", "r", now)).isZero();
 		}
 	}
 }

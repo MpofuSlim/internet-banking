@@ -127,6 +127,11 @@ public class SecurityConfig {
 						.requestMatchers("/api/back-office/transactions/rtgs/**")
 							.hasAnyAuthority("ROLE_ADMIN", "RTGS_APPROVE")
 
+						// ---- unconfirmed wallet transfers (must precede /back-office/transactions). One
+						// permission reads AND settles; the service demands the officer's attestation. ----
+						.requestMatchers("/back-office/transactions/wallet-outcomes/**", "/api/back-office/transactions/wallet-outcomes/**")
+							.hasAnyAuthority("ROLE_ADMIN", "WALLET_OUTCOME_PROCESS")
+
 						// ---- RTGS holiday calendar (STP ops config, proxied to trustlink-integration).
 						// Future STP portal rules will claim the wider /back-office/stp/** space — keep
 						// these holiday-specific matchers ABOVE any later STP catch-all. ----

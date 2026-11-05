@@ -810,6 +810,27 @@ private TransactionDto processWalletToBank(TransactionDto dto, Optional<Transact
 **Known gap:** the outstanding "credit failure should trigger a reversal" TODO lives **here**, in
 `processWalletToBank` — not in the bank-to-wallet path.
 
+#### Held wallet legs — an unknown outcome is neither paid nor failed
+
+When the wallet leg answers "still being processed" (`009`) or our call times out after the request may have
+left, the transfer is **held**: status `PROCESSING`, response code `009`, type `BANK_TO_WALLET` or
+`WALLET_TO_BANK` — the ONE predicate `WalletLegOutcome.isHeld` (JPQL twin `TransactionRepository.HELD_WALLET_LINE`).
+Nothing reads a held line as failed: the refund job, the batch settle sweep, the Failed Payments file and a
+standing-order retry all skip it, and it keeps its batch open. It ends one of three ways, in each case through
+`settleHeldWalletLeg`'s guarded UPDATEs (never `put()`):
+
+| State (`HeldWalletState`) | Open question | PAID | DECLINED |
+|---|---|---|---|
+| `WALLET_CREDIT_UNCONFIRMED` (bank-to-wallet) | did the wallet credit land? | `COMPLETED 000` | `COMPLETED 006` + the bank debit's reversal row in the same transaction (a bulk line's is `ABORTED`, refunded by hand) |
+| `WALLET_DEBIT_UNCONFIRMED` (wallet-to-bank, credit code null) | did the wallet debit land? | claim the bank credit (credit code `009`), send it ONCE; its answer settles the line | `COMPLETED 006`, nothing moved |
+| `BANK_CREDIT_UNCONFIRMED` (wallet-to-bank, credit code `009`) | did the bank credit land? | `COMPLETED 000` (the bank is not called) | `COMPLETED 006` — the wallet was debited, the customer is owed a manual refund |
+
+The verdict comes from the enquiry job (ships OFF; only lines carrying the wallet's consent id, and never the
+third state) or from back office on **Unconfirmed Wallet Transfers** (`/back-office/transactions/wallet-outcomes`,
+`WALLET_OUTCOME_PROCESS`), which settles every state and demands the officer's attestation. A held line appears
+in the daily recon extract as `PROCESSING` on the day it was sent and again, with its final code, on the day it
+is settled.
+
 
 
 

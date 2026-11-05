@@ -44,6 +44,7 @@ import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSF
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_INITIATE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.USERS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.WALLET_OUTCOME_PROCESS;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.PROFILE_ACCESS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_PROCESS;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_VIEW;
@@ -96,9 +97,11 @@ public enum SeededRole {
 			// supervisor holds every APPROVE. Maker ≠ checker still holds — nobody approves their
 			// own request. The CSV export sits at supervisor, not officer: the file carries client
 			// account numbers and names out of the system, so taking a copy is supervisor-level.
+			// Settling an unconfirmed wallet transfer refunds, credits or closes a payment on one person's
+			// word, so it sits here and not with the officer.
 			plus(OPERATIONS_OFFICER.permissions, TRANSFER_APPROVE, RTGS_APPROVE, BATCH_APPROVE,
 					STP_MESSAGE_RESUBMIT_APPROVE, STP_MESSAGE_REPROCESS_APPROVE,
-					STP_MESSAGE_REPAIR_APPROVE, STP_MESSAGES_EXPORT)),
+					STP_MESSAGE_REPAIR_APPROVE, STP_MESSAGES_EXPORT, WALLET_OUTCOME_PROCESS)),
 
 	CREDIT_OFFICER("Credit Officer",
 			"Invoice discounting processing: review, hold and release client-submitted invoices",

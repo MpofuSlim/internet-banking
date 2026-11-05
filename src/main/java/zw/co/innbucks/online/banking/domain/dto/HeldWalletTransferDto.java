@@ -1,0 +1,71 @@
+package zw.co.innbucks.online.banking.domain.dto;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.util.HeldWalletState;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+/**
+ * One row of the back-office "Unconfirmed wallet transfers" queue, and the answer to a hand settle. A non-null
+ * {@code state} means the line is (still) held: a wallet debit confirmed by hand whose bank credit then got no
+ * answer comes back held, now awaiting the bank.
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class HeldWalletTransferDto {
+
+	private String          id;
+	private String          reference;
+	/** When the dispatch left the line held (its processed stamp); the last write when that is missing. */
+	private LocalDateTime   heldSince;
+	private String          clientId;
+	private String          clientName;
+	private ExtendedType    extendedType;
+	private String          beneficiaryAccount;
+	private String          beneficiaryName;
+	private BigDecimal      amount;
+	private Currency        currency;
+	private TranStatus      status;
+	private String          responseCode;
+	private HeldWalletState state;
+	private String          stateLabel;
+	private int             enquiryAttempts;
+	/**
+	 * Funded by a batch's single bulk debit. A declined wallet credit on such a line is not refunded
+	 * automatically (bulk debit reversals are disabled) — the officer must be told before choosing.
+	 */
+	private boolean         bulkDebit;
+
+	public static HeldWalletTransferDto from(Transaction line, String clientName) {
+		var state = HeldWalletState.of(line);
+		return HeldWalletTransferDto.builder()
+				.id(line.getId())
+				.reference(line.getReference())
+				.heldSince(line.getProcessed() != null ? line.getProcessed() : line.getUpdated())
+				.clientId(line.getClientId())
+				.clientName(clientName)
+				.extendedType(line.getExtendedType())
+				.beneficiaryAccount(line.getBeneficiaryAccount())
+				.beneficiaryName(line.getBeneficiaryName())
+				.amount(line.getAmount())
+				.currency(line.getCurrency())
+				.status(line.getStatus())
+				.responseCode(line.getResponseCode())
+				.state(state)
+				.stateLabel(state == null ? null : state.getLabel())
+				.enquiryAttempts(line.getReconciliationAttempts())
+				.bulkDebit(DebitMode.BULK == line.getDebitMode())
+				.build();
+	}
+}

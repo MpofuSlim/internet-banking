@@ -86,6 +86,9 @@ public enum AuditAction {
 	TRANSACTION_CANCELLED(TRANSACTION),
 	TRANSACTION_COMPLETED(TRANSACTION),
 	TRANSACTION_FAILED(TRANSACTION),
+	// Back office settling, by hand, a bank<->wallet transfer whose wallet leg had no known outcome. The
+	// transfer's own COMPLETED/FAILED record is written by the settle; this one says who decided, and why.
+	WALLET_OUTCOME_SETTLED(TRANSACTION),
 
 	// ----- batches -----
 	BATCH_UPLOADED(TRANSACTION),

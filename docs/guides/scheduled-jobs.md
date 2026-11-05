@@ -431,6 +431,50 @@ service-config:
 > client type or for a single client. Off → ZIPIT is unavailable to that client (sidebar link hidden,
 > `/transfer/zipit` redirects, initiation rejected).
 
+### Held Wallet Outcome Processor
+
+**Method:** `reconcileHeldWalletTransactions()`
+**Schedule:** Fixed delay of 60000ms (60 seconds)
+**Initial Delay:** 40000ms
+
+**Purpose:**
+Settles bank-to-wallet and wallet-to-bank lines **held** because the wallet platform answered `009`
+("still being processed") or our call timed out: the line sits `PROCESSING` with response code `009`
+(`WalletLegOutcome.isHeld`) and the money may have moved. **Ships OFF** — the wallet platform's side of
+the enquiry is not released yet; while it is off, held lines wait for back office, who settle every one
+the job does not (all of them while it is off) on **Unconfirmed Wallet Transfers**
+(`/back-office/transactions/wallet-outcomes`, `WALLET_OUTCOME_PROCESS`).
+
+**Process:**
+1. Fetch held lines that carry the wallet platform's consent id (`upstreamReference`), not enquired within
+   the interval, attempts left — oldest first, page-limited by `tran-poller-limit`. A line held on our own
+   read timeout has no consent id and is **never** enquired (its reference is shared by every line of a bulk
+   batch); back office settles it.
+2. Per row, **claim-then-process** (no cluster lock — Hazelcast CP is off): a conditional UPDATE counts the
+   attempt and stamps `updated`; only the node that gets 1 enquires. The claim never changes status, so a
+   crash after it costs one attempt and needs no stale sweeper.
+3. `ENQUIRY / TRANSACTION` to the wallet platform keyed on the consent id. Only `000` / `006` whose
+   `upstreamReference` is that consent (or `<consent>.<epoch>`) is a verdict; everything else, `025`
+   (not found) included, leaves the line held.
+   - bank-to-wallet `000` → `COMPLETED` (+ confirmation); `006` → `COMPLETED` `006` + the bank debit's
+     reversal row, written in the same transaction (bulk child: `ABORTED`, manual)
+   - wallet-to-bank `006` → `COMPLETED` `006`, nothing moved; `000` → the line is claimed for its bank
+     credit, which is sent **once**. An unanswered credit is never re-sent; back office confirms it by hand.
+4. Past `wallet-outcome-enquiry-max-attempts` the line is logged once at ERROR and left for back office.
+
+**Configuration:**
+```yaml
+app:
+  job:
+    schedule:
+      wallet-outcome-check: 60000
+
+service-config:
+  wallet-outcome-enquiry-enabled: false
+  wallet-outcome-enquiry-interval-seconds: 60
+  wallet-outcome-enquiry-max-attempts: 45
+```
+
 
 
 
@@ -1028,6 +1072,7 @@ Provides management with a high-level view of transaction volumes and values acr
 | **Failed Transactions (SAF)** | 30s | 30s | Create reversal entries |
 | **Pending Reversals** | 70s | 45s | Post individual `BANK_TO_WALLET` debit reversals |
 | **ZIPIT Reconciliation** | 60s | 30s | ENQUIRY sends left `PROCESSING`; park after 1440 attempts |
+| **Held Wallet Outcome** | 60s | 40s | ⛔ **Ships OFF** (`wallet-outcome-enquiry-enabled`). ENQUIRY wallet lines held on `009` by consent id; settle paid/declined; stop after 45 attempts (~45 min) |
 | **~~Bulk Debit Reversals~~** | ⛔ **DISABLED — `@Scheduled` commented out; never runs** | — | Bulk reversals are disabled everywhere; manual intervention |
 | **SWIFT Messages** | 5min (9-11 AM) + 12:10 PM | N/A | RTGS credit leg via Trustlink (12:10 PM is the cut-off); STP review gate |
 | **Standing Orders** | Every 5min, Mon–Fri 07:00–17:59 | N/A | Execute due monthly standing orders |

@@ -50,6 +50,7 @@ import zw.co.innbucks.online.banking.service.SafTransactionService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
+import zw.co.innbucks.online.banking.util.WalletLegOutcome;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -81,6 +82,7 @@ import static zw.co.innbucks.online.banking.domain.enums.ParticipantType.BACK_OF
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.AUTH_APPROVED;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.BULK_DEBIT_APPROVED;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.PENDING_VERIFICATION;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.debitReversal;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getRtgsReviewNotificationEmailBody;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.mapSafResponse;
@@ -620,21 +622,23 @@ public class TransactionProcessor {
 		// terminal status lands, so a row can be picked up here mid-dispatch — and saving that
 		// snapshot back (as this job used to, every 30 s for 2 h) is what wrote PROCESSING over a
 		// completed child and stuck its batch. The SAF is written on its own, keyed to the transaction.
+		// The bank debit is now persisted before the wallet credit is sent, so a row is also seen here with
+		// debit 000 and credit NULL while its credit is still in the air: a NULL credit code is in no
+		// reversal list, and that is what keeps such a row (and an unanswered, held one) from a refund.
 		var futures = failedTransactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
 			try {
+				// A held line's wallet credit may have landed, so its debit is never refunded from here. The
+				// query already excludes it; this second guard keeps that true whatever the query becomes.
+				if (WalletLegOutcome.isHeld(transaction)) {
+					log.info("Transaction {} is awaiting its wallet outcome — no reversal", transaction.getReference());
+					return;
+				}
 				//filter responses that need only credit reversal
 				if (serviceConfig.getReverseDebitOnlyResponseCodes().contains(transaction.getCreditResponseCode())) {
-					var debitSaf = getSafTransaction(transaction);
-
-					if (DebitMode.BULK == transaction.getDebitMode()) {
-						// Bulk debit reversals are disabled - mark as aborted immediately
-						debitSaf.setType(SafType.BULK_DEBIT_REVERSAL);
-						debitSaf.setStatus(TranStatus.ABORTED);
-						debitSaf.setResponseDescription("Bulk debit reversals are disabled");
+					var debitSaf = debitReversal(transaction);
+					if (SafType.BULK_DEBIT_REVERSAL == debitSaf.getType()) {
 						log.info("Bulk debit reversal skipped for transaction {} in batch {} - manual intervention required",
 								transaction.getReference(), transaction.getBatchId());
-					} else {
-						debitSaf.setType(SafType.DEBIT_REVERSAL);
 					}
 
 					safTransactionService.post(debitSaf);
@@ -678,6 +682,15 @@ public class TransactionProcessor {
 			}
 			var originalTran = safTransaction.getTransaction();
 			try {
+				// The original line is held awaiting its wallet outcome: the wallet leg may have executed, and a
+				// refund on top of it pays twice. Hand the claim back without spending an attempt, so the
+				// reversal still runs if the line is later settled as failed. The finally writes PENDING.
+				if (WalletLegOutcome.isHeld(originalTran)) {
+					log.warn("Reversal {} deferred: transaction {} is awaiting its wallet outcome",
+							safTransaction.getId(), originalTran.getReference());
+					safTransaction.setStatus(TranStatus.PENDING);
+					return;
+				}
 				if (serviceConfig.getMaxReversalAttempts() > safTransaction.getAttempts()) {
 					// Count this attempt as exactly one — reversalWindowHours is a time-window config,
 					// not a step size. The time gate lives on lastAttempt (set below).
@@ -809,6 +822,51 @@ public class TransactionProcessor {
 		} finally {
 			lock.unlock();
 		}
+	}
+
+	/**
+	 * Asks the wallet platform what became of each held wallet line (WalletLegOutcome) and settles it on a
+	 * verdict. Claim-then-process per row, no cluster lock: the claim counts the attempt and stamps
+	 * {@code updated}, so only the node whose claim lands enquires a row this interval. The enquiry is
+	 * read-only and every settle write is guarded on the line still being held, so a crash after the claim
+	 * costs one attempt and nothing else — and since the claim never changes status, there is nothing for a
+	 * stale sweeper to release.
+	 */
+	@Scheduled(fixedDelayString = "${app.job.schedule.wallet-outcome-check:60000}", initialDelayString = "40000")
+	public void reconcileHeldWalletTransactions() {
+
+		if (!serviceConfig.isWalletOutcomeEnquiryEnabled()) {
+			return;
+		}
+
+		var now = LocalDateTime.now();
+		var notEnquiredSince = now.minusSeconds(serviceConfig.getWalletOutcomeEnquiryIntervalSeconds());
+		var transactions = transactionService.getHeldWalletTransactions(notEnquiredSince,
+				serviceConfig.getTranPollerLimit());
+
+		if (CollectionUtils.isEmpty(transactions)) {
+			log.debug("No held wallet transactions due an enquiry");
+			return;
+		}
+		log.info("Enquiring {} held wallet transaction(s)", transactions.size());
+
+		transactions.forEach(transaction -> {
+			try {
+				if (transactionService.claimHeldWalletEnquiry(transaction.getId(), notEnquiredSince, now) == 0) {
+					return;   // another node or cycle has it
+				}
+				var settled = transactionService.reconcileHeldWalletTransaction(transaction);
+				// The candidate query stops at the cap, so this is the line's last enquiry and the alert fires once.
+				if (settled.isEmpty()
+						&& transaction.getReconciliationAttempts() + 1 >= serviceConfig.getWalletOutcomeEnquiryMaxAttempts()) {
+					log.error("Wallet transaction {} ({}) still unresolved after {} enquiries — no longer checked "
+									+ "automatically; back office must settle it",
+							transaction.getId(), transaction.getReference(), transaction.getReconciliationAttempts() + 1);
+				}
+			} catch (Exception e) {
+				log.error("Error enquiring held wallet transaction {}", transaction.getReference(), e);
+			}
+		});
 	}
 
 	@Schedules({
@@ -1092,14 +1150,6 @@ public class TransactionProcessor {
 		transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 
 		return false;
-	}
-
-	private SafTransaction getSafTransaction(Transaction transaction) {
-
-		return SafTransaction.builder()
-				.transaction(transaction)
-				.status(TranStatus.PENDING)
-				.build();
 	}
 
 	public static TransactionDto getReversalReversal(Transaction originalTran) {

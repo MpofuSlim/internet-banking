@@ -853,6 +853,17 @@ function displayChangeOutcome(response, appliedNote) {
     return false;
 }
 
+/**
+ * Did an approval leave the transfer in flight rather than finished? The approve endpoints answer with the
+ * transaction itself, and a transfer whose outcome the upstream has not yet given (a wallet leg awaiting
+ * confirmation, a ZIPIT the switch has not settled) comes back with status PROCESSING and an in-flight code.
+ * The code is not the test — it differs by rail and can be absent — the status is. Such a transfer has NOT
+ * failed: telling the approver it did invites them to send it again.
+ */
+function isStillProcessingResponse(response) {
+    return !isNullOrUndefined(response) && response.status === 'PROCESSING';
+}
+
 function isResponseCode(response, responseCode) {
     if (isNullOrUndefined(response) || isNullOrUndefined(response.responseCode)) {
         return false;

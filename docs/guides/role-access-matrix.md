@@ -61,7 +61,7 @@ Roles are **data** — a custom role granting the same permissions gets the same
 | **T** | Teller | `CORPORATES_VIEW`, `TRANSFER_VIEW`, `TRANSFER_INITIATE`, `RTGS_VIEW`, `BATCH_VIEW`, `BATCH_INITIATE`, `ZIMRA_VIEW`, `ZIMRA_PROCESS` |
 | **TS** | Teller Supervisor | Teller **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE` |
 | **O** | Operations Officer | `CORPORATES_VIEW`, `TRANSFER_VIEW`, `TRANSFER_INITIATE`, `RTGS_VIEW`, `BATCH_VIEW`, `BATCH_INITIATE` (no ZIMRA), `STP_MESSAGES_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGE_RESUBMIT_INITIATE`, `STP_MESSAGE_REPROCESS_INITIATE`, `STP_MESSAGE_REPAIR_INITIATE` (all three maker halves — repair's INITIATE moved here by ops decision 2026-08-19; every APPROVE half sits with Operations Supervisor) |
-| **OS** | Operations Supervisor | Operations Officer **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE`, `STP_MESSAGE_RESUBMIT_APPROVE`, `STP_MESSAGE_REPROCESS_APPROVE`, `STP_MESSAGE_REPAIR_APPROVE`, `STP_MESSAGES_EXPORT` (maker ≠ checker holds on every verb — nobody approves their own request; the CSV export sits at supervisor — the file carries client account numbers and names out of the system) |
+| **OS** | Operations Supervisor | Operations Officer **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE`, `STP_MESSAGE_RESUBMIT_APPROVE`, `STP_MESSAGE_REPROCESS_APPROVE`, `STP_MESSAGE_REPAIR_APPROVE`, `STP_MESSAGES_EXPORT`, `WALLET_OUTCOME_PROCESS` (maker ≠ checker holds on every verb — nobody approves their own request; the CSV export sits at supervisor — the file carries client account numbers and names out of the system; settling an unconfirmed wallet transfer refunds, credits or closes a payment on one person's word, so it sits here too. Existing environments need `docs/db/wallet-outcome-process-role-grant.sql` — seeding never updates an existing role) |
 | **C** | Credit Officer | `INVOICE_DISCOUNTING_VIEW`, `INVOICE_DISCOUNTING_PROCESS`, `CORPORATES_VIEW` — reviews, holds and releases client-submitted invoices. **No `INVOICE_DISCOUNTING_LIMITS_MANAGE`**: reviewing invoices does not carry the right to size the facility they are drawn against |
 | **CS** | Credit Supervisor | Credit Officer **+** `INVOICE_DISCOUNTING_APPROVE`, `INVOICE_DISCOUNTING_EXPORT` (the CSV carries client names and settlement accounts out of the bank, so export sits at supervisor — same split as rules 10 and 13k). Also **no** `_LIMITS_MANAGE` |
 | **IB** | International Banking Officer | `TELEGRAPHIC_TRANSFER_VIEW`, `TELEGRAPHIC_TRANSFER_PROCESS` — telegraphic transfers only |
@@ -108,11 +108,12 @@ reading the trail on screen and walking out with a copy of it are different deci
 
 | Menu entry | Path | Guard (besides `ROLE_ADMIN`) | T | TS | O | OS | IB | IBS | SS | SSS | AU |
 |---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **Back Office** (section heading) | — | any of `CORPORATES_VIEW`, `INDIVIDUALS_VIEW`, `TRANSFER_INITIATE`, `TRANSFER_VIEW`, `BATCH_VIEW`, `RTGS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGES_VIEW`, `ZIMRA_VIEW`, `INVOICE_DISCOUNTING_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW`, `ONBOARDING_VIEW`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE`, `ONBOARDING_INITIATE`, `CLIENT_MAINTAIN_INITIATE` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **Back Office** (section heading) | — | any of `CORPORATES_VIEW`, `INDIVIDUALS_VIEW`, `TRANSFER_INITIATE`, `TRANSFER_VIEW`, `BATCH_VIEW`, `RTGS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGES_VIEW`, `ZIMRA_VIEW`, `INVOICE_DISCOUNTING_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW`, `ONBOARDING_VIEW`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE`, `ONBOARDING_INITIATE`, `CLIENT_MAINTAIN_INITIATE`, `WALLET_OUTCOME_PROCESS` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Corporates | `/back-office/clients/corporates` | `CORPORATES_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | Client Approvals | `/back-office/onboarding/approvals` | any of `ONBOARDING_VIEW`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE`, `ONBOARDING_INITIATE`, `CLIENT_MAINTAIN_INITIATE` — capturers see it too: a maker needs somewhere to see what became of their own captures |   |   |   |   |   |   | ✓ | ✓ | ✓ |
 | Transfers → RTGS Transfer | `/back-office/transfer/rtgs` | `TRANSFER_INITIATE` | ✓ | ✓ | ✓ | ✓ |   |   |   |   |   |
 | Transactions | `/back-office/transactions` | `TRANSFER_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
+| Unconfirmed Wallet Transfers | `/back-office/transactions/wallet-outcomes` | `WALLET_OUTCOME_PROCESS` (one permission reads AND settles; also gates the dashboard's danger chip) |   |   |   | ✓ |   |   |   |   |   |
 | Batch Payments | `/back-office/batch-payments` | `BATCH_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | RTGS > Review Queue | `/back-office/transactions/rtgs` | `RTGS_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | RTGS > Holidays | `/back-office/stp/holidays` | `RTGS_HOLIDAYS_VIEW` |   |   | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
@@ -194,6 +195,7 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 11 | GET | `/admin/audit/**`, `/api/admin/audit/**` | `AUDIT_VIEW` |
 | 12 | GET | `/back-office/transactions/rtgs/**`, `/api/back-office/transactions/rtgs/**` | `RTGS_VIEW` — must precede `/back-office/transactions` |
 | 13 | any | `/api/back-office/transactions/rtgs/**` | `RTGS_APPROVE` |
+| 13w | any | `/back-office/transactions/wallet-outcomes/**`, `/api/back-office/transactions/wallet-outcomes/**` | `WALLET_OUTCOME_PROCESS` — reads the queue AND settles; must precede `/back-office/transactions`. The API controller has no `@PreAuthorize`: this rule is the whole gate (pinned by `SecurityConfigCoverageTest`). The officer's attestation is enforced in the service |
 | 13a | GET | `/back-office/stp/holidays`, `/api/back-office/stp/holidays/**` | `RTGS_HOLIDAYS_VIEW` |
 | 13b | any | `/api/back-office/stp/holidays/**` | `RTGS_HOLIDAYS_MANAGE` — keep both **above** any future `/back-office/stp/**` catch-all |
 | 13c | POST | `/api/back-office/stp/messages/*/resubmit`, `.../repair`, `.../reprocess` | each verb's own `STP_MESSAGE_*_INITIATE` — the maker halves; must precede the STP GET rule |

@@ -286,7 +286,7 @@
             </div>
           </section>
 
-          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'INDIVIDUALS_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'RTGS_HOLIDAYS_VIEW', 'STP_MESSAGES_VIEW', 'ZIMRA_VIEW', 'INVOICE_DISCOUNTING_VIEW', 'TELEGRAPHIC_TRANSFER_VIEW', 'ONBOARDING_VIEW', 'ONBOARDING_APPROVE', 'CLIENT_MAINTAIN_APPROVE', 'ONBOARDING_INITIATE', 'CLIENT_MAINTAIN_INITIATE')">
+          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'INDIVIDUALS_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'RTGS_HOLIDAYS_VIEW', 'STP_MESSAGES_VIEW', 'ZIMRA_VIEW', 'INVOICE_DISCOUNTING_VIEW', 'TELEGRAPHIC_TRANSFER_VIEW', 'ONBOARDING_VIEW', 'ONBOARDING_APPROVE', 'CLIENT_MAINTAIN_APPROVE', 'ONBOARDING_INITIATE', 'CLIENT_MAINTAIN_INITIATE', 'WALLET_OUTCOME_PROCESS')">
             <span class="dropdown-header mt-4">Back Office</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
@@ -339,6 +339,14 @@
                  th:classappend="${servletPath == '/back-office/transactions' ? 'active':''}">
                 <i class="bi bi-list-ul nav-icon"></i>
                 <span class="nav-link-title">Transactions</span>
+              </a>
+            </div>
+            <!-- Transfers whose wallet leg has no known outcome. Each holds its batch open until settled here. -->
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'WALLET_OUTCOME_PROCESS')">
+              <a class="nav-link" th:href="@{/back-office/transactions/wallet-outcomes}" data-placement="left"
+                 th:classappend="${servletPath == '/back-office/transactions/wallet-outcomes' ? 'active':''}">
+                <i class="bi bi-hourglass-split nav-icon"></i>
+                <span class="nav-link-title">Unconfirmed Wallet Transfers</span>
               </a>
             </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'BATCH_VIEW')">

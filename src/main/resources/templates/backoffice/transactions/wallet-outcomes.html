@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Unconfirmed Wallet Transfers</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" href="#">Back Office</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">Unconfirmed Wallet Transfers</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">Unconfirmed Wallet Transfers</h1>
+                    <p class="page-header-text">Transfers to or from a wallet whose outcome was never confirmed.
+                        Check where the money went, then settle each one — a transfer stays here, and keeps
+                        its batch open, until it is settled.</p>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Card -->
+        <div class="card">
+            <!-- Table -->
+            <div class="table-responsive datatable-custom">
+                <table id="walletOutcomeDataTable"
+                       class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <th>Held since</th>
+                        <th>Client</th>
+                        <th>Reference</th>
+                        <th>Type</th>
+                        <th>Beneficiary account</th>
+                        <th>Amount</th>
+                        <th>State</th>
+                        <th>Checks made</th>
+                        <th>Action</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+            <!-- End Table -->
+
+            <!-- Footer -->
+            <div class="card-footer">
+                <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                            <span class="me-2">Showing:</span>
+                            <div class="tom-select-custom">
+                                <select id="datatableEntries"
+                                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                                    <option value="10" selected>10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                            <span class="text-secondary me-2">of</span>
+                            <span id="datatableWithPaginationInfoTotalQty"></span>
+                        </div>
+                    </div>
+                    <div class="col-sm-auto">
+                        <div class="d-flex justify-content-center justify-content-sm-end">
+                            <nav id="datatablePagination" aria-label="Unconfirmed wallet transfers pagination"></nav>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- End Footer -->
+        </div>
+        <!-- End Card -->
+    </div>
+
+    <!-- Settle Modal — one modal for every row; wallet-outcomes.js fills it for the row's state -->
+    <div class="modal fade" id="settleModal" tabindex="-1" aria-labelledby="settleModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form id="settleForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="settleModalLabel">Settle Transfer</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <!-- Name the payment being settled — a money action never relies on the table
+                             behind the backdrop to say what it applies to. -->
+                        <p class="mb-1 fw-semi-bold" id="settleSummary"></p>
+                        <p class="text-muted mb-1" id="settleClient"></p>
+                        <p class="mb-3"><span class="badge bg-soft-warning text-warning" id="settleState"></span></p>
+                        <p class="text-muted mb-3" id="settleGuidance"></p>
+
+                        <fieldset class="mb-3">
+                            <legend class="form-label fs-6">What happened? <span class="text-danger">*</span></legend>
+                            <div class="form-check mb-2">
+                                <input type="radio" class="form-check-input" name="settleVerdict" id="settleVerdictPaid"
+                                       value="PAID" required>
+                                <label class="form-check-label" for="settleVerdictPaid" id="settleVerdictPaidLabel"></label>
+                            </div>
+                            <div class="form-check">
+                                <input type="radio" class="form-check-input" name="settleVerdict" id="settleVerdictDeclined"
+                                       value="DECLINED" required>
+                                <label class="form-check-label" for="settleVerdictDeclined" id="settleVerdictDeclinedLabel"></label>
+                                <span class="invalid-feedback">Choose what happened to the transfer.</span>
+                            </div>
+                        </fieldset>
+
+                        <div class="mb-3">
+                            <label class="form-label" for="settleReasonInput">Reason <span class="text-danger">*</span></label>
+                            <textarea class="form-control" id="settleReasonInput" rows="3" required maxlength="500"
+                                      placeholder="What you checked and what it showed"></textarea>
+                            <span class="invalid-feedback">A reason is required.</span>
+                        </div>
+
+                        <div class="form-check">
+                            <input type="checkbox" class="form-check-input" id="settleVerifiedInput" required>
+                            <label class="form-check-label" for="settleVerifiedInput" id="settleVerifiedLabel"></label>
+                            <span class="invalid-feedback">Confirm you have checked before settling.</span>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" id="settleCancelBtn" class="btn btn-white" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" id="settleSubmitBtn" class="btn btn-soft-warning">Settle Transfer</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- End Settle Modal -->
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+    <!-- the Held since column is formatted with moment -->
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
+    <script th:src="@{/js/controllers/backoffice/transactions/wallet-outcomes.js}"></script>
+</section>
+</body>
+</html>

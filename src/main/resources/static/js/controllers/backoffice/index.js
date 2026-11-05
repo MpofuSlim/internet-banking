@@ -5,6 +5,7 @@
 //   batches       -> /api/back-office/batch/paginated      (most recent 100)
 //   transactions  -> /api/back-office/transactions/paginated (most recent 100)
 //   corporates    -> /api/back-office/client/CORPORATE/paginated (count only)
+//   wallet outcomes -> /api/back-office/transactions/wallet-outcomes/count (pulse chip only, no card)
 //   rates         -> /api/exchange-rates
 // Cards fail independently — one upstream being down degrades one card, not the
 // page. When every visible card settles, the pulse strip renders one verdict
@@ -21,7 +22,7 @@ const CLOSED_STATES = ['REJECTED', 'CANCELLED'];
 // Per-card findings feeding the pulse strip. null = card absent (role) or its
 // source failed — those are simply left out of the verdict.
 const pulse = { rtgs: null, batches: null, transactions: null, telegraphicTransfer: null, invoiceDiscounting: null,
-    clientChanges: null };
+    clientChanges: null, walletOutcomes: null };
 
 const setup = {
     bindUI: () => {
@@ -59,6 +60,7 @@ const setup = {
             events.loadTtQueue(),
             events.loadInvoiceDiscounting(),
             events.loadClientChanges(),
+            events.loadWalletOutcomes(),
             events.loadRates()
         ];
         // allSettled-style: $.when is fail-fast on rejection, which would render
@@ -169,6 +171,21 @@ const events = {
         $card.find('.js-footnote').empty()
             .append('<span class="legend-indicator bg-warning"></span>').append(document.createTextNode(processing + ' to process · '))
             .append('<span class="legend-indicator bg-info ms-1"></span>').append(document.createTextNode(approval + ' to approve'));
+    },
+
+    // ---------- unconfirmed wallet transfers ----------
+
+    // A chip, not a card: the number is only ever "something needs settling", and the queue page says the
+    // rest. The hidden #walletOutcomesGate marker stands in for a card's sec:authorize gate.
+    loadWalletOutcomes: () => {
+        if (!$('#walletOutcomesGate').length) return null;
+        return $.ajax({url: '/api/back-office/transactions/wallet-outcomes/count'})
+            .done((count) => {
+                pulse.walletOutcomes = isNullOrUndefined(count) ? null : { awaiting: Number(count) };
+            })
+            .fail(() => {
+                pulse.walletOutcomes = null;
+            });
     },
 
     // ---------- invoice discounting ----------
@@ -473,6 +490,14 @@ const events = {
                 href: '/back-office/invoice-discounting', tone: 'danger'
             });
         }
+        // Danger, not warning: each one is money whose whereabouts nobody has confirmed, and it holds its
+        // batch open until settled.
+        if (pulse.walletOutcomes && pulse.walletOutcomes.awaiting > 0) {
+            attention.push({
+                label: pulse.walletOutcomes.awaiting + ' wallet transfer(s) awaiting an outcome',
+                href: '/back-office/transactions/wallet-outcomes', tone: 'danger'
+            });
+        }
         if (pulse.invoiceDiscounting && pulse.invoiceDiscounting.awaiting > 0) {
             attention.push({
                 label: pulse.invoiceDiscounting.awaiting + ' invoice(s) awaiting you',
@@ -516,7 +541,7 @@ const events = {
 
         // Roles whose gates render none of the monitored cards (e.g. a plain
         // BACK_OFFICE umbrella role) get a neutral greeting, not a false alarm.
-        if (!$('#rtgsCard, #batchCard, #tranCard, #telegraphicTransferCard, #invoiceDiscountingCard, #clientChangesCard').length) {
+        if (!$('#rtgsCard, #batchCard, #tranCard, #telegraphicTransferCard, #invoiceDiscountingCard, #clientChangesCard, #walletOutcomesGate').length) {
             $('#pulseDot').attr('data-tone', 'ok');
             helper.setVerdict('Ready when you are');
             $('#pulseSubline').text('Nothing here needs monitoring — jump in from the quick actions.');

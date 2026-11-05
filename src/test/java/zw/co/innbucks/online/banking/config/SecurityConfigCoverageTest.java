@@ -96,6 +96,20 @@ class SecurityConfigCoverageTest {
 	}
 
 	@Test
+	void unconfirmedWalletTransfersAnswerOnlyToTheirOwnPermission() {
+		// The controller carries no @PreAuthorize, so this rule is the whole gate — on reading the queue AND on
+		// settling a line. Pinned as the whole rule so an authority cannot be swapped or widened unnoticed.
+		assertThat(flatSource).contains(
+				".requestMatchers(\"/back-office/transactions/wallet-outcomes/**\", "
+						+ "\"/api/back-office/transactions/wallet-outcomes/**\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"WALLET_OUTCOME_PROCESS\")");
+		// Both paths are inside /back-office/transactions/**: below the catch-all, TRANSFER_VIEW would read the
+		// queue and the POST would fall to whichever transaction rule matched first.
+		assertThat(positionOf("\"/back-office/transactions/wallet-outcomes/**\""))
+				.isLessThan(positionOf("HttpMethod.GET, \"/back-office/transactions/**\""));
+	}
+
+	@Test
 	void rtgsHolidayCalendarSplitsViewFromManage() {
 		assertRule("HttpMethod.GET, \"/back-office/stp/holidays\"", "RTGS_HOLIDAYS_VIEW");
 		assertRule(".requestMatchers(\"/api/back-office/stp/holidays/**\")", "RTGS_HOLIDAYS_MANAGE");

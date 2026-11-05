@@ -9,6 +9,7 @@ import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
+import zw.co.innbucks.online.banking.domain.dto.HeldWalletTransferDto;
 import zw.co.innbucks.online.banking.domain.dto.OnlineBankingActivity;
 import zw.co.innbucks.online.banking.domain.dto.TransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
@@ -17,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.util.WalletLegVerdict;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -140,6 +142,41 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	List<Transaction> getProcessingZipitTransactions(LocalDateTime olderThan, int limit);
 
 	Transaction reconcileZipitTransaction(Transaction transaction);
+
+	// Held wallet lines (WalletLegOutcome.isHeld) — the enquiry job's candidates (consent id present, not
+	// enquired since updatedBefore, attempts left), oldest first.
+	List<Transaction> getHeldWalletTransactions(LocalDateTime updatedBefore, int limit);
+
+	/** Claims a held line for one enquiry this cycle. 1 = this caller enquires; 0 = skip it. */
+	int claimHeldWalletEnquiry(String transactionId, LocalDateTime updatedBefore, LocalDateTime now);
+
+	/**
+	 * Asks the wallet platform what became of a held line's wallet leg and settles the line on a verdict.
+	 * Returns the settled row, or empty while the outcome is still unknown.
+	 */
+	Optional<Transaction> reconcileHeldWalletTransaction(Transaction transaction);
+
+	/**
+	 * Settles a held wallet line on a verdict — the enquiry job's, or one back office establishes by hand.
+	 * Each write is guarded on the line still being held, so of two callers only one settles it. Returns the
+	 * line as it now stands, or empty when it was no longer held or the verdict is IN_PROGRESS.
+	 */
+	Optional<Transaction> settleHeldWalletLeg(String transactionId, WalletLegVerdict verdict, String upstreamReference,
+	                                          String description);
+
+	/** The back-office queue: every held wallet line across all clients, oldest first, with its client's name. */
+	Page<HeldWalletTransferDto> getHeldWalletTransfers(Pageable pageable);
+
+	long countHeldWalletTransfers();
+
+	/**
+	 * Back office settles a held line on a verdict it established by hand. Refused unless the verdict is PAID
+	 * or DECLINED, a reason is given and the officer attests they checked the system that holds the answer.
+	 * The reason is audited, never written onto the transaction. Returns the line as it now stands — still
+	 * held when a confirmed wallet debit's bank credit got no answer.
+	 */
+	HeldWalletTransferDto settleHeldWalletLegByHand(String transactionId, WalletLegVerdict verdict, String reason,
+	                                                boolean verified);
 
 	List<TransactionSummary> getTransactionSummary(LocalDateTime startDate, LocalDateTime endDate);
 

@@ -53,6 +53,12 @@ spring:
           default:
             connect-timeout: 10000   # 10s
             read-timeout: 60000      # 60s
+          veengu-integration:
+            connect-timeout: 10000
+            read-timeout: 90000      # 90s
+          bankers-realm-integration:
+            connect-timeout: 10000
+            read-timeout: 90000      # 90s
 ```
 
 **⚠️ There is NO active profile in `application.yaml` — on purpose.** Every environment MUST supply
@@ -63,10 +69,13 @@ Start the app with no profile and its profile-specific config-server properties 
 **DEPLOY DEP:** confirm every target — dev, staging, prod, and local IDE run configurations — sets
 `SPRING_PROFILES_ACTIVE`.
 
-**Feign timeouts:** one default for **all** clients (connect 10s / read 60s). There is no per-operation
-tiering. Feign calls run inside `@Transactional` methods in several flows, so the read timeout is also
-the longest a pooled DB connection can be held by a slow upstream. Override per environment/client via
-config-server.
+**Feign timeouts:** connect 10s / read 60s for every client, except the two money rails
+(`veengu-integration`, `bankers-realm-integration`), which read for **90s**. The rule: wait LONGER than
+the upstream's own worst case. When online banking gives up first, the upstream's answer never arrives,
+and a payment that may have executed has no verdict. There is no per-operation tiering, so the 90s also
+applies to those two clients' lookups. Feign calls run inside `@Transactional` methods in several flows,
+so the read timeout is also the longest a pooled DB connection can be held by a slow upstream (payment
+dispatch releases its connection first). Override per environment/client via config-server.
 
 **How It Works:**
 1. Application starts
@@ -166,6 +175,19 @@ service-config:
   zipit-reconciliation-escalation-hours: 24   # log loudly for back office past this
   zipit-reconciliation-max-attempts: 1440     # then PARK the row for manual reconciliation (~48h)
 ```
+
+#### Held wallet-line enquiry
+
+```yaml
+service-config:
+  wallet-outcome-enquiry-enabled: false            # ships OFF: the wallet platform's enquiry is not released yet
+  wallet-outcome-enquiry-interval-seconds: 60      # ask a held line at most once per this
+  wallet-outcome-enquiry-max-attempts: 45          # 45 x 60s ~ 45 min; a wallet consent lives ~30 min
+```
+
+While off, lines held on the wallet platform's `009` wait for back office. The cap is short on purpose:
+whatever a consent has not become in its ~30-minute life it will not become. Schedule key:
+`app.job.schedule.wallet-outcome-check` (default 60000 ms).
 
 #### Audit trail
 

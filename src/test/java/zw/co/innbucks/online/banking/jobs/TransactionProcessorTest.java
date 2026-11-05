@@ -5,6 +5,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -76,6 +79,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @ExtendWith(MockitoExtension.class)
 class TransactionProcessorTest {
+
+	// The reversal lists production serves (config-vault online-banking.yaml; neither prod profile
+	// overrides them). Kept verbatim so a test about "is this code refunded" answers for production.
+	// Arrays.asList, as Spring binds a mutable list: List.of(...).contains(null) throws where the bound
+	// list answers false, and a blank credit code is one of the cases under test.
+	private static final List<String> PROD_REVERSE_DEBIT_ONLY_CODES = Arrays.asList("004", "001", "61", "51", "06");
+	private static final List<String> PROD_REVERSE_CREDIT_CODES     = Arrays.asList("96");
 
 	@Mock private BatchService batchService;
 	@Mock private ServiceConfig serviceConfig;
@@ -699,6 +709,111 @@ class TransactionProcessorTest {
 			verify(safTransactionService, never()).post(any());
 			verify(transactionService, never()).updateTransactionAsync(any(), any());
 		}
+
+		// A credit code the production refund lists do not name raises no reversal. "009" is the wallet
+		// platform's "still being processed" — the credit may have landed, and a refund would pay twice — and
+		// "002" is in neither list either. Run against the reversal lists production actually serves — an
+		// empty or invented list would pass whatever the code did.
+		@ParameterizedTest(name = "credit code {0}, bulk={1}")
+		@CsvSource({"002,false", "002,true", "009,false", "009,true"})
+		void aCreditCodeOutsideTheRefundListsIsNeverReversed(String creditCode, boolean bulk) {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setStatus(TranStatus.COMPLETED);
+			tx.setDebitResponseCode("000");
+			tx.setCreditResponseCode(creditCode);
+			if (bulk) {
+				tx.setDebitMode(DebitMode.BULK);
+				tx.setBatchId("batch-1");
+			}
+			when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(PROD_REVERSE_DEBIT_ONLY_CODES);
+			when(serviceConfig.getReverseCreditResponseCodes()).thenReturn(PROD_REVERSE_CREDIT_CODES);
+			when(transactionService.getFailedTransactions(any())).thenReturn(List.of(tx));
+
+			processor.processFailedTransactions();
+
+			verify(safTransactionService, never()).post(any());
+			verify(transactionService, never()).updateTransactionAsync(any(), any());
+		}
+
+		// Our own read timeout on the credit call leaves the credit code blank. Same unknown outcome, same
+		// rule: List.contains(null) must stay a plain "no", never a refund and never a NullPointerException
+		// that the job's catch would hide.
+		@ParameterizedTest(name = "bulk={0}")
+		@ValueSource(booleans = {false, true})
+		void aCreditThatNeverAnsweredIsNeverReversed(boolean bulk) {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setStatus(TranStatus.COMPLETED);
+			tx.setDebitResponseCode("000");
+			tx.setCreditResponseCode(null);
+			if (bulk) {
+				tx.setDebitMode(DebitMode.BULK);
+				tx.setBatchId("batch-1");
+			}
+			when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(PROD_REVERSE_DEBIT_ONLY_CODES);
+			when(serviceConfig.getReverseCreditResponseCodes()).thenReturn(PROD_REVERSE_CREDIT_CODES);
+			when(transactionService.getFailedTransactions(any())).thenReturn(List.of(tx));
+
+			processor.processFailedTransactions();
+
+			verify(safTransactionService, never()).post(any());
+		}
+
+		// The SQL already excludes a held line; this is the second guard, for the day the query changes. A
+		// held line whose credit code the production lists DO name (004) still gets no SAF row.
+		@Test
+		void aHeldLineIsNeverReversedEvenWithAReversibleCreditCode() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setStatus(TranStatus.PROCESSING);
+			tx.setResponseCode("009");
+			tx.setDebitResponseCode("000");
+			tx.setCreditResponseCode("004");
+			org.mockito.Mockito.lenient().when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(PROD_REVERSE_DEBIT_ONLY_CODES);
+			when(transactionService.getFailedTransactions(any())).thenReturn(List.of(tx));
+
+			processor.processFailedTransactions();
+
+			verify(safTransactionService, never()).post(any());
+		}
+
+		// "002" is an ordinary answer, so the guard does not hold the line: a reversible credit code refunds it.
+		@Test
+		void aLineAnswered002IsNotHeldByTheGuard() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setStatus(TranStatus.PROCESSING);
+			tx.setResponseCode("002");
+			tx.setDebitResponseCode("000");
+			tx.setCreditResponseCode("004");
+			when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(PROD_REVERSE_DEBIT_ONLY_CODES);
+			when(transactionService.getFailedTransactions(any())).thenReturn(List.of(tx));
+
+			processor.processFailedTransactions();
+
+			verify(safTransactionService).post(any());
+		}
+
+		// The control for the two tests above: the same line answered with a code the lists DO name is
+		// refunded, so "no SAF row" there is the code's doing and not a job that writes nothing.
+		@Test
+		void theSameLineAnsweredFailedIsStillReversedUnderTheProductionLists() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setStatus(TranStatus.COMPLETED);
+			tx.setDebitResponseCode("000");
+			tx.setCreditResponseCode("004");
+			when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(PROD_REVERSE_DEBIT_ONLY_CODES);
+			when(transactionService.getFailedTransactions(any())).thenReturn(List.of(tx));
+
+			processor.processFailedTransactions();
+
+			var saf = ArgumentCaptor.forClass(SafTransaction.class);
+			verify(safTransactionService).post(saf.capture());
+			assertThat(saf.getValue().getType()).isEqualTo(SafType.DEBIT_REVERSAL);
+			assertThat(saf.getValue().getStatus()).isEqualTo(TranStatus.PENDING);
+		}
 	}
 
 	@Nested
@@ -788,6 +903,143 @@ class TransactionProcessorTest {
 			// The original transaction is never re-saved from here: nothing in the reversal changes it,
 			// and the copy on the SAF is a snapshot from whenever the SAF page was loaded.
 			verify(transactionService, never()).updateTransactionAsync(any(), any());
+		}
+
+		// A held line's wallet leg may have executed: its refund must not go out. The claim is handed back
+		// (PENDING) without spending an attempt, so the reversal still runs if the line later proves failed.
+		@Test
+		void neverPostsAReversalForAHeldLineAndHandsTheClaimBack() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setStatus(TranStatus.PROCESSING);
+			tx.setResponseCode("009");
+			SafTransaction saf = SafTransaction.builder()
+					.type(SafType.DEBIT_REVERSAL).status(TranStatus.PENDING).attempts(0).transaction(tx).build();
+			saf.setId("saf-held");
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(safTransactionService.getTransactions(eq(TranStatus.PENDING), anyInt())).thenReturn(List.of(saf));
+			when(safTransactionService.claimForReversal("saf-held", TranStatus.PENDING, TranStatus.PROCESSING))
+					.thenReturn(1);
+
+			processor.processPendingReversals();
+
+			verify(bankersRealmClient, never()).postTransaction(any());
+			verify(safTransactionService).put(saf);
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(saf.getAttempts()).isZero();
+			assertThat(saf.getLastAttempt()).isNull();
+		}
+	}
+
+	@Nested
+	@DisplayName("reconcileHeldWalletTransactions() — the held wallet-line enquiry")
+	class HeldWalletEnquiry {
+
+		private Transaction held(int attempts) {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setStatus(TranStatus.PROCESSING);
+			tx.setResponseCode("009");
+			tx.setUpstreamReference("consent-1");
+			tx.setReconciliationAttempts(attempts);
+			return tx;
+		}
+
+		private void enabled() {
+			when(serviceConfig.isWalletOutcomeEnquiryEnabled()).thenReturn(true);
+			when(serviceConfig.getWalletOutcomeEnquiryIntervalSeconds()).thenReturn(60);
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+		}
+
+		// Ships dark: the wallet platform's side of the enquiry is not released yet.
+		@Test
+		void offDoesNothingAtAll() {
+			processor.reconcileHeldWalletTransactions();
+
+			verifyNoInteractions(transactionService, hazelcastInstance);
+		}
+
+		@Test
+		void claimsEachLineThenEnquiresIt() {
+			enabled();
+			Transaction tx = held(0);
+			when(serviceConfig.getWalletOutcomeEnquiryMaxAttempts()).thenReturn(45);
+			when(transactionService.getHeldWalletTransactions(any(), eq(50))).thenReturn(List.of(tx));
+			when(transactionService.claimHeldWalletEnquiry(eq(tx.getId()), any(), any())).thenReturn(1);
+			when(transactionService.reconcileHeldWalletTransaction(tx)).thenReturn(Optional.empty());
+
+			processor.reconcileHeldWalletTransactions();
+
+			InOrder order = inOrder(transactionService);
+			order.verify(transactionService).claimHeldWalletEnquiry(eq(tx.getId()), any(), any());
+			order.verify(transactionService).reconcileHeldWalletTransaction(tx);
+			verifyNoInteractions(hazelcastInstance);                 // a per-row claim, never a cluster lock
+		}
+
+		// The claim and the candidate query use ONE cutoff, `interval` before the claim's own stamp: a second
+		// node in the same cycle then misses the row the first one stamped.
+		@Test
+		void theClaimIsGatedOnTheSameCutoffTheCandidatesWereReadWith() {
+			enabled();
+			Transaction tx = held(0);
+			when(serviceConfig.getWalletOutcomeEnquiryMaxAttempts()).thenReturn(45);
+			when(transactionService.getHeldWalletTransactions(any(), eq(50))).thenReturn(List.of(tx));
+			when(transactionService.claimHeldWalletEnquiry(any(), any(), any())).thenReturn(1);
+			when(transactionService.reconcileHeldWalletTransaction(tx)).thenReturn(Optional.empty());
+
+			processor.reconcileHeldWalletTransactions();
+
+			var readCutoff = ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+			var claimCutoff = ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+			var claimNow = ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+			verify(transactionService).getHeldWalletTransactions(readCutoff.capture(), eq(50));
+			verify(transactionService).claimHeldWalletEnquiry(eq(tx.getId()), claimCutoff.capture(), claimNow.capture());
+			assertThat(claimCutoff.getValue()).isEqualTo(readCutoff.getValue());
+			assertThat(claimNow.getValue()).isEqualTo(readCutoff.getValue().plusSeconds(60));
+		}
+
+		@Test
+		void aLostClaimIsNeverEnquired() {
+			enabled();
+			Transaction tx = held(0);
+			when(transactionService.getHeldWalletTransactions(any(), eq(50))).thenReturn(List.of(tx));
+			when(transactionService.claimHeldWalletEnquiry(eq(tx.getId()), any(), any())).thenReturn(0);
+
+			processor.reconcileHeldWalletTransactions();
+
+			verify(transactionService, never()).reconcileHeldWalletTransaction(any());
+		}
+
+		// One line's failure never ends the cycle for the rest.
+		@Test
+		void aFailingLineDoesNotStopTheNext() {
+			enabled();
+			Transaction first = held(0);
+			Transaction second = held(0);
+			second.setId("second");
+			when(serviceConfig.getWalletOutcomeEnquiryMaxAttempts()).thenReturn(45);
+			when(transactionService.getHeldWalletTransactions(any(), eq(50))).thenReturn(List.of(first, second));
+			when(transactionService.claimHeldWalletEnquiry(any(), any(), any())).thenReturn(1);
+			when(transactionService.reconcileHeldWalletTransaction(first)).thenThrow(new RuntimeException("boom"));
+			when(transactionService.reconcileHeldWalletTransaction(second)).thenReturn(Optional.empty());
+
+			processor.reconcileHeldWalletTransactions();
+
+			verify(transactionService).reconcileHeldWalletTransaction(second);
+		}
+
+		@Test
+		void theLastAllowedEnquiryStillRuns() {
+			enabled();
+			Transaction tx = held(44);
+			when(serviceConfig.getWalletOutcomeEnquiryMaxAttempts()).thenReturn(45);
+			when(transactionService.getHeldWalletTransactions(any(), eq(50))).thenReturn(List.of(tx));
+			when(transactionService.claimHeldWalletEnquiry(eq(tx.getId()), any(), any())).thenReturn(1);
+			when(transactionService.reconcileHeldWalletTransaction(tx)).thenReturn(Optional.empty());
+
+			processor.reconcileHeldWalletTransactions();
+
+			verify(transactionService).reconcileHeldWalletTransaction(tx);
 		}
 	}
 

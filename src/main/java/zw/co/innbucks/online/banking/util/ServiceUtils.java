@@ -15,6 +15,8 @@ import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
+import zw.co.innbucks.online.banking.domain.enums.SafType;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
@@ -625,6 +627,24 @@ public class ServiceUtils {
 			var tranRefPrefix = StringUtils.isNotBlank(transaction.getBatchId()) ? "OBBP" : "OB";
 			return TransactionUtil.getStan(tranRefPrefix);
 		}
+	}
+
+	/**
+	 * The reversal row that refunds a transfer's bank debit after its credit failed. A BULK line's debit was
+	 * the whole basket's, and reversing it would unwind every line, so its row is written ABORTED for manual
+	 * handling; any other line's waits PENDING for processPendingReversals.
+	 */
+	public static SafTransaction debitReversal(Transaction transaction) {
+
+		var saf = SafTransaction.builder().transaction(transaction).status(TranStatus.PENDING).build();
+		if (DebitMode.BULK == transaction.getDebitMode()) {
+			saf.setType(SafType.BULK_DEBIT_REVERSAL);
+			saf.setStatus(TranStatus.ABORTED);
+			saf.setResponseDescription("Bulk debit reversals are disabled");
+		} else {
+			saf.setType(SafType.DEBIT_REVERSAL);
+		}
+		return saf;
 	}
 
 	public static void mapSafResponse(TransactionDto reversalResponse, SafTransaction safTransaction,

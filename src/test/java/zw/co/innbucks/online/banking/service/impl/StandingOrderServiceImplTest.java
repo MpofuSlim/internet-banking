@@ -853,6 +853,60 @@ class StandingOrderServiceImplTest {
 			assertThat(order.getNextExecutionDate()).isAfterOrEqualTo(LocalDate.now());
 		}
 
+		// An occurrence left PROCESSING (a wallet leg held on an unknown outcome, a ZIPIT the switch is still
+		// settling) may well have paid. A retry is a NEW transaction with a fresh reference that nothing
+		// upstream de-duplicates — a second payment — so it is never retried: the schedule advances as on
+		// success, and nobody is told the payment failed.
+		@org.junit.jupiter.params.ParameterizedTest(name = "{0} left PROCESSING on {1}")
+		@org.junit.jupiter.params.provider.CsvSource({"BANK_TO_WALLET,009", "WALLET_TO_BANK,002", "ZIPIT,009"})
+		void anOccurrenceStillInFlightIsNeverRetried(ExtendedType type, String code) {
+			stubLockAcquired();
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
+			LocalDate originalMonthly = order.getNextMonthlyDate();
+
+			when(repository.findById(order.getId())).thenReturn(Optional.of(order));
+			when(transactionRepository.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			Transaction inFlight = TestFixtures.transferTransaction();
+			inFlight.setExtendedType(type);
+			inFlight.setStatus(TranStatus.PROCESSING);
+			inFlight.setResponseCode(code);
+			inFlight.setResponseDescription("Request is still being processed");
+			when(transactionService.processApprovedTransaction(any())).thenReturn(inFlight);
+			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.executeOrder(order);
+
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.ACTIVE);
+			assertThat(order.getCurrentRetryCount()).isZero();
+			assertThat(order.getConsecutiveFailures()).isZero();
+			assertThat(order.getCompletedOccurrences()).isEqualTo(1);
+			assertThat(order.getNextMonthlyDate()).isEqualTo(originalMonthly.plusMonths(1));
+			org.mockito.Mockito.verifyNoInteractions(notificationService);
+		}
+
+		// The control: an occurrence that FINISHED with a failing code is a real failure and still retries.
+		@Test
+		void aCompletedOccurrenceWithAFailingCodeStillRetries() {
+			stubLockAcquired();
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
+
+			when(repository.findById(order.getId())).thenReturn(Optional.of(order));
+			when(transactionRepository.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			Transaction declined = TestFixtures.transferTransaction();
+			declined.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			declined.setStatus(TranStatus.COMPLETED);
+			declined.setResponseCode("004");
+			when(transactionService.processApprovedTransaction(any())).thenReturn(declined);
+			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
+			when(userService.get(anyString())).thenReturn(Optional.of(TestFixtures.user()));
+
+			service.executeOrder(order);
+
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.RETRYING);
+			assertThat(order.getCurrentRetryCount()).isEqualTo(1);
+			assertThat(order.getCompletedOccurrences()).isZero();
+		}
+
 		@Test
 		void retryExhaustedAdvancesMonthlyAndIncrementsConsecutiveFailures() {
 			stubLockAcquired();

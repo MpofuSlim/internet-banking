@@ -343,6 +343,11 @@ POST /api/client/transaction/approve
 - `"01"` - Partially approved (EXTENDED auth, need one more approver)
 - `"02"` - Rejected
 
+**Still in flight:** a transfer the upstream has not yet settled (a bank↔wallet transfer whose wallet leg is
+unconfirmed, a ZIPIT the switch has not answered) comes back with `"status": "PROCESSING"` and an in-flight code
+(`009`/`096`, or none for a ZIPIT whose reply was lost). It has NOT failed; the screen keys on the status
+(helper.js `isStillProcessingResponse`), never on the code.
+
 **Location:** `ClientTransactionApiController.java`
 
 
@@ -1217,6 +1222,8 @@ All under `/api/back-office/`. Same rule: `ROLE_ADMIN` **or** the authority name
 | | `POST resend-token`, `POST resendToken/alternateChannel` | `TRANSFER_INITIATE` **or** `TRANSFER_APPROVE` (resends serve both 2FA flows) |
 | `BackOfficeRtgsTransactionApiController` | `/api/back-office/transactions/rtgs` — `GET`, `GET /{id}/report`, `GET /download` | `RTGS_VIEW` |
 | | `POST /{id}/approve`, `POST /{id}/reject` | `RTGS_APPROVE` |
+| `BackOfficeWalletOutcomeApiController` | `/api/back-office/transactions/wallet-outcomes` — `GET` (DataTables page of every held bank↔wallet transfer across all clients, oldest first; each row carries its `state` — `WALLET_CREDIT_UNCONFIRMED` / `WALLET_DEBIT_UNCONFIRMED` / `BANK_CREDIT_UNCONFIRMED` — and the client's name), `GET /count` (feeds the dashboard chip) | `WALLET_OUTCOME_PROCESS` — one permission reads AND settles; no `@PreAuthorize`, the URL rule is the whole gate |
+| | `POST /{id}/settle` (body `{verdict: PAID\|DECLINED, reason ≤ 500, verified}`) — settles the line on the officer's verdict. Refused (400) unless `verified` is true (the refusal is audited as DENIED first), and when the line was settled meanwhile ("no longer awaiting an outcome"). The reason goes to the audit record (`WALLET_OUTCOME_SETTLED`) only, never onto the transaction. Answers with the line as it now stands: a non-null `state` means still held — a confirmed wallet debit whose bank credit then got no answer | `WALLET_OUTCOME_PROCESS` |
 | `BackOfficeTelegraphicTransferApiController` | `/api/back-office/transactions/telegraphic-transfer` — `GET`, `GET /{id}/review`, `GET /download`, `GET /{id}/telegraphic-transfer-application` | `TELEGRAPHIC_TRANSFER_VIEW` |
 | | `POST /{id}/approve` | `TELEGRAPHIC_TRANSFER_APPROVE` |
 | | `POST /{id}/reject` | `TELEGRAPHIC_TRANSFER_PROCESS` **or** `_APPROVE` |
@@ -1491,6 +1498,7 @@ Every one is gated by a granular authority in `SecurityConfig` (plus the `ROLE_A
 | `GET /{id}/details` | | `CORPORATE_DETAILS_VIEW` |
 | `GET /back-office/transactions`, `/{transactionId}` | `BackOfficeTransactionController` | `TRANSFER_VIEW` |
 | `GET /back-office/transactions/rtgs`, `/{transactionId}` | `BackOfficeRtgsTransactionController` | `RTGS_VIEW` |
+| `GET /back-office/transactions/wallet-outcomes` | `BackOfficeWalletOutcomeController` | `WALLET_OUTCOME_PROCESS` |
 | `GET /back-office/transactions/telegraphic-transfer`, `/{transactionId}` | `BackOfficeTelegraphicTransferController` | `TELEGRAPHIC_TRANSFER_VIEW` |
 | `GET /back-office/batch-payments`, `/{batchId}` | `BackOfficeBatchPaymentController` | `BATCH_VIEW` |
 | `GET /back-office/transfer/rtgs` | `BackOfficeTransferController` | `TRANSFER_INITIATE` |

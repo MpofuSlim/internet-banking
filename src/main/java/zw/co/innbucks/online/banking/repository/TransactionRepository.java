@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.util.WalletLegOutcome;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -85,8 +86,13 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
 	List<Transaction> findAllByClientIdAndBatchIdOrderByCreatedDesc(String clientId, String batchId);
 
-	List<Transaction> findAllByClientIdAndBatchIdAndResponseCodeNotOrderByCreatedDesc(String clientId, String batchId,
-	                                                                            String responseCodeNot);
+	// The Failed Payments file. Called with statusNot = PROCESSING: a line still in flight (a held wallet
+	// leg, a ZIPIT the switch has not settled) carries a non-"000" code but has NOT failed, and the file is
+	// in batch-upload format, so listing it invites a re-upload that pays the beneficiary twice.
+	List<Transaction> findAllByClientIdAndBatchIdAndResponseCodeNotAndStatusNotOrderByCreatedDesc(String clientId,
+	                                                                                        String batchId,
+	                                                                                        String responseCodeNot,
+	                                                                                        TranStatus statusNot);
 
 	List<Transaction> findAllByTypeAndExtendedTypeAndStatusAndResponseCodeAndNotificationStatus(TranType type,
 	                                                                                            ExtendedType extendedType,
@@ -153,15 +159,131 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	 * stamped (processed) — but whose terminal status write was lost or overwritten, leaving it
 	 * PROCESSING. Such a child fell outside every summary bucket, so its batch never completed. ZIPIT is
 	 * excluded: there PROCESSING with a code (009/096) IS the in-flight state, owned by the reconciliation
-	 * poller. Returns the number settled; the caller logs each one, because every one is a write that
-	 * should not have been lost.
+	 * poller. A wallet crossing left PROCESSING with the wallet platform's "still being processed" code
+	 * (WalletLegOutcome.IN_PROGRESS_CODE) is excluded for the same reason: that pair IS a held line
+	 * (WalletLegOutcome.isHeld), whose
+	 * wallet leg may have executed — settling it would declare it finished, and failed, within seconds.
+	 * Returns the number settled; the caller logs each one, because every one is a write that should not
+	 * have been lost.
 	 */
 	@Modifying
 	@Transactional
 	@Query("UPDATE Transaction t SET t.status = 'COMPLETED' " +
 			"WHERE t.batchId = :batchId AND t.status = 'PROCESSING' AND t.extendedType <> 'ZIPIT' " +
-			"AND COALESCE(t.responseCode, '') <> '' AND t.processed IS NOT NULL")
+			"AND COALESCE(t.responseCode, '') <> '' AND t.processed IS NOT NULL " +
+			"AND NOT (t.extendedType IN ('BANK_TO_WALLET', 'WALLET_TO_BANK') AND t.responseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE + "')")
 	int settleAnsweredProcessingChildren(@Param("batchId") String batchId);
+
+	/**
+	 * A held wallet line (WalletLegOutcome.isHeld) in JPQL. Every write below repeats it in its WHERE, so a
+	 * write lands only while the row is still held and returns 1 to the single caller that settled it: core's
+	 * put() would overlay a stale snapshot whatever the row had become. Each write sets {@code updated}
+	 * itself (a bulk UPDATE does not fire @UpdateTimestamp) from the caller's JVM clock.
+	 */
+	String HELD_WALLET_LINE = "t.status = 'PROCESSING' AND t.responseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE
+			+ "' AND t.extendedType IN ('BANK_TO_WALLET', 'WALLET_TO_BANK') AND t.deleted IS NULL ";
+
+	// Only a line whose wallet leg is still the open question: a wallet-to-bank already claimed for its bank
+	// credit is past the wallet's answer, and must never be enquired (and so never credited) again.
+	String AWAITING_WALLET_ANSWER = "AND (t.extendedType = 'BANK_TO_WALLET' OR t.creditResponseCode IS NULL) ";
+
+	/**
+	 * Held lines due an enquiry, oldest first. Only lines carrying the wallet platform's consent id
+	 * (upstreamReference): a line held on our own read timeout has none, and its reference alone cannot pick
+	 * out one line of a bulk batch, whose lines share it.
+	 */
+	@Query("SELECT t FROM Transaction t WHERE " + HELD_WALLET_LINE + AWAITING_WALLET_ANSWER +
+			"AND t.upstreamReference IS NOT NULL AND TRIM(t.upstreamReference) <> '' " +
+			"AND t.reconciliationAttempts < :maxAttempts AND t.updated < :updatedBefore ORDER BY t.updated ASC")
+	List<Transaction> findHeldWalletLinesToEnquire(@Param("updatedBefore") LocalDateTime updatedBefore,
+	                                               @Param("maxAttempts") int maxAttempts, Pageable pageable);
+
+	/**
+	 * Every held line across all clients, oldest first — the back-office queue. Includes what the enquiry
+	 * never handles (no consent id, past its attempt cap, a claimed bank credit): a held line keeps its batch
+	 * open, so the queue is the one place each of them is settled.
+	 */
+	@Query(value = "SELECT t FROM Transaction t WHERE " + HELD_WALLET_LINE + "ORDER BY t.updated ASC",
+			countQuery = "SELECT COUNT(t) FROM Transaction t WHERE " + HELD_WALLET_LINE)
+	Page<Transaction> findHeldWalletLines(Pageable pageable);
+
+	@Query("SELECT COUNT(t) FROM Transaction t WHERE " + HELD_WALLET_LINE)
+	long countHeldWalletLines();
+
+	/**
+	 * Claims a held line for one enquiry: counts the attempt and stamps {@code updated}, which is both what
+	 * spaces the enquiries and what makes a second node's claim (same cutoff) miss. Status is untouched, so
+	 * the line stays held and a crash after the claim costs one attempt and nothing else.
+	 */
+	@Modifying
+	@Transactional
+	@Query("UPDATE Transaction t SET t.reconciliationAttempts = t.reconciliationAttempts + 1, t.updated = :now " +
+			"WHERE t.id = :id AND " + HELD_WALLET_LINE + AWAITING_WALLET_ANSWER +
+			"AND t.updated < :updatedBefore AND t.reconciliationAttempts < :maxAttempts")
+	int claimHeldWalletLineForEnquiry(@Param("id") String id, @Param("updatedBefore") LocalDateTime updatedBefore,
+	                                  @Param("maxAttempts") int maxAttempts, @Param("now") LocalDateTime now);
+
+	/**
+	 * Settles a held bank-to-wallet line: the wallet credit's verdict is the line's. Never touches
+	 * {@code debitReference}: on a bulk child it is the basket debit. Clears the persistence context so the
+	 * caller's reload reads this write, not a cached PROCESSING copy.
+	 */
+	@Modifying(clearAutomatically = true)
+	@Transactional
+	@Query("UPDATE Transaction t SET t.status = 'COMPLETED', t.responseCode = :code, t.creditResponseCode = :code, " +
+			"t.responseDescription = :description, t.creditResponseDescription = :description, " +
+			"t.creditReference = :reference, t.upstreamReference = :reference, t.notificationStatus = 'NOT_REQUIRED', " +
+			"t.processed = :now, t.updated = :now, t.version = COALESCE(t.version, 0) + 1 " +
+			"WHERE t.id = :id AND t.extendedType = 'BANK_TO_WALLET' AND " + HELD_WALLET_LINE)
+	int settleHeldBankToWallet(@Param("id") String id, @Param("code") String code,
+	                           @Param("description") String description, @Param("reference") String reference,
+	                           @Param("now") LocalDateTime now);
+
+	/** Settles a held wallet-to-bank whose wallet debit was declined: nothing moved, no bank credit is owed. */
+	@Modifying(clearAutomatically = true)
+	@Transactional
+	@Query("UPDATE Transaction t SET t.status = 'COMPLETED', t.responseCode = :code, t.debitResponseCode = :code, " +
+			"t.responseDescription = :description, t.debitResponseDescription = :description, " +
+			"t.debitReference = :reference, t.upstreamReference = :reference, " +
+			"t.processed = :now, t.updated = :now, t.version = COALESCE(t.version, 0) + 1 " +
+			"WHERE t.id = :id AND t.extendedType = 'WALLET_TO_BANK' AND t.creditResponseCode IS NULL AND " +
+			HELD_WALLET_LINE)
+	int settleHeldWalletToBankDebit(@Param("id") String id, @Param("code") String code,
+	                                @Param("description") String description, @Param("reference") String reference,
+	                                @Param("now") LocalDateTime now);
+
+	/**
+	 * Claims a held wallet-to-bank, whose wallet debit is now confirmed, for its bank credit: records the
+	 * debit and marks the credit in progress. Only the caller that gets 1 sends the credit. The line stays
+	 * held (status and response code untouched), so nothing else settles, refunds or re-lists it meanwhile.
+	 */
+	@Modifying(clearAutomatically = true)
+	@Transactional
+	@Query("UPDATE Transaction t SET t.debitResponseCode = '000', t.debitResponseDescription = :description, " +
+			"t.debitReference = :reference, t.upstreamReference = :reference, " +
+			"t.creditResponseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE + "', " +
+			"t.creditResponseDescription = 'Bank credit in progress', " +
+			"t.updated = :now, t.version = COALESCE(t.version, 0) + 1 " +
+			"WHERE t.id = :id AND t.extendedType = 'WALLET_TO_BANK' AND t.creditResponseCode IS NULL AND " +
+			HELD_WALLET_LINE)
+	int claimHeldWalletToBankCredit(@Param("id") String id, @Param("description") String description,
+	                                @Param("reference") String reference, @Param("now") LocalDateTime now);
+
+	/** Settles a held wallet-to-bank whose bank credit was claimed: the credit's outcome is the line's. */
+	@Modifying(clearAutomatically = true)
+	@Transactional
+	@Query("UPDATE Transaction t SET t.status = 'COMPLETED', t.responseCode = :code, t.creditResponseCode = :code, " +
+			"t.responseDescription = :description, t.creditResponseDescription = :description, " +
+			"t.creditReference = :creditReference, t.upstreamReference = :upstreamReference, " +
+			"t.notificationStatus = 'NOT_REQUIRED', " +
+			"t.processed = :now, t.updated = :now, t.version = COALESCE(t.version, 0) + 1 " +
+			"WHERE t.id = :id AND t.extendedType = 'WALLET_TO_BANK' " +
+			"AND t.creditResponseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE + "' AND " + HELD_WALLET_LINE)
+	int settleWalletToBankCredit(@Param("id") String id, @Param("code") String code,
+	                             @Param("description") String description,
+	                             @Param("creditReference") String creditReference,
+	                             @Param("upstreamReference") String upstreamReference,
+	                             @Param("now") LocalDateTime now);
 
 	@Query(value = """
         SELECT
@@ -255,9 +377,13 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	// Reversal candidates: the debit leg succeeded but the credit leg did NOT. A credit that CRASHED
 	// leaves credit_response_code NULL (never set), and in SQL `NULL != '000'` is NULL (not true), so
 	// crashed credits were silently excluded and their debited money stranded — hence the explicit
-	// IS NULL. Processing is synchronous and persists once, so a NULL credit code here means "crashed",
-	// not "in flight". Scoped to BANK_TO_WALLET because the reversal executor only reverses that leg
-	// today; WALLET_TO_BANK credit-failures need a wallet-side reversal branch (see P2-E follow-up).
+	// IS NULL. A NULL credit code does NOT only mean "crashed": the bank debit is persisted before the
+	// wallet credit is sent, so a row mid-dispatch (up to the read timeout) reads debit 000 / credit NULL,
+	// and so does a credit we held after getting no answer. Neither may be refunded — the credit may land —
+	// and the consumer is what refuses them: a NULL credit code is in no reversal list. A held line (status
+	// PROCESSING with the wallet platform's "still being processed" code) is excluded here outright too.
+	// Scoped to BANK_TO_WALLET because the reversal executor only reverses that leg today; WALLET_TO_BANK
+	// credit-failures need a wallet-side reversal branch.
 	@Query(value = "select t.* from transactions as t" +
 			" left join saf_transactions as st on t.id = st.original_transaction_id" +
 			" and st.deleted is null" +
@@ -266,6 +392,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			" and (t.credit_response_code is null or t.credit_response_code != '000')" +
 			" and t.type = 'TRANSFER'" +
 			" and t.extended_type = 'BANK_TO_WALLET'" +
+			" and not (t.status = 'PROCESSING' and coalesce(t.response_code, '') = '" + WalletLegOutcome.IN_PROGRESS_CODE + "')" +
 			" and t.created >= to_timestamp(:createdAfter, 'YYYY-MM-DD HH24:MI') and st.id is null",
 			nativeQuery = true)
 	List<Transaction> getFailedTransactions(@Param("createdAfter") String createdAfter);

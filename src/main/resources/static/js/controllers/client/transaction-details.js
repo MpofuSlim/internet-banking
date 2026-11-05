@@ -300,6 +300,11 @@ const events = {
                         tranResponseMessageHeader.text("Your transfer is partially approved")
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv', 'tranReferenceHeader'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
+                    } else if (isStillProcessingResponse(response)) {
+                        tranReferenceHeader.text(`Reference: ${response.reference}`);
+                        tranResponseMessageHeader.text("Your transfer is being processed. Do not send it again; this page will show the result.")
+                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranReferenceHeader'], true);
+                        toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else {
                         tranResponseMessageHeader.text(`Request failed: ${response.responseDescription}`)
                         toggleElementVisibility('tranResponseDisplayDiv', true);

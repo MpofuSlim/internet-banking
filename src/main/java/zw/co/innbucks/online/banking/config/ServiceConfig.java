@@ -79,6 +79,14 @@ public class ServiceConfig {
 	// deliberately well past zipitReconciliationEscalationHours so back office is warned long before we
 	// give up on the row.
 	private int          zipitReconciliationMaxAttempts     = 1440;
+	// Held wallet-line enquiry (TransactionProcessor.reconcileHeldWalletTransactions). Ships OFF: the wallet
+	// platform's side of this enquiry is not released yet, and while it is off held lines wait for back office.
+	private boolean      walletOutcomeEnquiryEnabled        = false;
+	// A held line is asked at most once per interval (the claim stamps `updated` and gates on it), and at most
+	// maxAttempts times: 45 × 60 s ≈ 45 min. Short on purpose — a wallet consent lives about 30 minutes, so
+	// whatever it has not become by then it will not become, and asking for two days as ZIPIT does is pointless.
+	private int          walletOutcomeEnquiryIntervalSeconds = 60;
+	private int          walletOutcomeEnquiryMaxAttempts    = 45;
 	private int          maxBeneficiariesPerClient          = 30; // (fallback) MAX_BENEFICIARIES_PER_CLIENT
 	private List<String> paymentAllowedCurrencies           = List.of("USD");
 	private List<String> multiSourceBatchCurrencies         = List.of("USD", "ZWG");

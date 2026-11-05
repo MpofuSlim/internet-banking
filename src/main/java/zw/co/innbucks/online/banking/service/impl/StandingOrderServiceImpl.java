@@ -502,10 +502,17 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 				Transaction persisted = requireNewTransactionTemplate()
 						.execute(status -> transactionRepository.save(toDispatch));
 				Transaction processed = transactionService.processApprovedTransaction(persisted);
+				// A dispatch left PROCESSING (a wallet leg awaiting its outcome, a ZIPIT the switch is still
+				// settling) is NOT a failure: it has most likely paid. A retry would be a NEW transaction with
+				// a fresh reference that nothing upstream de-duplicates — a second payment — so the schedule
+				// advances as on success; the occurrence's own outcome is settled on its own row.
+				if (processed != null && TranStatus.PROCESSING == processed.getStatus()) {
+					log.warn("Standing order {} occurrence {} is still in flight ({}): advancing without retry",
+							order.getId(), processed.getId(), processed.getResponseCode());
 				// Treat upstream-rejected payments (non-"000" responseCode) as failures so
 				// the retry / auto-pause mechanism actually fires. Without this check, a
 				// failed-but-non-throwing transaction silently advances the schedule.
-				if (processed != null
+				} else if (processed != null
 						&& processed.getResponseCode() != null
 						&& !"000".equalsIgnoreCase(processed.getResponseCode())) {
 					throw new ValidationException(StringUtils.hasText(processed.getResponseDescription())

@@ -312,5 +312,60 @@ class ReportsProcessorTest {
 					.isEmpty();
 			assertThat(walletRow[upstreamRef]).isEqualTo("veengu-credit-id-9876");
 		}
+
+		// A transfer still in flight is in the extract too: a held bulk wallet line (in-flight code, consent id)
+		// and a ZIPIT whose reply was lost (no code, no upstream reference). Every column must cope with what
+		// such a row lacks, or the blank shifts the rest of the row.
+		@Test
+		void aTransferStillInFlightIsAFullRowCarryingItsInFlightCodeOrBlanks() {
+			processor = newProcessor();
+
+			var held = TestFixtures.transferTransaction();
+			held.setProcessed(LocalDateTime.of(2026, 7, 10, 9, 30));
+			held.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			held.setStatus(zw.co.innbucks.online.banking.domain.enums.TranStatus.PROCESSING);
+			held.setReference("OBBP-SHARED");
+			held.setDebitMode(DebitMode.BULK);
+			held.setBatchId("batch-1");
+			held.setDebitReference("OBBP-SHARED");
+			held.setUpstreamReference("consent-1");
+			held.setResponseCode("009");
+			held.setResponseDescription("Request is still being processed");
+
+			var zipit = TestFixtures.transferTransaction();
+			zipit.setProcessed(LocalDateTime.of(2026, 7, 10, 9, 31));
+			zipit.setExtendedType(ExtendedType.ZIPIT);
+			zipit.setStatus(zw.co.innbucks.online.banking.domain.enums.TranStatus.PROCESSING);
+			zipit.setReference("ZIP-REF-1");
+			zipit.setUpstreamReference(null);
+			zipit.setResponseCode(null);
+			zipit.setResponseDescription("Request is still being processed");
+
+			when(transactionService.getProcessedTransactions(any(), any())).thenReturn(List.of(held, zipit));
+			when(systemSettingService.getRecipients(RecipientList.TRANSACTIONS_REPORT))
+					.thenReturn(new NotificationRecipients(List.of("recon@innbucks.co.zw"), Collections.emptyList()));
+
+			processor.dailyTransactionsExtract();
+
+			ArgumentCaptor<ByteArrayInputStream> csv = ArgumentCaptor.forClass(ByteArrayInputStream.class);
+			verify(notificationService).sendEmail(any(String[].class), any(String[].class), any(String[].class),
+					anyString(), anyString(), csv.capture(), anyString());
+
+			String[] lines = new String(csv.getValue().readAllBytes(), StandardCharsets.UTF_8).split("\\R");
+			List<String> header = List.of(lines[0].split(","));
+			assertThat(lines).hasSize(3);
+
+			String[] heldRow = lines[1].split(",", -1);
+			assertThat(heldRow).hasSize(header.size());
+			assertThat(heldRow[header.indexOf("system_reference")]).isEqualTo("OBBP-SHARED");
+			assertThat(heldRow[header.indexOf("upstream_reference")]).isEqualTo("consent-1");
+			assertThat(heldRow[header.indexOf("response_code")]).isEqualTo("009");
+
+			String[] zipitRow = lines[2].split(",", -1);
+			assertThat(zipitRow).hasSize(header.size());
+			assertThat(zipitRow[header.indexOf("upstream_reference")]).isEmpty();
+			assertThat(zipitRow[header.indexOf("response_code")]).isEmpty();
+			assertThat(zipitRow[header.indexOf("response_description")]).isEqualTo("Request is still being processed");
+		}
 	}
 }
