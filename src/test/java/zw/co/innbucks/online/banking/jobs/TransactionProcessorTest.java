@@ -1044,6 +1044,169 @@ class TransactionProcessorTest {
 	}
 
 	@Nested
+	@DisplayName("reconcileHeldUtilityPayments() — the held utility-payment enquiry")
+	class HeldUtilityEnquiry {
+
+		private static final int MAX = 432;
+
+		private ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> logs;
+
+		@org.junit.jupiter.api.BeforeEach
+		void captureLogs() {
+			logs = new ch.qos.logback.core.read.ListAppender<>();
+			logs.start();
+			((ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(TransactionProcessor.class)).addAppender(logs);
+		}
+
+		@org.junit.jupiter.api.AfterEach
+		void releaseLogs() {
+			((ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(TransactionProcessor.class)).detachAppender(logs);
+		}
+
+		private long capAlerts() {
+			return logs.list.stream()
+					.filter(event -> event.getLevel() == ch.qos.logback.classic.Level.ERROR
+							&& event.getFormattedMessage().contains("back office must settle it"))
+					.count();
+		}
+
+		private Transaction held(int attempts) {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setType(zw.co.innbucks.online.banking.domain.enums.TranType.UTILITY);
+			tx.setExtendedType(ExtendedType.PAYMENT);
+			tx.setStatus(TranStatus.PROCESSING);
+			tx.setResponseCode("009");
+			tx.setReconciliationAttempts(attempts);
+			return tx;
+		}
+
+		private void enabled() {
+			when(serviceConfig.isUtilityOutcomeEnquiryEnabled()).thenReturn(true);
+			when(serviceConfig.getUtilityOutcomeEnquiryGraceMinutes()).thenReturn(10);
+			when(serviceConfig.getUtilityOutcomeEnquiryIntervalMinutes()).thenReturn(5);
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+		}
+
+		private void oneCandidate(Transaction tx) {
+			when(transactionService.getHeldUtilityPayments(any(), any(), eq(50))).thenReturn(List.of(tx));
+			when(transactionService.claimHeldUtilityEnquiry(eq(tx.getId()), any(), any(), any())).thenReturn(1);
+		}
+
+		@Test
+		void offDoesNothingAtAll() {
+			processor.reconcileHeldUtilityPayments();
+
+			verifyNoInteractions(transactionService, hazelcastInstance);
+		}
+
+		// One grace cutoff and one interval cutoff, read once: the claim repeats both, so a second node in the same
+		// cycle misses the row the first one stamped.
+		@Test
+		void claimsEachPaymentOnTheCutoffsItWasReadWithThenEnquiresIt() {
+			enabled();
+			Transaction tx = held(0);
+			when(serviceConfig.getUtilityOutcomeEnquiryMaxAttempts()).thenReturn(MAX);
+			oneCandidate(tx);
+			when(transactionService.reconcileHeldUtilityPayment(tx)).thenReturn(Optional.empty());
+
+			processor.reconcileHeldUtilityPayments();
+
+			var readHeld = ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+			var readUpdated = ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+			var claimHeld = ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+			var claimUpdated = ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+			var claimNow = ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+			InOrder order = inOrder(transactionService);
+			order.verify(transactionService).getHeldUtilityPayments(readHeld.capture(), readUpdated.capture(), eq(50));
+			order.verify(transactionService).claimHeldUtilityEnquiry(eq(tx.getId()), claimHeld.capture(),
+					claimUpdated.capture(), claimNow.capture());
+			order.verify(transactionService).reconcileHeldUtilityPayment(tx);
+			assertThat(claimHeld.getValue()).isEqualTo(readHeld.getValue());
+			assertThat(claimUpdated.getValue()).isEqualTo(readUpdated.getValue());
+			assertThat(claimNow.getValue()).isEqualTo(readHeld.getValue().plusMinutes(10))
+					.isEqualTo(readUpdated.getValue().plusMinutes(5));
+			assertThat(capAlerts()).isZero();
+			verifyNoInteractions(hazelcastInstance);                 // a per-row claim, never a cluster lock
+		}
+
+		@Test
+		void aLostClaimIsNeverEnquired() {
+			enabled();
+			Transaction tx = held(0);
+			when(transactionService.getHeldUtilityPayments(any(), any(), eq(50))).thenReturn(List.of(tx));
+			when(transactionService.claimHeldUtilityEnquiry(eq(tx.getId()), any(), any(), any())).thenReturn(0);
+
+			processor.reconcileHeldUtilityPayments();
+
+			verify(transactionService, never()).reconcileHeldUtilityPayment(any());
+		}
+
+		@Test
+		void aFailingPaymentDoesNotStopTheNext() {
+			enabled();
+			Transaction first = held(0);
+			Transaction second = held(0);
+			second.setId("second");
+			when(serviceConfig.getUtilityOutcomeEnquiryMaxAttempts()).thenReturn(MAX);
+			when(transactionService.getHeldUtilityPayments(any(), any(), eq(50))).thenReturn(List.of(first, second));
+			when(transactionService.claimHeldUtilityEnquiry(any(), any(), any(), any())).thenReturn(1);
+			when(transactionService.reconcileHeldUtilityPayment(first)).thenThrow(new RuntimeException("boom"));
+			when(transactionService.reconcileHeldUtilityPayment(second)).thenReturn(Optional.empty());
+
+			processor.reconcileHeldUtilityPayments();
+
+			verify(transactionService).reconcileHeldUtilityPayment(second);
+		}
+
+		@Test
+		void theLastEnquiryWithoutAnAnswerAlertsBackOfficeOnce() {
+			enabled();
+			Transaction tx = held(MAX - 1);
+			when(serviceConfig.getUtilityOutcomeEnquiryMaxAttempts()).thenReturn(MAX);
+			oneCandidate(tx);
+			when(transactionService.reconcileHeldUtilityPayment(tx)).thenReturn(Optional.empty());
+
+			processor.reconcileHeldUtilityPayments();
+
+			assertThat(capAlerts()).isEqualTo(1);
+		}
+
+		@Test
+		void aSettledLastEnquiryRaisesNoAlert() {
+			enabled();
+			Transaction tx = held(MAX - 1);
+			oneCandidate(tx);
+			when(transactionService.reconcileHeldUtilityPayment(tx)).thenReturn(Optional.of(tx));
+
+			processor.reconcileHeldUtilityPayments();
+
+			assertThat(capAlerts()).isZero();
+		}
+
+		// A first "outcome unknown" raises the count to MAX - 1 after the candidate was read: silent now; the next
+		// cycle reads it at MAX - 1, its claim reaches the cap and a second unknown answer alerts.
+		@Test
+		void twoUnknownAnswersReachTheCapAndAlertOnlyOnTheSecond() {
+			enabled();
+			when(serviceConfig.getUtilityOutcomeEnquiryMaxAttempts()).thenReturn(MAX);
+			Transaction first = held(3);
+			oneCandidate(first);
+			when(transactionService.reconcileHeldUtilityPayment(first)).thenReturn(Optional.empty());
+
+			processor.reconcileHeldUtilityPayments();
+			assertThat(capAlerts()).isZero();
+
+			Transaction raised = held(MAX - 1);
+			raised.setId(first.getId());
+			oneCandidate(raised);
+			when(transactionService.reconcileHeldUtilityPayment(raised)).thenReturn(Optional.empty());
+
+			processor.reconcileHeldUtilityPayments();
+			assertThat(capAlerts()).isEqualTo(1);
+		}
+	}
+
+	@Nested
 	@DisplayName("processBatchReporter()")
 	class BatchReporter {
 

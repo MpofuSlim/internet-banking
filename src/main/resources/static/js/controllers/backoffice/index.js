@@ -5,7 +5,7 @@
 //   batches       -> /api/back-office/batch/paginated      (most recent 100)
 //   transactions  -> /api/back-office/transactions/paginated (most recent 100)
 //   corporates    -> /api/back-office/client/CORPORATE/paginated (count only)
-//   wallet outcomes -> /api/back-office/transactions/wallet-outcomes/count (pulse chip only, no card)
+//   unconfirmed payments -> /api/back-office/transactions/wallet-outcomes/count (pulse chip only, no card)
 //   rates         -> /api/exchange-rates
 // Cards fail independently — one upstream being down degrades one card, not the
 // page. When every visible card settles, the pulse strip renders one verdict
@@ -173,7 +173,7 @@ const events = {
             .append('<span class="legend-indicator bg-info ms-1"></span>').append(document.createTextNode(approval + ' to approve'));
     },
 
-    // ---------- unconfirmed wallet transfers ----------
+    // ---------- unconfirmed payments (wallet transfers and utility payments) ----------
 
     // A chip, not a card: the number is only ever "something needs settling", and the queue page says the
     // rest. The hidden #walletOutcomesGate marker stands in for a card's sec:authorize gate.
@@ -490,11 +490,11 @@ const events = {
                 href: '/back-office/invoice-discounting', tone: 'danger'
             });
         }
-        // Danger, not warning: each one is money whose whereabouts nobody has confirmed, and it holds its
-        // batch open until settled.
+        // Danger, not warning: each one is money whose whereabouts nobody has confirmed, and a wallet transfer
+        // holds its batch open until settled.
         if (pulse.walletOutcomes && pulse.walletOutcomes.awaiting > 0) {
             attention.push({
-                label: pulse.walletOutcomes.awaiting + ' wallet transfer(s) awaiting an outcome',
+                label: pulse.walletOutcomes.awaiting + ' payment(s) awaiting an outcome',
                 href: '/back-office/transactions/wallet-outcomes', tone: 'danger'
             });
         }

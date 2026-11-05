@@ -1,7 +1,7 @@
 /**
- * Back Office Unconfirmed Wallet Transfers — the queue of bank<->wallet transfers held because one leg has no
- * known outcome, and the settle modal that closes each one. The server says which state a row is in
- * (row.state); this file only words it.
+ * Back Office Unconfirmed Payments — the queue of bank<->wallet transfers held because one leg has no known
+ * outcome and of utility payments the provider never confirmed, and the settle modal that closes each one. The
+ * server says which state a row is in (row.state); this file only words it.
  */
 
 // What the officer checks, and what each answer does, per held state. Keys are HeldWalletState names.
@@ -37,12 +37,36 @@ const SETTLE_WORDING = {
             label: 'The bank account was not credited',
             effect: 'The transfer will be marked failed. The wallet was debited, so the customer is owed a refund, which must be made by hand.'
         }
+    },
+    UTILITY_PAYMENT_UNCONFIRMED: {
+        source: 'the provider\'s records',
+        guidance: 'The provider never confirmed this payment, and the customer\'s account may already have been '
+            + 'debited. Check utility-aggregator or the provider for this payment — it will not be sent again.',
+        paid: {label: 'The provider received the payment', effect: 'The payment will be marked successful.'},
+        declined: {
+            label: 'The provider did not receive the payment',
+            effect: 'The payment will be marked failed. Nothing is refunded automatically: if the customer\'s '
+                + 'account was debited, the refund must be made by hand.'
+        }
     }
 };
 
-// Humanised transfer types; anything else falls back to the enum with its underscores replaced.
+// Humanised transfer types; anything else falls back to the enum with its underscores replaced. A utility
+// payment is named by its provider, as the customer's receipt names it.
 const TYPE_LABELS = {BANK_TO_WALLET: 'Bank to wallet', WALLET_TO_BANK: 'Wallet to bank'};
-const typeLabel = (type) => type ? (TYPE_LABELS[type] || type.replaceAll('_', ' ')) : '-';
+const typeLabel = (row) => {
+    const provider = (row.provider || '').toUpperCase();
+    if (provider === 'ZIMRA') {
+        return row.providerProduct === 'DOMESTIC_TAX' ? 'ZIMRA domestic tax' : 'ZIMRA customs duty';
+    }
+    if (provider === 'ECONET' || provider === 'NETONE') {
+        return 'Airtime (' + row.provider + ')';
+    }
+    if (row.provider) {
+        return 'Payment (' + row.provider + ')';
+    }
+    return row.extendedType ? (TYPE_LABELS[row.extendedType] || row.extendedType.replaceAll('_', ' ')) : '-';
+};
 
 let walletOutcomeTable;
 let settleRow = null;
@@ -98,7 +122,7 @@ const setup = {
             },
             {
                 data: 'extendedType',
-                render: (data) => escapeHtml(typeLabel(data))
+                render: (data, type, row) => escapeHtml(typeLabel(row))
             },
             {
                 data: 'beneficiaryAccount',
@@ -136,7 +160,7 @@ const setup = {
                     emptyTable: '<div class="text-center p-4">'
                         + '<img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">'
                         + '<img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">'
-                        + '<p class="mb-0">No transfers are awaiting an outcome.</p></div>',
+                        + '<p class="mb-0">No payments are awaiting an outcome.</p></div>',
                     processing: '<div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div>'
                 }
             }
@@ -148,7 +172,7 @@ const events = {
     openSettleModal: (row) => {
         const wording = SETTLE_WORDING[row.state];
         if (isNullOrUndefined(wording)) {
-            displayToaster('Request failed', 'This transfer is no longer awaiting an outcome', 'error');
+            displayToaster('Request failed', 'This payment is no longer awaiting an outcome', 'error');
             walletOutcomeTable.ajax.reload(null, false);
             return;
         }
@@ -157,8 +181,8 @@ const events = {
         settleForm.removeClass('was-validated');
         settleForm[0].reset();
         $('#settleSummary').text((row.reference || '-') + ' — ' + formatAmount(row.amount, row.currency));
-        $('#settleClient').text((row.clientName || '-') + ', ' + typeLabel(row.extendedType)
-            + ', beneficiary account ' + (row.beneficiaryAccount || '-'));
+        $('#settleClient').text((row.clientName || '-') + ', ' + typeLabel(row)
+            + (row.provider ? ', biller account ' : ', beneficiary account ') + (row.beneficiaryAccount || '-'));
         $('#settleState').text(row.stateLabel);
         $('#settleGuidance').text(wording.guidance);
         $('#settleVerdictPaidLabel').text(wording.paid.label);
@@ -172,7 +196,7 @@ const events = {
     wordAttestation: () => {
         const wording = SETTLE_WORDING[settleRow.state];
         const verdict = $('input[name="settleVerdict"]:checked').val();
-        let text = 'I have checked ' + wording.source + ' for this transfer.';
+        let text = 'I have checked ' + wording.source + ' for this payment.';
         if (verdict === 'PAID' || verdict === 'DECLINED') {
             const choice = verdict === 'PAID' ? wording.paid : wording.declined;
             const effect = typeof choice.effect === 'function' ? choice.effect(settleRow) : choice.effect;
@@ -206,13 +230,13 @@ const events = {
                         'The wallet debit is recorded and the bank credit was sent, but the bank did not answer. '
                         + 'Check the bank\'s records and settle the transfer again.', 'warning');
                 } else {
-                    displayToaster('Transfer settled', 'The transfer has been settled', 'success');
+                    displayToaster('Payment settled', 'The payment has been settled', 'success');
                 }
                 walletOutcomeTable.ajax.reload(null, false);
             },
             error: function (xhr) {
                 settleModal.modal('hide');
-                const message = getSafeErrorMessage(xhr, 'Failed to settle the transfer');
+                const message = getSafeErrorMessage(xhr, 'Failed to settle the payment');
                 displayToaster('Settle Failed', message, 'error');
                 walletOutcomeTable.ajax.reload(null, false);
             },

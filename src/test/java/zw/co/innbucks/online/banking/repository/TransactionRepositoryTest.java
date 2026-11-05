@@ -712,13 +712,13 @@ class TransactionRepositoryTest {
 			age(line(ExtendedType.WALLET_TO_BANK, TranStatus.PROCESSING, "096", "consent-096", null), now.minusMinutes(40), 0);
 			age(line(ExtendedType.BANK_TO_WALLET, TranStatus.PROCESSING, "002", "consent-002", null), now.minusMinutes(40), 0);
 
-			var page = repository.findHeldWalletLines(org.springframework.data.domain.PageRequest.of(0, 2));
+			var page = repository.findHeldPayments(org.springframework.data.domain.PageRequest.of(0, 2));
 
 			assertThat(page.getContent()).extracting(Transaction::getId).containsExactly(noConsent.getId(), atCap.getId());
 			assertThat(page.getTotalElements()).isEqualTo(3);
-			assertThat(repository.findHeldWalletLines(org.springframework.data.domain.PageRequest.of(1, 2)).getContent())
+			assertThat(repository.findHeldPayments(org.springframework.data.domain.PageRequest.of(1, 2)).getContent())
 					.extracting(Transaction::getId).containsExactly(claimedCredit.getId());
-			assertThat(repository.countHeldWalletLines()).isEqualTo(3);
+			assertThat(repository.countHeldPayments()).isEqualTo(3);
 		}
 
 		@Test
@@ -851,6 +851,180 @@ class TransactionRepositoryTest {
 			assertThat(settled.getUpstreamReference()).isEqualTo("BR-1");
 			assertThat(settled.getDebitReference()).isEqualTo("consent-x");
 			assertThat(repository.settleWalletToBankCredit(t.getId(), "006", "d", "r", "r", now)).isZero();
+		}
+	}
+
+	// A held utility payment (UtilityPaymentOutcome): PROCESSING + "009" on a UTILITY. The enquiry waits out a
+	// grace window after the dispatch, asks at most once per interval and stops at a cap.
+	@Nested
+	@DisplayName("held utility payments — enquiry candidates, claims and guarded settle writes")
+	class HeldUtilityPayments {
+
+		private static final int MAX = 432;
+
+		private Transaction payment(TranStatus status, String code) {
+			Transaction t = Transaction.builder()
+					.type(TranType.UTILITY)
+					.extendedType(ExtendedType.PAYMENT)
+					.status(status)
+					.responseCode(code)
+					.debitReference("DEBIT-REF")
+					.processed(LocalDateTime.now())
+					.amount(BigDecimal.ONE)
+					.currency(Currency.USD)
+					.clientId(CLIENT_ID)
+					.sourceAccount("1111")
+					.beneficiaryAccount("0772000000")
+					.provider("Econet")
+					.reference("OB-UTIL-" + System.nanoTime())
+					.build();
+			return em.persistFlushFind(t);
+		}
+
+		private Transaction held() {
+			return payment(TranStatus.PROCESSING, "009");
+		}
+
+		// @UpdateTimestamp stamps every persist with now; a candidate must look older than that.
+		private Transaction age(Transaction t, LocalDateTime processed, LocalDateTime updated, int attempts) {
+			em.getEntityManager().createQuery("update Transaction t set t.processed = :p, t.updated = :u, "
+							+ "t.reconciliationAttempts = :a where t.id = :id")
+					.setParameter("p", processed).setParameter("u", updated).setParameter("a", attempts)
+					.setParameter("id", t.getId())
+					.executeUpdate();
+			em.clear();
+			return em.find(Transaction.class, t.getId());
+		}
+
+		@Test
+		void candidatesArePastTheGraceWindowNotEnquiredWithinTheIntervalAndUnderTheCap() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			LocalDateTime heldBefore = now.minusMinutes(10);
+			LocalDateTime updatedBefore = now.minusMinutes(5);
+			Transaction older = age(held(), now.minusHours(2), now.minusMinutes(30), 7);
+			Transaction newer = age(held(), now.minusMinutes(11), now.minusMinutes(11), 0);
+			// each exclusion on its own row
+			age(held(), now.minusMinutes(9), now.minusMinutes(9), 0);                   // inside the grace window
+			age(held(), now.minusHours(1), now.minusMinutes(4), 3);                     // enquired inside the interval
+			age(held(), now.minusHours(1), now.minusMinutes(30), MAX);                  // at the cap
+			age(payment(TranStatus.PROCESSING, "096"), now.minusHours(1), now.minusMinutes(30), 0);
+			age(payment(TranStatus.COMPLETED, "009"), now.minusHours(1), now.minusMinutes(30), 0);
+			Transaction transfer = age(held(), now.minusHours(1), now.minusMinutes(30), 0);
+			em.getEntityManager().createQuery("update Transaction t set t.type = :type where t.id = :id")
+					.setParameter("type", TranType.TRANSFER).setParameter("id", transfer.getId()).executeUpdate();
+
+			var rows = repository.findHeldUtilityPaymentsToEnquire(heldBefore, updatedBefore, MAX,
+					org.springframework.data.domain.PageRequest.of(0, 50));
+
+			assertThat(rows).extracting(Transaction::getId).containsExactly(older.getId(), newer.getId());
+		}
+
+		@Test
+		void aClaimCountsOnceAndSpacesTheNext() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			LocalDateTime heldBefore = now.minusMinutes(10);
+			LocalDateTime updatedBefore = now.minusMinutes(5);
+			Transaction t = age(held(), now.minusHours(1), now.minusMinutes(30), 2);
+
+			assertThat(repository.claimHeldUtilityPaymentForEnquiry(t.getId(), heldBefore, updatedBefore, MAX, now))
+					.isEqualTo(1);
+			// a second node in the same cycle misses: the claim stamped `updated`
+			assertThat(repository.claimHeldUtilityPaymentForEnquiry(t.getId(), heldBefore, updatedBefore, MAX, now))
+					.isZero();
+			em.clear();
+
+			Transaction claimed = em.find(Transaction.class, t.getId());
+			assertThat(claimed.getReconciliationAttempts()).isEqualTo(3);
+			assertThat(claimed.getUpdated()).isEqualTo(now);
+			assertThat(claimed.getStatus()).as("the claim leaves the payment held").isEqualTo(TranStatus.PROCESSING);
+		}
+
+		@Test
+		void aClaimMissesInsideTheGraceWindowAtTheCapAndOnAPaymentNotHeld() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			LocalDateTime heldBefore = now.minusMinutes(10);
+			LocalDateTime updatedBefore = now.minusMinutes(5);
+			Transaction tooNew = age(held(), now.minusMinutes(9), now.minusMinutes(9), 0);
+			Transaction atCap = age(held(), now.minusHours(1), now.minusMinutes(30), MAX);
+			Transaction done = age(payment(TranStatus.COMPLETED, "009"), now.minusHours(1), now.minusMinutes(30), 0);
+
+			for (Transaction t : List.of(tooNew, atCap, done)) {
+				assertThat(repository.claimHeldUtilityPaymentForEnquiry(t.getId(), heldBefore, updatedBefore, MAX, now))
+						.isZero();
+			}
+		}
+
+		// "Outcome unknown" leaves exactly one enquiry; it never lowers a count already past that.
+		@Test
+		void raisingTheAttemptsLeavesOneEnquiryAndNeverLowersTheCount() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			Transaction early = age(held(), now.minusHours(1), now.minusMinutes(30), 1);
+			Transaction late = age(held(), now.minusHours(1), now.minusMinutes(30), MAX);
+
+			assertThat(repository.raiseHeldUtilityPaymentAttempts(early.getId(), MAX - 1)).isEqualTo(1);
+			assertThat(repository.raiseHeldUtilityPaymentAttempts(late.getId(), MAX - 1)).isZero();
+			em.clear();
+
+			assertThat(em.find(Transaction.class, early.getId()).getReconciliationAttempts()).isEqualTo(MAX - 1);
+			assertThat(em.find(Transaction.class, late.getId()).getReconciliationAttempts()).isEqualTo(MAX);
+			// one more enquiry, then none
+			assertThat(repository.claimHeldUtilityPaymentForEnquiry(early.getId(), now.minusMinutes(10),
+					now.plusMinutes(1), MAX, now.plusMinutes(1))).isEqualTo(1);
+			assertThat(repository.claimHeldUtilityPaymentForEnquiry(early.getId(), now.minusMinutes(10),
+					now.plusMinutes(10), MAX, now.plusMinutes(10))).isZero();
+		}
+
+		@Test
+		void settlingWritesTheOutcomeOnceAndKeepsTheDebitReference() {
+			Transaction t = held();
+			Long version = t.getVersion();
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+
+			assertThat(repository.settleHeldUtilityPayment(t.getId(), TranStatus.COMPLETED, "000", "Paid", "RECEIPT-1",
+					now)).isEqualTo(1);
+
+			// No em.clear(): the reload must read the write, not the cached PROCESSING copy.
+			Transaction settled = repository.findById(t.getId()).orElseThrow();
+			assertThat(settled.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(settled.getResponseCode()).isEqualTo("000");
+			assertThat(settled.getResponseDescription()).isEqualTo("Paid");
+			assertThat(settled.getUpstreamReference()).isEqualTo("RECEIPT-1");
+			assertThat(settled.getDebitReference()).isEqualTo("DEBIT-REF");
+			assertThat(settled.getProcessed()).isEqualTo(now);
+			assertThat(settled.getUpdated()).isEqualTo(now);
+			assertThat(settled.getVersion()).isEqualTo(version + 1);
+			assertThat(repository.settleHeldUtilityPayment(t.getId(), TranStatus.ERROR, "025", "x", null, now)).isZero();
+		}
+
+		@Test
+		void aNeverRecordedPaymentEndsInError() {
+			Transaction t = held();
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+
+			assertThat(repository.settleHeldUtilityPayment(t.getId(), TranStatus.ERROR, "025", "Failed", null, now))
+					.isEqualTo(1);
+
+			Transaction settled = repository.findById(t.getId()).orElseThrow();
+			assertThat(settled.getStatus()).isEqualTo(TranStatus.ERROR);
+			assertThat(settled.getResponseCode()).isEqualTo("025");
+			assertThat(settled.getUpstreamReference()).isNull();
+		}
+
+		// One queue for both kinds of held payment, oldest first.
+		@Test
+		void theBackOfficeQueueListsHeldUtilityPaymentsBesideWalletLines() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			Transaction utility = age(held(), now.minusHours(1), now.minusMinutes(30), MAX);
+			Transaction wallet = em.persistFlushFind(Transaction.builder()
+					.type(TranType.TRANSFER).extendedType(ExtendedType.BANK_TO_WALLET).status(TranStatus.PROCESSING)
+					.responseCode("009").amount(BigDecimal.ONE).currency(Currency.USD).clientId(CLIENT_ID)
+					.sourceAccount("1111").beneficiaryAccount("2222").reference("OB-W").build());
+			age(payment(TranStatus.PROCESSING, "096"), now.minusHours(2), now.minusHours(2), 0);   // not held
+
+			var page = repository.findHeldPayments(org.springframework.data.domain.PageRequest.of(0, 10));
+
+			assertThat(page.getContent()).extracting(Transaction::getId).containsExactly(utility.getId(), wallet.getId());
+			assertThat(repository.countHeldPayments()).isEqualTo(2);
 		}
 	}
 }

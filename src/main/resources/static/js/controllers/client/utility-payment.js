@@ -238,6 +238,14 @@ const events = {
                     paymentResponseMessageHeader.text('Your payment was successful!');
                     toggleElementsVisibility(['paymentReferenceHeader', 'paymentSuccessImageDiv'], true);
                     toggleElementVisibility('paymentErrorImageDiv');
+                } else if (isStillProcessingResponse(response)) {
+                    // The provider has not confirmed it yet, and the account may already be debited: paying again
+                    // could pay twice. The outcome is settled on the transaction itself.
+                    paymentReferenceHeader.text('Reference: ' + response.reference);
+                    paymentResponseMessageHeader.text('Your payment is being confirmed. Your account may already have '
+                        + 'been debited, so do not pay again. The result will appear on the transaction.');
+                    toggleElementVisibility('paymentReferenceHeader', true);
+                    toggleElementVisibility('paymentErrorImageDiv');
                 } else {
                     paymentResponseMessageHeader.text('Request failed: ' + response.responseDescription);
                 }
@@ -245,7 +253,8 @@ const events = {
             error: function (xhr) {
                 toggleElementVisibility('paymentProcessingDisplayDiv');
                 toggleElementVisibility('paymentResponseDisplayDiv', true);
-                var message = getSafeErrorMessage(xhr, 'Payment approval failed. Please try again.');
+                // No answer is not a failed payment: it may have gone through, so never invite a second one blind.
+                var message = getSafeErrorMessage(xhr, 'Payment approval failed. Check your transactions before paying again.');
                 paymentResponseMessageHeader.text('Request failed: ' + message);
             },
             complete: function () {

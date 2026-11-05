@@ -4,9 +4,10 @@ import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 /**
- * Which leg of a held wallet line (WalletLegOutcome.isHeld) is the open question — and so where back office
- * must look before settling it, and what each verdict then does. Derived here and nowhere else: the queue's
- * rows carry it, so the screen never re-derives it from response codes.
+ * Which part of a held payment is the open question — a wallet line (WalletLegOutcome.isHeld) or a utility
+ * payment (UtilityPaymentOutcome.isHeld) — and so where back office must look before settling it, and what each
+ * verdict then does. Derived here and nowhere else: the queue's rows carry it, so the screen never re-derives it
+ * from response codes.
  */
 public enum HeldWalletState {
 
@@ -15,7 +16,9 @@ public enum HeldWalletState {
 	/** Wallet-to-bank, credit not yet claimed: the wallet debit's outcome is unknown. Check the wallet platform. */
 	WALLET_DEBIT_UNCONFIRMED("Wallet debit not confirmed"),
 	/** Wallet-to-bank, wallet debited, bank credit sent and unanswered. Check the BANK. */
-	BANK_CREDIT_UNCONFIRMED("Bank credit not confirmed");
+	BANK_CREDIT_UNCONFIRMED("Bank credit not confirmed"),
+	/** Utility payment the provider never confirmed; the customer may have been debited. Check the provider. */
+	UTILITY_PAYMENT_UNCONFIRMED("Utility payment not confirmed");
 
 	private final String label;
 
@@ -27,8 +30,11 @@ public enum HeldWalletState {
 		return label;
 	}
 
-	/** The line's state, or null when it is not held. */
+	/** The payment's state, or null when it is not held. */
 	public static HeldWalletState of(Transaction transaction) {
+		if (UtilityPaymentOutcome.isHeld(transaction)) {
+			return UTILITY_PAYMENT_UNCONFIRMED;
+		}
 		if (!WalletLegOutcome.isHeld(transaction)) {
 			return null;
 		}

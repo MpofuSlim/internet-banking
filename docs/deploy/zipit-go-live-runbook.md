@@ -117,7 +117,8 @@ account balance** — never from the online-banking UI status alone.
 - [x] **Reconciliation poller.** Force a row to `PROCESSING` (a timeout, or `009`). Confirm it is re-enquired,
       `reconciliation_attempts` increments, an ENQUIRY returning `000` settles it to `COMPLETED` **with the
       RRN**, and the row stops being polled at the cap. (2026-07-14: a row stranded by a zimswitch outage was
-      enquired, answered `004` — never received — and settled definitively as failed. No money moved.)
+      enquired, answered "never received" (`004` then; `025` since — a `004` is now asked again) and settled
+      definitively as failed. No money moved.)
 - [x] **Bulk debit — the money-losing failure mode. Check it EVERY time; the UI looks identical when it is
       wrong.** Upload a ZIPIT batch with *"Debit source account once for total batch amount"* ON, approve, then
       check **in the log, not the UI**:

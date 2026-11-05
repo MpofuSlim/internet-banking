@@ -15,9 +15,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * One row of the back-office "Unconfirmed wallet transfers" queue, and the answer to a hand settle. A non-null
- * {@code state} means the line is (still) held: a wallet debit confirmed by hand whose bank credit then got no
- * answer comes back held, now awaiting the bank.
+ * One row of the back-office "Unconfirmed payments" queue — a held wallet line or a held utility payment — and
+ * the answer to a hand settle. A non-null {@code state} means the payment is (still) held: a wallet debit
+ * confirmed by hand whose bank credit then got no answer comes back held, now awaiting the bank.
  */
 @Data
 @Builder
@@ -32,8 +32,12 @@ public class HeldWalletTransferDto {
 	private String          clientId;
 	private String          clientName;
 	private ExtendedType    extendedType;
+	/** The biller account on a utility payment (a TIN, an assessment number, a mobile number). */
 	private String          beneficiaryAccount;
 	private String          beneficiaryName;
+	/** A utility payment's provider and product (null on a wallet line), so the screen can name the payment. */
+	private String          provider;
+	private String          providerProduct;
 	private BigDecimal      amount;
 	private Currency        currency;
 	private TranStatus      status;
@@ -58,6 +62,8 @@ public class HeldWalletTransferDto {
 				.extendedType(line.getExtendedType())
 				.beneficiaryAccount(line.getBeneficiaryAccount())
 				.beneficiaryName(line.getBeneficiaryName())
+				.provider(line.getProvider())
+				.providerProduct(line.getProviderProduct())
 				.amount(line.getAmount())
 				.currency(line.getCurrency())
 				.status(line.getStatus())

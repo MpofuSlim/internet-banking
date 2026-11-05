@@ -20,8 +20,9 @@ import zw.co.innbucks.online.banking.service.TransactionService;
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 
 /**
- * Bank-to-wallet and wallet-to-bank transfers held because their wallet leg (or a wallet-to-bank's bank credit) has no known
- * outcome, and the hand settle that closes them.
+ * Held payments — bank-to-wallet and wallet-to-bank transfers whose wallet leg (or a wallet-to-bank's bank
+ * credit) has no known outcome, and utility payments the provider never confirmed — and the hand settle that
+ * closes them.
  *
  * <p>Every endpoint answers to the {@code /api/back-office/transactions/wallet-outcomes/**} →
  * {@code WALLET_OUTCOME_PROCESS} matcher in SecurityConfig — do not add a @PreAuthorize here, the URL

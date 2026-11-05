@@ -53,11 +53,12 @@ public enum SystemPermission {
 	TRANSFER_VIEW("View back office initiated transfers", BACK_OFFICE, "Transfers"),
 	TRANSFER_INITIATE("Capture and cancel back office transfers", BACK_OFFICE, "Transfers"),
 	TRANSFER_APPROVE("Approve or reject back office transfers", BACK_OFFICE, "Transfers"),
-	// The "Unconfirmed wallet transfers" queue. One permission reads the queue AND settles it: settling is the
-	// only thing the queue is for, and the attestation the service demands (the officer checked the system
-	// that holds the answer) is the control. In the Transfers domain so the domain's VIEW covers read-only roles.
-	WALLET_OUTCOME_PROCESS("View and settle wallet transfers whose outcome was not confirmed", BACK_OFFICE,
-			"Transfers"),
+	// The "Unconfirmed payments" queue (wallet transfers and utility payments). One permission reads the queue AND
+	// settles it: settling is the only thing the queue is for, and the attestation the service demands (the officer
+	// checked the system that holds the answer) is the control. In the Transfers domain so the domain's VIEW covers
+	// read-only roles.
+	WALLET_OUTCOME_PROCESS("View and settle wallet transfers and utility payments whose outcome was not confirmed",
+			BACK_OFFICE, "Transfers"),
 
 	// ----- back office: RTGS review (client-submitted) -----
 	RTGS_VIEW("View the RTGS review queue and reports", BACK_OFFICE, "RTGS review"),

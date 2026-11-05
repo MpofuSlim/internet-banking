@@ -1320,7 +1320,7 @@ class TransactionServiceImplTest {
 			Transaction credit = held(ExtendedType.BANK_TO_WALLET);
 			Transaction debit = held(ExtendedType.WALLET_TO_BANK);
 			debit.setId("tx-2");
-			when(repository.findHeldWalletLines(any())).thenReturn(
+			when(repository.findHeldPayments(any())).thenReturn(
 					new org.springframework.data.domain.PageImpl<>(List.of(credit, debit)));
 			Participant client = new Participant();
 			client.setName("Acme Holdings");
@@ -1408,6 +1408,341 @@ class TransactionServiceImplTest {
 			verify(repository, never()).settleWalletToBankCredit(any(), any(), any(), any(), any(), any());
 			verify(repository, never()).claimHeldWalletToBankCredit(any(), any(), any(), any());
 			verifyNoInteractions(bankClient);
+		}
+	}
+
+	private static Transaction utilityPayment() {
+		Transaction tx = TestFixtures.transferTransaction();
+		tx.setType(TranType.UTILITY);
+		tx.setExtendedType(ExtendedType.PAYMENT);
+		tx.setProvider("Econet");
+		tx.setProviderProduct("AIRTIME");
+		tx.setBeneficiaryAccount("0772000000");
+		return tx;
+	}
+
+	@Nested
+	@DisplayName("processApprovedTransaction() — a utility payment the provider has not confirmed is held")
+	class UtilityPaymentHold {
+
+		private Transaction approved() {
+			Transaction tx = utilityPayment();
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			return tx;
+		}
+
+		@Test
+		void anInProgressAnswerIsHeldAndItsDebitReferenceIsNeverShownAsAReceipt() {
+			Transaction tx = approved();
+			when(utilityAggregatorClient.postTransaction(any())).thenReturn(TransactionDto.builder()
+					.responseCode("009").responseDescription("Request is still being processed")
+					.upstreamReference("DEBIT-REF-1").build());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(result.getResponseCode()).isEqualTo("009");
+			assertThat(result.getDebitReference()).isEqualTo("DEBIT-REF-1");
+			assertThat(result.getUpstreamReference()).as("the receipt the customer sees").isNull();
+			assertThat(zw.co.innbucks.online.banking.util.UtilityPaymentOutcome.isHeld(result)).isTrue();
+			verifyNoInteractions(notificationService);
+			verify(auditEventPublisher, never()).publish(any(AuditEvent.class));
+		}
+
+		@Test
+		void aCallThatTimedOutAfterLeavingIsHeld() {
+			Transaction tx = approved();
+			when(utilityAggregatorClient.postTransaction(any())).thenThrow(new RuntimeException("Read timed out",
+					new java.net.SocketTimeoutException("Read timed out")));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(result.getResponseCode()).isEqualTo("009");
+			assertThat(result.getResponseDescription()).isEqualTo("Request is still being processed");
+			verify(auditEventPublisher, never()).publish(any(AuditEvent.class));
+		}
+
+		@Test
+		void aCallThatNeverLeftIsAnOrdinaryFailure() {
+			Transaction tx = approved();
+			when(utilityAggregatorClient.postTransaction(any())).thenThrow(new RuntimeException("refused",
+					new ConnectException("Connection refused")));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			assertThat(result.getResponseCode()).isEqualTo("006");
+			verifyAudited(AuditAction.TRANSACTION_FAILED);
+		}
+
+		@Test
+		void aSuccessKeepsItsReceipt() {
+			Transaction tx = approved();
+			when(utilityAggregatorClient.postTransaction(any())).thenReturn(TransactionDto.builder()
+					.responseCode("000").upstreamReference("RECEIPT-1").build());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getUpstreamReference()).isEqualTo("RECEIPT-1");
+			assertThat(result.getDebitReference()).isNull();
+		}
+
+		// Every other answer is stored exactly as before holds existed.
+		@org.junit.jupiter.params.ParameterizedTest
+		@org.junit.jupiter.params.provider.ValueSource(strings = {"096", "09", "025", "051"})
+		void anyOtherAnswerFinishesAsBefore(String code) {
+			Transaction tx = approved();
+			when(utilityAggregatorClient.postTransaction(any())).thenReturn(TransactionDto.builder()
+					.responseCode(code).upstreamReference("REF").build());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo(code);
+			assertThat(result.getUpstreamReference()).isEqualTo("REF");
+		}
+
+		private void verifyAudited(AuditAction action) {
+			verify(auditEventPublisher).publish(argThat(event -> event.getAction() == action));
+		}
+	}
+
+	// Every write is one guarded repository UPDATE: these tests assert which write is issued with what, and the
+	// side effects that follow only when it lands.
+	@Nested
+	@DisplayName("reconcileHeldUtilityPayment() / hand settle — a held utility payment's outcome")
+	class HeldUtilityPaymentSettlement {
+
+		private static final int MAX = 432;
+
+		private Transaction held() {
+			Transaction tx = utilityPayment();
+			tx.setStatus(TranStatus.PROCESSING);
+			tx.setResponseCode("009");
+			tx.setReference("OB-UTIL-REF");
+			tx.setDebitReference("DEBIT-REF-1");
+			return tx;
+		}
+
+		private Transaction settled(Transaction held, TranStatus status, String code) {
+			Transaction tx = utilityPayment();
+			tx.setId(held.getId());
+			tx.setReference(held.getReference());
+			tx.setStatus(status);
+			tx.setResponseCode(code);
+			return tx;
+		}
+
+		private TransactionDto answer(String code, String description, String reference) {
+			return TransactionDto.builder().responseCode(code).responseDescription(description)
+					.upstreamReference(reference).build();
+		}
+
+		private void verifyAudited(AuditAction action) {
+			verify(auditEventPublisher).publish(argThat(event -> event.getAction() == action));
+		}
+
+		@Test
+		void theEnquiryAsksAboutThePaymentAndNeverRepostsIt() {
+			Transaction tx = held();
+			when(utilityAggregatorClient.postTransaction(any())).thenReturn(answer("009", null, null));
+
+			assertThat(service.reconcileHeldUtilityPayment(tx)).isEmpty();
+
+			var enquiry = ArgumentCaptor.forClass(TransactionDto.class);
+			verify(utilityAggregatorClient).postTransaction(enquiry.capture());
+			var sent = enquiry.getValue();
+			assertThat(sent.getMessageType()).isEqualTo(zw.co.innbucks.core.dto.enums.MessageType.REQUEST);
+			assertThat(sent.getTransactionType()).isEqualTo(TransactionTypeDto.ENQUIRY);
+			assertThat(sent.getExtendedType()).isEqualTo(ExtendedTypeDto.TRANSACTION);
+			assertThat(sent.getReference()).isEqualTo("OB-UTIL-REF");
+			assertThat(sent.getOriginalReference()).isEqualTo("OB-UTIL-REF");
+			assertThat(sent.getProvider()).isEqualTo("Econet");
+			assertThat(sent.getProviderProduct()).isEqualTo("AIRTIME");
+			assertThat(sent.getChannel()).isEqualTo(zw.co.innbucks.core.dto.enums.Channel.WEB);
+			assertThat(sent.getCurrency()).isEqualTo(tx.getCurrency());
+			assertThat(sent.getAdditionalData()).isEmpty();
+			verifyNoInteractions(repository, auditEventPublisher, bankClient, walletClient);
+		}
+
+		@Test
+		void paidCompletesWithTheReceiptAuditsAndConfirms() {
+			Transaction tx = held();
+			when(utilityAggregatorClient.postTransaction(any())).thenReturn(answer("000", "Paid", "RECEIPT-9"));
+			when(repository.settleHeldUtilityPayment(eq(tx.getId()), eq(TranStatus.COMPLETED), eq("000"), eq("Paid"),
+					eq("RECEIPT-9"), any())).thenReturn(1);
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(settled(tx, TranStatus.COMPLETED, "000")));
+
+			assertThat(service.reconcileHeldUtilityPayment(tx)).map(Transaction::getStatus).contains(TranStatus.COMPLETED);
+
+			verifyAudited(AuditAction.TRANSACTION_COMPLETED);
+			verify(userService).get(tx.getInitiatedBy());                // the payment confirmation is sent
+			verify(repository, never()).saveAndFlush(any());             // never a put() of a snapshot
+		}
+
+		@Test
+		void paidWithoutAReceiptOrWordingNeverBlanksOne() {
+			Transaction tx = held();
+			tx.setUpstreamReference("EARLIER-RECEIPT");
+			when(utilityAggregatorClient.postTransaction(any())).thenReturn(answer("000", " ", null));
+			when(repository.settleHeldUtilityPayment(eq(tx.getId()), eq(TranStatus.COMPLETED), eq("000"),
+					eq("Approved or completed successfully"), eq("EARLIER-RECEIPT"), any())).thenReturn(1);
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(settled(tx, TranStatus.COMPLETED, "000")));
+
+			assertThat(service.reconcileHeldUtilityPayment(tx)).isPresent();
+		}
+
+		@Test
+		void notFoundIsAFinalFailureStoredAsANeverReceivedPayment() {
+			Transaction tx = held();
+			when(utilityAggregatorClient.postTransaction(any()))
+					.thenReturn(answer("025", "Unable to locate original request", null));
+			when(repository.settleHeldUtilityPayment(eq(tx.getId()), eq(TranStatus.ERROR), eq("025"),
+					eq("Unexpected error occurred processing request"), any(), any())).thenReturn(1);
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(settled(tx, TranStatus.ERROR, "025")));
+
+			assertThat(service.reconcileHeldUtilityPayment(tx)).map(Transaction::getStatus).contains(TranStatus.ERROR);
+
+			verifyAudited(AuditAction.TRANSACTION_FAILED);
+			verify(userService, never()).get(any());                     // no payment confirmation
+		}
+
+		@Test
+		void anotherCodeIsADeclineWithTheAggregatorsReason() {
+			Transaction tx = held();
+			when(utilityAggregatorClient.postTransaction(any())).thenReturn(answer("051", "Insufficient funds", null));
+			when(repository.settleHeldUtilityPayment(eq(tx.getId()), eq(TranStatus.COMPLETED), eq("051"),
+					eq("Insufficient funds"), any(), any())).thenReturn(1);
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(settled(tx, TranStatus.COMPLETED, "051")));
+
+			assertThat(service.reconcileHeldUtilityPayment(tx)).map(Transaction::getResponseCode).contains("051");
+
+			verifyAudited(AuditAction.TRANSACTION_FAILED);
+			verify(userService, never()).get(any());
+		}
+
+		@Test
+		void stillInProgressABlankCodeOrAFailedEnquiryKeepPolling() {
+			Transaction tx = held();
+			when(utilityAggregatorClient.postTransaction(any()))
+					.thenReturn(answer("009", null, null))
+					.thenReturn(answer(" ", null, null))
+					.thenReturn(null)
+					.thenThrow(new RuntimeException("Read timed out"));
+
+			for (int i = 0; i < 4; i++) {
+				assertThat(service.reconcileHeldUtilityPayment(tx)).isEmpty();
+			}
+
+			verifyNoInteractions(repository, auditEventPublisher);
+		}
+
+		// The aggregator's stored "unknown" will not change by itself: one more enquiry, then the cap.
+		@Test
+		void outcomeUnknownLeavesExactlyOneMoreEnquiry() {
+			Transaction tx = held();
+			when(serviceConfig.getUtilityOutcomeEnquiryMaxAttempts()).thenReturn(MAX);
+			when(utilityAggregatorClient.postTransaction(any())).thenReturn(answer("096", "Outcome unknown", null));
+
+			assertThat(service.reconcileHeldUtilityPayment(tx)).isEmpty();
+
+			verify(repository).raiseHeldUtilityPaymentAttempts(tx.getId(), MAX - 1);
+			verify(repository, never()).settleHeldUtilityPayment(any(), any(), any(), any(), any(), any());
+			verifyNoInteractions(auditEventPublisher);
+		}
+
+		@Test
+		void aSettleSomeoneElseAlreadyMadeRecordsNothing() {
+			Transaction tx = held();
+			when(utilityAggregatorClient.postTransaction(any())).thenReturn(answer("000", "Paid", "RECEIPT-9"));
+			when(repository.settleHeldUtilityPayment(any(), any(), any(), any(), any(), any())).thenReturn(0);
+
+			assertThat(service.reconcileHeldUtilityPayment(tx)).isEmpty();
+
+			verifyNoInteractions(auditEventPublisher);
+			verify(userService, never()).get(any());
+		}
+
+		@Test
+		void theCandidatesAndTheClaimCarryTheCap() {
+			when(serviceConfig.getUtilityOutcomeEnquiryMaxAttempts()).thenReturn(MAX);
+			var heldBefore = java.time.LocalDateTime.now().minusMinutes(10);
+			var updatedBefore = java.time.LocalDateTime.now().minusMinutes(5);
+			var now = java.time.LocalDateTime.now();
+
+			service.getHeldUtilityPayments(heldBefore, updatedBefore, 50);
+			service.claimHeldUtilityEnquiry("tx-1", heldBefore, updatedBefore, now);
+
+			verify(repository).findHeldUtilityPaymentsToEnquire(eq(heldBefore), eq(updatedBefore), eq(MAX), any());
+			verify(repository).claimHeldUtilityPaymentForEnquiry("tx-1", heldBefore, updatedBefore, MAX, now);
+		}
+
+		// ---- by hand ----
+
+		@Test
+		void paidByHandCompletesWithoutCallingTheAggregator() {
+			Transaction tx = held();
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx),
+					Optional.of(settled(tx, TranStatus.COMPLETED, "000")));
+			when(repository.settleHeldUtilityPayment(eq(tx.getId()), eq(TranStatus.COMPLETED), eq("000"),
+					eq("Approved or completed successfully"), any(), any())).thenReturn(1);
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "Seen at the provider", true);
+
+			assertThat(result.getState()).isNull();
+			assertThat(result.getResponseCode()).isEqualTo("000");
+			verify(auditEventPublisher).publishSuccess(eq(AuditAction.WALLET_OUTCOME_SETTLED), eq("Transaction"),
+					eq(tx.getId()), argThat(details ->
+							details.get("state") == zw.co.innbucks.online.banking.util.HeldWalletState.UTILITY_PAYMENT_UNCONFIRMED
+									&& Boolean.FALSE.equals(details.get("stillHeld"))));
+			verifyAudited(AuditAction.TRANSACTION_COMPLETED);
+			verify(userService).get(tx.getInitiatedBy());
+			verifyNoInteractions(utilityAggregatorClient, bankClient, walletClient, safTransactionService);
+		}
+
+		@Test
+		void declinedByHandFailsWithTheHouseCodeAndWording() {
+			Transaction tx = held();
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx),
+					Optional.of(settled(tx, TranStatus.COMPLETED, "006")));
+			when(repository.settleHeldUtilityPayment(eq(tx.getId()), eq(TranStatus.COMPLETED), eq("006"),
+					eq("Unexpected error occurred processing request"), any(), any())).thenReturn(1);
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED, "Not at the provider", true);
+
+			assertThat(result.getResponseCode()).isEqualTo("006");
+			verifyAudited(AuditAction.TRANSACTION_FAILED);
+			verify(userService, never()).get(any());
+			verifyNoInteractions(utilityAggregatorClient, safTransactionService);
+		}
+
+		@Test
+		void anUnverifiedHandSettlePointsTheOfficerAtTheProvider() {
+			Transaction tx = held();
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "checked", false))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("provider");
+			verify(repository, never()).settleHeldUtilityPayment(any(), any(), any(), any(), any(), any());
+		}
+
+		@Test
+		void theQueueNamesAHeldUtilityPayment() {
+			Transaction tx = held();
+			when(repository.findHeldPayments(any())).thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(tx)));
+
+			var page = service.getHeldWalletTransfers(org.springframework.data.domain.PageRequest.of(0, 10));
+
+			var row = page.getContent().get(0);
+			assertThat(row.getState()).isEqualTo(zw.co.innbucks.online.banking.util.HeldWalletState.UTILITY_PAYMENT_UNCONFIRMED);
+			assertThat(row.getStateLabel()).isEqualTo("Utility payment not confirmed");
+			assertThat(row.getProvider()).isEqualTo("Econet");
+			assertThat(row.getBeneficiaryAccount()).isEqualTo("0772000000");
 		}
 	}
 
@@ -1560,16 +1895,18 @@ class TransactionServiceImplTest {
 		}
 
 		@Test
-		@DisplayName("reconcile: ENQUIRY 004 (never received) fails to ERROR")
+		@DisplayName("reconcile: ENQUIRY 025 (never received) fails to ERROR")
 		void reconcileNotReceived() {
 			Transaction tx = zipitTx();
-			when(zimSwitchClient.postTransaction(any())).thenReturn(response("004"));
+			when(zimSwitchClient.postTransaction(any())).thenReturn(response("025"));
 			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
 			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 
 			Transaction result = service.reconcileZipitTransaction(tx);
 
 			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.TRAN_ORIGINAL_NOT_FOUND);
+			assertThat(result.getReconciliationAttempts()).isZero();
 			// A failure reads like every other failed transfer. WHICH of our services could not reach which
 			// other one is plumbing — it belongs in the logs and the audit trail, not on the customer's screen.
 			assertThat(result.getResponseDescription())
@@ -1598,6 +1935,24 @@ class TransactionServiceImplTest {
 			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);   // answered, and the answer was no
 			assertThat(result.getResponseCode()).isEqualTo("006");
 			assertThat(result.getResponseDescription()).isEqualTo("Invalid account at POSB");
+		}
+
+		// "Never received" is 025 and nothing else: 004 is not a verdict, so the send stays in flight.
+		@Test
+		@DisplayName("reconcile: ENQUIRY 004 is not a verdict — the send stays PROCESSING and the attempt is counted")
+		void reconcile004KeepsPolling() {
+			Transaction tx = zipitTx();
+			tx.setProcessed(java.time.LocalDateTime.now());
+			when(zimSwitchClient.postTransaction(any())).thenReturn(response("004"));
+			when(serviceConfig.getZipitReconciliationMaxAttempts()).thenReturn(1440);
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+
+			Transaction result = service.reconcileZipitTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(result.getReconciliationAttempts()).isEqualTo(1);
+			verify(auditEventPublisher, never()).publish(any(AuditEvent.class));
 		}
 
 		@Test

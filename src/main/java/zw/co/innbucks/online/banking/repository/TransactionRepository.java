@@ -199,16 +199,72 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	                                               @Param("maxAttempts") int maxAttempts, Pageable pageable);
 
 	/**
-	 * Every held line across all clients, oldest first — the back-office queue. Includes what the enquiry
-	 * never handles (no consent id, past its attempt cap, a claimed bank credit): a held line keeps its batch
-	 * open, so the queue is the one place each of them is settled.
+	 * A held utility payment (UtilityPaymentOutcome.isHeld) in JPQL. Its writes repeat it in their WHERE, as the
+	 * wallet writes repeat HELD_WALLET_LINE.
 	 */
-	@Query(value = "SELECT t FROM Transaction t WHERE " + HELD_WALLET_LINE + "ORDER BY t.updated ASC",
-			countQuery = "SELECT COUNT(t) FROM Transaction t WHERE " + HELD_WALLET_LINE)
-	Page<Transaction> findHeldWalletLines(Pageable pageable);
+	String HELD_UTILITY_PAYMENT = "t.status = 'PROCESSING' AND t.responseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE
+			+ "' AND t.type = 'UTILITY' AND t.deleted IS NULL ";
 
-	@Query("SELECT COUNT(t) FROM Transaction t WHERE " + HELD_WALLET_LINE)
-	long countHeldWalletLines();
+	/** Either kind of held payment — what the back-office queue lists. */
+	String HELD_PAYMENT = "((" + HELD_WALLET_LINE + ") OR (" + HELD_UTILITY_PAYMENT + ")) ";
+
+	/**
+	 * Every held payment across all clients — wallet lines and utility payments — oldest first: the back-office
+	 * queue. Includes what the enquiries never settle (no consent id, past an attempt cap, a claimed bank
+	 * credit, a repeated "outcome unknown"): the queue is the one place each of them is settled.
+	 */
+	@Query(value = "SELECT t FROM Transaction t WHERE " + HELD_PAYMENT + "ORDER BY t.updated ASC",
+			countQuery = "SELECT COUNT(t) FROM Transaction t WHERE " + HELD_PAYMENT)
+	Page<Transaction> findHeldPayments(Pageable pageable);
+
+	@Query("SELECT COUNT(t) FROM Transaction t WHERE " + HELD_PAYMENT)
+	long countHeldPayments();
+
+	/**
+	 * Held utility payments due an enquiry, oldest first: dispatched before {@code heldBefore} (the
+	 * aggregator may still be saving its own row) and not enquired since {@code updatedBefore}.
+	 */
+	@Query("SELECT t FROM Transaction t WHERE " + HELD_UTILITY_PAYMENT +
+			"AND t.processed < :heldBefore AND t.updated < :updatedBefore " +
+			"AND t.reconciliationAttempts < :maxAttempts ORDER BY t.updated ASC")
+	List<Transaction> findHeldUtilityPaymentsToEnquire(@Param("heldBefore") LocalDateTime heldBefore,
+	                                                   @Param("updatedBefore") LocalDateTime updatedBefore,
+	                                                   @Param("maxAttempts") int maxAttempts, Pageable pageable);
+
+	/** Claims a held utility payment for one enquiry, as claimHeldWalletLineForEnquiry claims a wallet line. */
+	@Modifying
+	@Transactional
+	@Query("UPDATE Transaction t SET t.reconciliationAttempts = t.reconciliationAttempts + 1, t.updated = :now " +
+			"WHERE t.id = :id AND " + HELD_UTILITY_PAYMENT +
+			"AND t.processed < :heldBefore AND t.updated < :updatedBefore AND t.reconciliationAttempts < :maxAttempts")
+	int claimHeldUtilityPaymentForEnquiry(@Param("id") String id, @Param("heldBefore") LocalDateTime heldBefore,
+	                                      @Param("updatedBefore") LocalDateTime updatedBefore,
+	                                      @Param("maxAttempts") int maxAttempts, @Param("now") LocalDateTime now);
+
+	/**
+	 * Leaves a held utility payment exactly ONE more enquiry before its cap — after an answer that its outcome
+	 * is stored as unknown. Never lowers the count, so it cannot grant a payment more enquiries.
+	 */
+	@Modifying
+	@Transactional
+	@Query("UPDATE Transaction t SET t.reconciliationAttempts = :attempts " +
+			"WHERE t.id = :id AND " + HELD_UTILITY_PAYMENT + "AND t.reconciliationAttempts < :attempts")
+	int raiseHeldUtilityPaymentAttempts(@Param("id") String id, @Param("attempts") int attempts);
+
+	/**
+	 * Settles a held utility payment. {@code receipt} is the provider's reference — the caller passes the one
+	 * already held when the answer carries none. Never touches {@code debitReference}: on a held payment it is
+	 * the debit's reference.
+	 */
+	@Modifying(clearAutomatically = true)
+	@Transactional
+	@Query("UPDATE Transaction t SET t.status = :status, t.responseCode = :code, t.responseDescription = :description, " +
+			"t.upstreamReference = :receipt, t.notificationStatus = 'NOT_REQUIRED', " +
+			"t.processed = :now, t.updated = :now, t.version = COALESCE(t.version, 0) + 1 " +
+			"WHERE t.id = :id AND " + HELD_UTILITY_PAYMENT)
+	int settleHeldUtilityPayment(@Param("id") String id, @Param("status") TranStatus status,
+	                             @Param("code") String code, @Param("description") String description,
+	                             @Param("receipt") String receipt, @Param("now") LocalDateTime now);
 
 	/**
 	 * Claims a held line for one enquiry: counts the attempt and stamps {@code updated}, which is both what

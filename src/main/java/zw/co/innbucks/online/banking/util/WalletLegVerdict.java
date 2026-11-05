@@ -25,7 +25,8 @@ public enum WalletLegVerdict {
 	 * consent id itself, or the executed transaction id {@code <consentId>.<epoch>}. Bulk lines share one
 	 * reference, so an upstream that fell back to looking a leg up by reference could hand back a sibling
 	 * line's verdict; an unproven verdict is treated as no verdict. Everything else is IN_PROGRESS,
-	 * including {@code 025} (not found): a consent that has not executed yet may still execute.
+	 * including {@link ResponseCodes#TRAN_ORIGINAL_NOT_FOUND} (not found): a consent that has not executed yet
+	 * may still execute, so here — unlike a ZIPIT or utility enquiry — it is not "never happened".
 	 */
 	public static WalletLegVerdict of(TransactionDto response, String consentId) {
 		if (response == null || !StringUtils.hasText(consentId) || !isAbout(response.getUpstreamReference(), consentId)) {

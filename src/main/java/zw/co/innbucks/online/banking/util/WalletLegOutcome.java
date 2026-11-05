@@ -35,8 +35,9 @@ public final class WalletLegOutcome {
 	}
 
 	/**
-	 * The wallet platform's "still being processed" code. The repository's held-line queries spell the same
-	 * literal in JPQL/SQL and MUST match it.
+	 * The wallet platform's "still being processed" code — utility-aggregator's too (UtilityPaymentOutcome, the
+	 * held utility payment). The repository's held-line queries spell the same literal in JPQL/SQL and MUST
+	 * match it.
 	 */
 	public static final String IN_PROGRESS_CODE = "009";
 

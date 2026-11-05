@@ -79,6 +79,14 @@
                             <div class="card-body">
                                 <div class="row">
                                     <div class="col mx-auto">
+                                                                                <!-- A utility payment the provider has not confirmed. Mirrors UtilityPaymentOutcome.isHeld,
+                                             spelt on the page's DTO: the helper takes the entity, which this page never holds. -->
+                                        <div class="alert alert-soft-warning mb-4" role="alert"
+                                             th:if="${transaction.status.name() eq 'PROCESSING' and transaction.type.name() == 'UTILITY' and transaction.responseCode eq '009'}">
+                                            The provider has not confirmed this payment, and the client's account may already
+                                            have been debited, so the client must not pay again. It is settled automatically, or
+                                            on Unconfirmed Payments.
+                                        </div>
                                         <ul class="list-group mb-4">
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">

@@ -869,6 +869,51 @@ public class TransactionProcessor {
 		});
 	}
 
+	/**
+	 * Asks utility-aggregator what became of each held utility payment (UtilityPaymentOutcome) and settles it on
+	 * a definitive answer — the same claim-then-process as reconcileHeldWalletTransactions, no cluster lock. Only
+	 * the enquiry is ever repeated; the payment is never re-posted.
+	 */
+	@Scheduled(fixedDelayString = "${app.job.schedule.utility-outcome-check:60000}", initialDelayString = "50000")
+	public void reconcileHeldUtilityPayments() {
+
+		if (!serviceConfig.isUtilityOutcomeEnquiryEnabled()) {
+			return;
+		}
+
+		var now = LocalDateTime.now();
+		var heldBefore = now.minusMinutes(serviceConfig.getUtilityOutcomeEnquiryGraceMinutes());
+		var notEnquiredSince = now.minusMinutes(serviceConfig.getUtilityOutcomeEnquiryIntervalMinutes());
+		var payments = transactionService.getHeldUtilityPayments(heldBefore, notEnquiredSince,
+				serviceConfig.getTranPollerLimit());
+
+		if (CollectionUtils.isEmpty(payments)) {
+			log.debug("No held utility payments due an enquiry");
+			return;
+		}
+		log.info("Enquiring {} held utility payment(s)", payments.size());
+
+		payments.forEach(payment -> {
+			try {
+				if (transactionService.claimHeldUtilityEnquiry(payment.getId(), heldBefore, notEnquiredSince, now) == 0) {
+					return;   // another node or cycle has it
+				}
+				var settled = transactionService.reconcileHeldUtilityPayment(payment);
+				// The candidate query stops at the cap, so this is the payment's last enquiry and the alert fires
+				// once. A first "outcome unknown" raises the count AFTER this snapshot was read, so it is silent
+				// here and the alert comes with the one enquiry it leaves.
+				if (settled.isEmpty()
+						&& payment.getReconciliationAttempts() + 1 >= serviceConfig.getUtilityOutcomeEnquiryMaxAttempts()) {
+					log.error("Utility payment {} ({}) still unconfirmed after {} enquiries — no longer checked "
+									+ "automatically; back office must settle it",
+							payment.getId(), payment.getReference(), payment.getReconciliationAttempts() + 1);
+				}
+			} catch (Exception e) {
+				log.error("Error enquiring held utility payment {}", payment.getReference(), e);
+			}
+		});
+	}
+
 	@Schedules({
 			@Scheduled(cron = "0 */5 9-11 ? * MON-FRI"),  // Every 5 min 9-11 AM
 			@Scheduled(cron = "0 10 12 ? * MON-FRI")      // RTGS cut-off at 12:10 PM

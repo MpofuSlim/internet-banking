@@ -164,16 +164,33 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	Optional<Transaction> settleHeldWalletLeg(String transactionId, WalletLegVerdict verdict, String upstreamReference,
 	                                          String description);
 
-	/** The back-office queue: every held wallet line across all clients, oldest first, with its client's name. */
+	/**
+	 * The back-office queue: every held payment across all clients — wallet lines and utility payments — oldest
+	 * first, with its client's name.
+	 */
 	Page<HeldWalletTransferDto> getHeldWalletTransfers(Pageable pageable);
 
 	long countHeldWalletTransfers();
 
+	// Held utility payments (UtilityPaymentOutcome.isHeld) — the enquiry job's candidates: dispatched before
+	// heldBefore, not enquired since updatedBefore, attempts left; oldest first.
+	List<Transaction> getHeldUtilityPayments(LocalDateTime heldBefore, LocalDateTime updatedBefore, int limit);
+
+	/** Claims a held utility payment for one enquiry this cycle. 1 = this caller enquires; 0 = skip it. */
+	int claimHeldUtilityEnquiry(String transactionId, LocalDateTime heldBefore, LocalDateTime updatedBefore,
+	                            LocalDateTime now);
+
 	/**
-	 * Back office settles a held line on a verdict it established by hand. Refused unless the verdict is PAID
+	 * Asks utility-aggregator what became of a held utility payment and settles it on a definitive answer
+	 * (UtilityPaymentVerdict). Never re-posts the payment. Returns the settled row, or empty while it stays held.
+	 */
+	Optional<Transaction> reconcileHeldUtilityPayment(Transaction payment);
+
+	/**
+	 * Back office settles a held payment on a verdict it established by hand. Refused unless the verdict is PAID
 	 * or DECLINED, a reason is given and the officer attests they checked the system that holds the answer.
-	 * The reason is audited, never written onto the transaction. Returns the line as it now stands — still
-	 * held when a confirmed wallet debit's bank credit got no answer.
+	 * The reason is audited, never written onto the transaction. Returns the payment as it now stands — still
+	 * held when a confirmed wallet debit's bank credit got no answer. A utility payment's upstream is never called.
 	 */
 	HeldWalletTransferDto settleHeldWalletLegByHand(String transactionId, WalletLegVerdict verdict, String reason,
 	                                                boolean verified);

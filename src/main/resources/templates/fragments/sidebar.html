@@ -341,12 +341,12 @@
                 <span class="nav-link-title">Transactions</span>
               </a>
             </div>
-            <!-- Transfers whose wallet leg has no known outcome. Each holds its batch open until settled here. -->
+            <!-- Wallet transfers and utility payments with no known outcome; a wallet transfer holds its batch open until settled here. -->
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'WALLET_OUTCOME_PROCESS')">
               <a class="nav-link" th:href="@{/back-office/transactions/wallet-outcomes}" data-placement="left"
                  th:classappend="${servletPath == '/back-office/transactions/wallet-outcomes' ? 'active':''}">
                 <i class="bi bi-hourglass-split nav-icon"></i>
-                <span class="nav-link-title">Unconfirmed Wallet Transfers</span>
+                <span class="nav-link-title">Unconfirmed Payments</span>
               </a>
             </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'BATCH_VIEW')">

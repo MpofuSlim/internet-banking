@@ -402,8 +402,9 @@ zimswitch ENQUIRY. Cluster-guarded by a Hazelcast `FencedLock` (only one node po
 2. For each, send `ENQUIRY / TRANSACTION / originalReference` to zimswitch-integration.
    - `000` settled → `COMPLETED` (+ customer confirmation email)
    - `006` failed → `ERROR` (zimswitch owns the reversal)
-   - `004` never received → `ERROR` (safe to fail — the send never reached the switch)
-   - `009` / unknown → leave `PROCESSING` for a later cycle
+   - `025` never received (`ResponseCodes.TRAN_ORIGINAL_NOT_FOUND`) → `ERROR` `025` (safe to fail — the send never
+     reached the switch)
+   - `009` / any other code, `004` included → leave `PROCESSING` for a later cycle
 3. A send still unresolved past `zipitReconciliationEscalationHours` is logged loudly for back office.
    **ENQUIRY is read-only and safe to repeat — the transfer is NEVER re-sent (a resend duplicates to `094`).**
 4. Past `zipitReconciliationMaxAttempts` enquiries, **stop and PARK** the row for manual back-office
@@ -442,7 +443,7 @@ Settles bank-to-wallet and wallet-to-bank lines **held** because the wallet plat
 ("still being processed") or our call timed out: the line sits `PROCESSING` with response code `009`
 (`WalletLegOutcome.isHeld`) and the money may have moved. **Ships OFF** — the wallet platform's side of
 the enquiry is not released yet; while it is off, held lines wait for back office, who settle every one
-the job does not (all of them while it is off) on **Unconfirmed Wallet Transfers**
+the job does not (all of them while it is off) on **Unconfirmed Payments**
 (`/back-office/transactions/wallet-outcomes`, `WALLET_OUTCOME_PROCESS`).
 
 **Process:**
@@ -473,6 +474,48 @@ service-config:
   wallet-outcome-enquiry-enabled: false
   wallet-outcome-enquiry-interval-seconds: 60
   wallet-outcome-enquiry-max-attempts: 45
+```
+
+### Held Utility Payment Processor
+
+**Method:** `reconcileHeldUtilityPayments()`
+**Schedule:** Fixed delay of 60000ms (60 seconds)
+**Initial Delay:** 50000ms
+
+**Purpose:**
+Settles utility (bill) payments **held** because utility-aggregator answered `009` (the provider has not
+confirmed, after the customer was debited) or our call timed out after it may have left: `PROCESSING` + `009`
+on a `UTILITY` (`UtilityPaymentOutcome.isHeld`). **Ships ON** — the aggregator's enquiry is live, and an answer
+this side cannot read only means "ask again", so either service may deploy first.
+
+**Process:**
+1. Fetch held payments dispatched more than the grace window ago (`processed`), not enquired within the
+   interval (`updated`), attempts left — oldest first, page-limited by `tran-poller-limit`.
+2. Per row, **claim-then-process** (no cluster lock): a conditional UPDATE repeating all three conditions counts
+   the attempt and stamps `updated`; only the node that gets 1 enquires. Status is untouched, so a crash after
+   the claim costs one attempt and needs no stale sweeper.
+3. `ENQUIRY / TRANSACTION / originalReference` (+ provider, product, `WEB`) to utility-aggregator. **The payment
+   is NEVER re-posted; only the enquiry repeats.** `UtilityPaymentVerdict.of` reads the OUTER code:
+   - `000` → `COMPLETED` `000`, receipt into `upstreamReference` (+ audit, confirmation email)
+   - `025` → `ERROR` `025` — never recorded, nothing debited
+   - `096` → the aggregator's stored "unknown": attempts raised so exactly one enquiry remains
+   - any other code → `COMPLETED` with that code and description (a decline)
+   - `009`, blank, no answer, or the call threw → still held
+   Every outcome is ONE guarded UPDATE repeating `HELD_UTILITY_PAYMENT`; audit and email follow only when it lands.
+4. At the cap the payment is logged once at ERROR and left for back office on **Unconfirmed Payments**.
+
+**Configuration:**
+```yaml
+app:
+  job:
+    schedule:
+      utility-outcome-check: 60000
+
+service-config:
+  utility-outcome-enquiry-enabled: true
+  utility-outcome-enquiry-grace-minutes: 10      # the aggregator may still be saving its row
+  utility-outcome-enquiry-interval-minutes: 5
+  utility-outcome-enquiry-max-attempts: 432      # 432 x 5 min ~ 36 h: ZIMRA resolves just after midnight
 ```
 
 

@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title>Unconfirmed Wallet Transfers</title>
+    <title>Unconfirmed Payments</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -18,13 +18,13 @@
                             <li class="breadcrumb-item">
                                 <a class="breadcrumb-link" href="#">Back Office</a>
                             </li>
-                            <li class="breadcrumb-item active" aria-current="page">Unconfirmed Wallet Transfers</li>
+                            <li class="breadcrumb-item active" aria-current="page">Unconfirmed Payments</li>
                         </ol>
                     </nav>
-                    <h1 class="page-header-title">Unconfirmed Wallet Transfers</h1>
-                    <p class="page-header-text">Transfers to or from a wallet whose outcome was never confirmed.
-                        Check where the money went, then settle each one — a transfer stays here, and keeps
-                        its batch open, until it is settled.</p>
+                    <h1 class="page-header-title">Unconfirmed Payments</h1>
+                    <p class="page-header-text">Wallet transfers and utility payments whose outcome was never confirmed.
+                        Check where the money went, then settle each one — a payment stays here, and a wallet
+                        transfer keeps its batch open, until it is settled.</p>
                 </div>
             </div>
         </div>
@@ -42,7 +42,7 @@
                         <th>Client</th>
                         <th>Reference</th>
                         <th>Type</th>
-                        <th>Beneficiary account</th>
+                        <th>Beneficiary or biller account</th>
                         <th>Amount</th>
                         <th>State</th>
                         <th>Checks made</th>
@@ -77,7 +77,7 @@
                     </div>
                     <div class="col-sm-auto">
                         <div class="d-flex justify-content-center justify-content-sm-end">
-                            <nav id="datatablePagination" aria-label="Unconfirmed wallet transfers pagination"></nav>
+                            <nav id="datatablePagination" aria-label="Unconfirmed payments pagination"></nav>
                         </div>
                     </div>
                 </div>
@@ -93,7 +93,7 @@
             <div class="modal-content">
                 <form id="settleForm" class="js-validate needs-validation" novalidate>
                     <div class="modal-header">
-                        <h5 class="modal-title" id="settleModalLabel">Settle Transfer</h5>
+                        <h5 class="modal-title" id="settleModalLabel">Settle Payment</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
@@ -115,7 +115,7 @@
                                 <input type="radio" class="form-check-input" name="settleVerdict" id="settleVerdictDeclined"
                                        value="DECLINED" required>
                                 <label class="form-check-label" for="settleVerdictDeclined" id="settleVerdictDeclinedLabel"></label>
-                                <span class="invalid-feedback">Choose what happened to the transfer.</span>
+                                <span class="invalid-feedback">Choose what happened to the payment.</span>
                             </div>
                         </fieldset>
 
@@ -134,7 +134,7 @@
                     </div>
                     <div class="modal-footer">
                         <button type="button" id="settleCancelBtn" class="btn btn-white" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" id="settleSubmitBtn" class="btn btn-soft-warning">Settle Transfer</button>
+                        <button type="submit" id="settleSubmitBtn" class="btn btn-soft-warning">Settle Payment</button>
                     </div>
                 </form>
             </div>

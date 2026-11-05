@@ -1,9 +1,9 @@
--- Unconfirmed wallet transfers permission — grant to the seeded Operations Supervisor role
+-- Unconfirmed payments permission — grant to the seeded Operations Supervisor role
 -- ---------------------------------------------------------------------------
 -- WHY: role seeding (AppConfig.setUpRoles -> RoleService.postIfNotFound) CREATES a missing role
 -- with its full permission set but NEVER updates one that already exists. Any environment whose
 -- Operations Supervisor role was seeded by an earlier build therefore never receives
--- WALLET_OUTCOME_PROCESS — the Unconfirmed Wallet Transfers screen and its dashboard chip stay
+-- WALLET_OUTCOME_PROCESS — the Unconfirmed Payments screen and its dashboard chip stay
 -- hidden from exactly the role they were built for (only ROLE_ADMIN break-glass works), and the
 -- transfers held there keep their batches open with nobody able to settle them.
 --

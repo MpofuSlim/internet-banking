@@ -31,7 +31,7 @@
                 <div class="d-flex flex-wrap gap-2 ms-auto" id="pulseChips"></div>
             </div>
             <span class="d-block text-muted small mt-2 dash-verdict-sub" id="pulseSubline">Pulling live numbers from every desk.</span>
-            <!-- Unconfirmed wallet transfers surface as a pulse chip only, no card: this marker is what tells
+            <!-- Unconfirmed payments surface as a pulse chip only, no card: this marker is what tells
                  index.js the viewer may read the count (mirrors the /transactions/wallet-outcomes/** matcher). -->
             <span id="walletOutcomesGate" hidden
                   sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'WALLET_OUTCOME_PROCESS')"></span>

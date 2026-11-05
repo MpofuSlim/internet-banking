@@ -38,6 +38,16 @@ class HeldWalletStateTest {
 	}
 
 	@Test
+	void aHeldUtilityPaymentIsAwaitingTheProvider() {
+		var payment = Transaction.builder().type(zw.co.innbucks.online.banking.domain.enums.TranType.UTILITY)
+				.extendedType(ExtendedType.PAYMENT).status(TranStatus.PROCESSING).responseCode("009").build();
+		assertThat(HeldWalletState.of(payment)).isEqualTo(HeldWalletState.UTILITY_PAYMENT_UNCONFIRMED);
+		assertThat(HeldWalletState.UTILITY_PAYMENT_UNCONFIRMED.getLabel()).isEqualTo("Utility payment not confirmed");
+		payment.setResponseCode("096");
+		assertThat(HeldWalletState.of(payment)).isNull();
+	}
+
+	@Test
 	void aLineThatIsNotHeldHasNoState() {
 		assertThat(HeldWalletState.of(null)).isNull();
 		var settled = held(ExtendedType.BANK_TO_WALLET, "000");

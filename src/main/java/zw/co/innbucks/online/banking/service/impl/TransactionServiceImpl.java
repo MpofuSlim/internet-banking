@@ -102,6 +102,7 @@ import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
+import zw.co.innbucks.online.banking.util.UtilityPaymentVerdict;
 import zw.co.innbucks.online.banking.util.WalletLegOutcome;
 import zw.co.innbucks.online.banking.util.WalletLegVerdict;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -1391,8 +1392,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// Poll zimswitch-integration for the definitive outcome of a ZIPIT send left PROCESSING (async
 		// 009, a Feign timeout, or an unknown code). ENQUIRY is read-only and safe to REPEAT — we NEVER
 		// re-send the transfer (a resend duplicates to 094). Contract: ENQUIRY / TRANSACTION /
-		// originalReference → 000 settled, 006 failed, 004 never received (safe to fail), 009 still
-		// processing (leave for a later cycle).
+		// originalReference → 000 settled, 006 failed, 025 never received (safe to fail), 009 still
+		// processing (leave for a later cycle). Any other code — 004 included — is not a verdict.
 		var enquiry = TransactionDto.builder()
 				.currency(transaction.getCurrency())
 				.messageType(MessageType.REQUEST)
@@ -1440,8 +1441,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			return failed;
 		}
 
-		if (ResponseCodes.TRAN_INVALID.equals(code)) {
-			// 004 — zimswitch has no record of the reference, so the send never reached it. THIS one IS an
+		if (ResponseCodes.TRAN_ORIGINAL_NOT_FOUND.equals(code)) {
+			// 025 — zimswitch has no record of the reference, so the send never reached it. THIS one IS an
 			// error: there is no verdict to report, the payment simply never happened on our way out.
 			// The customer is told the transfer failed, in the words every other failed transfer uses; WHY
 			// (the switch never saw it) is our plumbing and lives in the logs and the audit trail.
@@ -1454,7 +1455,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			return failed;
 		}
 
-		// 009 / 096 / unknown — still in flight. Leave PROCESSING (the outcome is genuinely unknown and money
+		// 009 / 096 / any other code — still in flight. Leave PROCESSING (the outcome is genuinely unknown and money
 		// may have moved) and re-check on a later cycle, but COUNT the attempt and persist it: zimswitch
 		// answers 009 forever for a DEBIT_FAILED row, so without a cap that row is enquired for eternity at
 		// the head of the oldest-first, page-limited queue and eventually starves newer PROCESSING sends.
@@ -1565,7 +1566,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	@Transactional(readOnly = true)
 	public Page<HeldWalletTransferDto> getHeldWalletTransfers(Pageable pageable) {
-		var page = repository.findHeldWalletLines(pageable);
+		var page = repository.findHeldPayments(pageable);
 		// One read per client on the page, not per line: a stuck bulk batch puts many lines of one client here.
 		Map<String, String> clientNames = new HashMap<>();
 		page.getContent().forEach(line -> clientNames.computeIfAbsent(line.getClientId(), this::clientName));
@@ -1575,7 +1576,101 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	@Transactional(readOnly = true)
 	public long countHeldWalletTransfers() {
-		return repository.countHeldWalletLines();
+		return repository.countHeldPayments();
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<Transaction> getHeldUtilityPayments(LocalDateTime heldBefore, LocalDateTime updatedBefore, int limit) {
+		return repository.findHeldUtilityPaymentsToEnquire(heldBefore, updatedBefore,
+				serviceConfig.getUtilityOutcomeEnquiryMaxAttempts(), PageRequest.of(0, limit));
+	}
+
+	@Override
+	public int claimHeldUtilityEnquiry(String transactionId, LocalDateTime heldBefore, LocalDateTime updatedBefore,
+	                                   LocalDateTime now) {
+		return repository.claimHeldUtilityPaymentForEnquiry(transactionId, heldBefore, updatedBefore,
+				serviceConfig.getUtilityOutcomeEnquiryMaxAttempts(), now);
+	}
+
+	// NOT_SUPPORTED: no DB connection is held across the enquiry's Feign call; each write is its own short
+	// guarded UPDATE.
+	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	public Optional<Transaction> reconcileHeldUtilityPayment(Transaction payment) {
+
+		// ENQUIRY is read-only and is the ONLY thing ever repeated: the payment itself is never re-posted.
+		var enquiry = TransactionDto.builder()
+				.currency(payment.getCurrency())
+				.channel(Channel.WEB)
+				.messageType(MessageType.REQUEST)
+				.transactionType(TransactionTypeDto.ENQUIRY)
+				.extendedType(ExtendedTypeDto.TRANSACTION)
+				.reference(payment.getReference())
+				.originalReference(payment.getReference())
+				.provider(payment.getProvider())
+				.providerProduct(payment.getProviderProduct())
+				.additionalData(new HashMap<>())
+				.build();
+
+		TransactionDto response;
+		try {
+			response = utilityAggregatorClient.postTransaction(enquiry);
+		} catch (Exception e) {
+			log.warn("Utility payment enquiry for transaction {} failed — still held", payment.getId(), e);
+			return Optional.empty();
+		}
+
+		var receipt = payment.getUpstreamReference();
+		return switch (UtilityPaymentVerdict.of(response)) {
+			// Exactly what a first-time success records; the answer's reference is the provider's receipt.
+			case PAID -> settleHeldUtilityPayment(payment.getId(), TranStatus.COMPLETED, ResponseCodes.TRAN_SUCCESS,
+					orExisting(response.getResponseDescription(), WALLET_LEG_PAID_DESCRIPTION),
+					orExisting(response.getUpstreamReference(), receipt));
+			// Never recorded, so never debited: stored as a never-received ZIPIT is.
+			case NOT_FOUND -> settleHeldUtilityPayment(payment.getId(), TranStatus.ERROR,
+					ResponseCodes.TRAN_ORIGINAL_NOT_FOUND, TRANSFER_FAILED_DESCRIPTION, receipt);
+			case DECLINED -> settleHeldUtilityPayment(payment.getId(), TranStatus.COMPLETED, response.getResponseCode(),
+					orExisting(response.getResponseDescription(), TRANSFER_FAILED_DESCRIPTION), receipt);
+			case UNRESOLVED -> {
+				// The aggregator's row says "unknown" and will not change by itself: polling it to the cap (36 h)
+				// only delays back office. One more enquiry in case it does, then the cap.
+				repository.raiseHeldUtilityPaymentAttempts(payment.getId(),
+						serviceConfig.getUtilityOutcomeEnquiryMaxAttempts() - 1);
+				log.warn("Utility payment {} ({}): the aggregator holds its outcome as unknown — one more enquiry, "
+						+ "then back office must settle it", payment.getId(), payment.getReference());
+				yield Optional.empty();
+			}
+			case IN_PROGRESS -> {
+				log.info("Utility payment {} outcome still unknown (code {})", payment.getId(),
+						response == null ? null : response.getResponseCode());
+				yield Optional.empty();
+			}
+		};
+	}
+
+	/** One guarded write; audit and the receipt email follow only for the caller whose write landed. */
+	private Optional<Transaction> settleHeldUtilityPayment(String transactionId, TranStatus status, String code,
+	                                                       String description, String receipt) {
+		if (repository.settleHeldUtilityPayment(transactionId, status, code, description, receipt,
+				LocalDateTime.now()) == 0) {
+			return notHeld(transactionId);
+		}
+		var settled = repository.findById(transactionId).orElseThrow();
+		recordTransactionOutcome(settled);
+		if (TranStatus.COMPLETED == status && ResponseCodes.TRAN_SUCCESS.equals(code)) {
+			sendTransactionConfirmation(settled);
+		}
+		return Optional.of(settled);
+	}
+
+	/** Back office's verdict on a held utility payment. The aggregator is never called. */
+	private Optional<Transaction> settleHeldUtilityPaymentByHand(Transaction payment, WalletLegVerdict verdict) {
+		return WalletLegVerdict.PAID == verdict
+				? settleHeldUtilityPayment(payment.getId(), TranStatus.COMPLETED, ResponseCodes.TRAN_SUCCESS,
+						WALLET_LEG_PAID_DESCRIPTION, payment.getUpstreamReference())
+				: settleHeldUtilityPayment(payment.getId(), TranStatus.COMPLETED, ResponseCodes.TRAN_PROCESSING_ERROR,
+						TRANSFER_FAILED_DESCRIPTION, payment.getUpstreamReference());
 	}
 
 	private String clientName(String clientId) {
@@ -1624,22 +1719,26 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (!verified) {
 			auditEventPublisher.publishDenied(AuditAction.WALLET_OUTCOME_SETTLED,
 					"Settle attempted without confirming the outcome at its source", details);
-			throw new ValidationException(HeldWalletState.BANK_CREDIT_UNCONFIRMED == state
-					? "Check the bank's records for this credit, then confirm to settle."
-					: "Check the wallet platform for this transfer, then confirm to settle.");
+			throw new ValidationException(switch (state) {
+				case BANK_CREDIT_UNCONFIRMED -> "Check the bank's records for this credit, then confirm to settle.";
+				case UTILITY_PAYMENT_UNCONFIRMED -> "Check with the provider for this payment, then confirm to settle.";
+				default -> "Check the wallet platform for this transfer, then confirm to settle.";
+			});
 		}
 
 		// No description: the line takes the house wording for its outcome. The officer's reason is internal
 		// and goes to the audit record only — the customer sees the transaction's description.
-		var settled = settleHeldWalletLeg(transactionId, verdict, null, null)
+		var settled = (HeldWalletState.UTILITY_PAYMENT_UNCONFIRMED == state
+				? settleHeldUtilityPaymentByHand(line, verdict)
+				: settleHeldWalletLeg(transactionId, verdict, null, null))
 				.orElseThrow(() -> new ValidationException(NO_LONGER_HELD));
 
 		// Published on the caller's thread: the officer who decided is in context here and nowhere downstream.
 		details.put("outcomeCode", settled.getResponseCode());
-		details.put("stillHeld", WalletLegOutcome.isHeld(settled));
+		details.put("stillHeld", HeldWalletState.of(settled) != null);
 		auditEventPublisher.publishSuccess(AuditAction.WALLET_OUTCOME_SETTLED, AUDIT_RESOURCE_TYPE,
 				settled.getId(), details);
-		log.info("Held wallet transfer {} settled by hand as {} by {} ({})", settled.getId(), verdict,
+		log.info("Held payment {} settled by hand as {} by {} ({})", settled.getId(), verdict,
 				WebUtil.getUserFullName(), state);
 
 		return HeldWalletTransferDto.from(settled, clientName(settled.getClientId()));
@@ -2563,12 +2662,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			// below (that pair IS the hold — WalletLegOutcome.isHeld), not a COMPLETED that the failed-
 			// payments file, a standing-order retry or a refund would each read as a failure. The leg codes
 			// walletLegHeld reads were recorded on this same instance: processRequest is handed tran itself.
+			// A utility payment the provider has not confirmed is held the same way (UtilityPaymentOutcome).
+			var utilityHeld = TranType.UTILITY == tran.getType()
+					&& WalletLegOutcome.isInProgress(tranResponse.getResponseCode());
 			tran.setStatus(ZIPIT == tran.getExtendedType()
 					? resolveZipitStatus(tranResponse.getResponseCode())
-					: walletLegHeld(tran, tranResponse) ? TranStatus.PROCESSING : TranStatus.COMPLETED);
+					: walletLegHeld(tran, tranResponse) || utilityHeld ? TranStatus.PROCESSING : TranStatus.COMPLETED);
 			tran.setProcessed(LocalDateTime.now());
 			tran.setReference(tranRequest.getReference());
-			tran.setUpstreamReference(tranResponse.getUpstreamReference());
+			if (utilityHeld) {
+				// On "still being processed" the aggregator's reference is the DEBIT's, not a receipt — and a
+				// utility payment's upstreamReference is shown to the customer as the provider's receipt.
+				tran.setDebitReference(tranResponse.getUpstreamReference());
+			} else {
+				tran.setUpstreamReference(tranResponse.getUpstreamReference());
+			}
 			tran.setResponseCode(tranResponse.getResponseCode());
 			tran.setResponseDescription(tranResponse.getResponseDescription());
 
@@ -2597,6 +2705,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				// The same wording zimswitch itself returns with "009", so a send we lost the reply to and
 				// one it explicitly told us is in flight read identically — they are the same situation.
 				tran.setResponseDescription("Request is still being processed");
+			} else if (TranType.UTILITY == tran.getType() && WalletLegOutcome.mayHaveLeft(e)) {
+				// The aggregator may have debited the customer and paid the provider: held for its status
+				// enquiry, never re-posted. An enquiry about a payment it never received answers 025 and
+				// fails it then.
+				tran.setStatus(TranStatus.PROCESSING);
+				tran.setResponseCode(WalletLegOutcome.IN_PROGRESS_CODE);
+				tran.setResponseDescription(WALLET_IN_PROGRESS_DESCRIPTION);
 			} else {
 				tran.setStatus(TranStatus.ERROR);
 				tran.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);

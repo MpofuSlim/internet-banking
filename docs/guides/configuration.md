@@ -189,6 +189,20 @@ While off, lines held on the wallet platform's `009` wait for back office. The c
 whatever a consent has not become in its ~30-minute life it will not become. Schedule key:
 `app.job.schedule.wallet-outcome-check` (default 60000 ms).
 
+#### Held utility-payment enquiry
+
+```yaml
+service-config:
+  utility-outcome-enquiry-enabled: true           # ships ON: the aggregator's enquiry is live; either deploy order is safe
+  utility-outcome-enquiry-grace-minutes: 10       # no enquiry before a payment is this old (the aggregator may still be saving it)
+  utility-outcome-enquiry-interval-minutes: 5     # ask a held payment at most once per this
+  utility-outcome-enquiry-max-attempts: 432       # 432 x 5 min ~ 36 h; ZIMRA resolves just after midnight
+```
+
+A repeated `096` (the aggregator's stored "unknown") reaches the cap after two enquiries. Past the cap the
+payment waits for back office on Unconfirmed Payments. Schedule key: `app.job.schedule.utility-outcome-check`
+(default 60000 ms).
+
 #### Audit trail
 
 ```yaml

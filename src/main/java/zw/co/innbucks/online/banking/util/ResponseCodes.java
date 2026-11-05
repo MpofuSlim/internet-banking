@@ -42,4 +42,9 @@ public final class ResponseCodes {
 	 *  (money may have moved — {@code resolveZipitStatus} keeps polling on it). Using one string for both
 	 *  "it failed" and "we don't know" is how a stranded payment ends up looking settled. */
 	public static final String TRAN_PROCESSING_ERROR      = "006";
+	/** A status ENQUIRY's answer that the upstream holds no record of the reference asked about — "Unable to
+	 *  locate original request". Enquiry answers ONLY: zimswitch-integration and utility-aggregator both send
+	 *  it, and a payment either one never recorded never happened. The wallet platform also sends it for a
+	 *  consent that has not executed YET, so it is not a verdict there (WalletLegVerdict). */
+	public static final String TRAN_ORIGINAL_NOT_FOUND    = "025";
 }

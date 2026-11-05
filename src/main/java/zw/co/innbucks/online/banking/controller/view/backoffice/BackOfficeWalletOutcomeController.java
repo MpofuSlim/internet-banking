@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
 
 /**
- * The "Unconfirmed wallet transfers" queue. Gated by the {@code WALLET_OUTCOME_PROCESS} matcher in
+ * The "Unconfirmed payments" queue (wallet transfers and utility payments). Gated by the {@code WALLET_OUTCOME_PROCESS} matcher in
  * SecurityConfig; the page loads its rows from BackOfficeWalletOutcomeApiController.
  */
 @Controller

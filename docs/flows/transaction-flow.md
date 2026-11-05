@@ -826,10 +826,34 @@ standing-order retry all skip it, and it keeps its batch open. It ends one of th
 | `BANK_CREDIT_UNCONFIRMED` (wallet-to-bank, credit code `009`) | did the bank credit land? | `COMPLETED 000` (the bank is not called) | `COMPLETED 006` — the wallet was debited, the customer is owed a manual refund |
 
 The verdict comes from the enquiry job (ships OFF; only lines carrying the wallet's consent id, and never the
-third state) or from back office on **Unconfirmed Wallet Transfers** (`/back-office/transactions/wallet-outcomes`,
+third state) or from back office on **Unconfirmed Payments** (`/back-office/transactions/wallet-outcomes`,
 `WALLET_OUTCOME_PROCESS`), which settles every state and demands the officer's attestation. A held line appears
 in the daily recon extract as `PROCESSING` on the day it was sent and again, with its final code, on the day it
 is settled.
+
+### Held utility payments
+
+A utility payment (`TranType.UTILITY`, posted to utility-aggregator) answered `009` — the provider has not
+confirmed it AFTER the customer was debited — or whose call timed out after it may have left (`mayHaveLeft`) is
+**held**: `PROCESSING` + `009` (`UtilityPaymentOutcome.isHeld`, JPQL twin `HELD_UTILITY_PAYMENT`). A call that
+provably never left is still an ordinary `ERROR` `006`. On the `009` reply the aggregator's reference is the
+DEBIT's, so it goes to `debitReference`; `upstreamReference` is the provider's receipt and is written only by a
+`000`. The customer is told the payment is being confirmed and not to pay again.
+
+`reconcileHeldUtilityPayments` (ships ON) asks the aggregator — `ENQUIRY / TRANSACTION / originalReference`,
+never a re-post — and `UtilityPaymentVerdict.of` maps the OUTER code:
+
+| Enquiry answer | Outcome |
+|---|---|
+| `000` | `COMPLETED 000`, receipt written (never blanked), audited, confirmation email — as a first-time success |
+| `009`, no code, no answer, call threw | still held — ask again next interval |
+| `025` | `ERROR 025` with the house failure wording — never recorded, nothing debited |
+| `096` | the aggregator's stored "outcome unknown": the attempt count is raised so ONE enquiry remains; a second `096` reaches the cap |
+| any other code | `COMPLETED` with that code and the aggregator's description (a decline) |
+
+Past the cap (≈ 36 h) the payment is logged once at ERROR and waits on **Unconfirmed Payments**, state
+`UTILITY_PAYMENT_UNCONFIRMED`: PAID → `COMPLETED 000`, DECLINED → `COMPLETED 006`; the aggregator is never
+called.
 
 
 
@@ -879,8 +903,8 @@ window (`zipitReconciliationGraceMinutes`, default **2 min**), oldest first, and
 |----------------|---------|
 | `000` | COMPLETED — captures the switch RRN (the only handle treasury has on this leg, and a send that timed out never got one), audits the outcome, sends the customer receipt |
 | `006` | ERROR — failed |
-| `004` | ERROR — zimswitch has no record of the reference, so the send never reached it: **safe** to fail |
-| `009` / `096` / unknown | Still in flight. Stay PROCESSING, **count the attempt**, re-check next cycle |
+| `025` (`ResponseCodes.TRAN_ORIGINAL_NOT_FOUND`) | ERROR, code `025` — zimswitch has no record of the reference, so the send never reached it: **safe** to fail. Rows failed this way before the switch moved from `004` keep `004` and still read failed |
+| `009` / `096` / any other code, `004` included | Still in flight. Stay PROCESSING, **count the attempt**, re-check next cycle |
 
 ### The attempt cap — why it exists
 

@@ -28,12 +28,19 @@ class WalletLegVerdictTest {
 		assertThat(WalletLegVerdict.of(answer(code, reference), CONSENT)).isEqualTo(expected);
 	}
 
-	// 025 (not found) is never a failure: a consent that has not executed yet may still execute.
 	@ParameterizedTest(name = "code {0}")
 	@NullAndEmptySource
-	@ValueSource(strings = {"009", "002", "025", "004", "096", "09", " ", "00", "06"})
+	@ValueSource(strings = {"009", "002", "004", "096", "09", " ", "00", "06"})
 	void anyOtherCodeIsInProgress(String code) {
 		assertThat(WalletLegVerdict.of(answer(code, CONSENT), CONSENT)).isEqualTo(WalletLegVerdict.IN_PROGRESS);
+	}
+
+	// Not found is never a failure here, unlike a ZIPIT or utility enquiry: a consent that has not executed yet
+	// may still execute.
+	@Test
+	void notFoundIsInProgress() {
+		assertThat(WalletLegVerdict.of(answer(ResponseCodes.TRAN_ORIGINAL_NOT_FOUND, CONSENT), CONSENT))
+				.isEqualTo(WalletLegVerdict.IN_PROGRESS);
 	}
 
 	// Bulk lines share one reference: an answer that does not prove it is about THIS consent may be a sibling's.
