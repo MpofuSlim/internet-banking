@@ -184,6 +184,13 @@ than zimswitch. See [scheduled-jobs.md](scheduled-jobs.md).
 
 **Note:** Veengu handles all wallet-based transactions within the InnBucks ecosystem
 
+**Held wallet legs.** A bank ↔ wallet transfer whose wallet leg answers `009` ("still being processed"), or
+whose call timed out after it may have left, is held `PROCESSING` + `009` for the enquiry job or back office
+(Unconfirmed Payments); so is a wallet-to-bank whose bank credit timed out after the wallet was debited.
+⚠️ **Prerequisite:** veengu-integration must already answer `009` for "still being processed" and no longer
+use `009` for missing configuration. Before that build its in-progress answer is `002`, which this build does
+not hold (it finishes as an ordinary answer), and a missing-configuration `009` WOULD be held.
+
 
 
 
@@ -236,7 +243,9 @@ zimswitch skips its own debit leg.
 
 **Responses are code-driven** (`resolveZipitStatus`): `000` → `COMPLETED`, `006` → `ERROR`, anything else
 (incl. `009`, a timeout, an unknown code) stays `PROCESSING` — the money may have moved, so we do not
-guess. The `reconcileProcessingZipitTransactions` poller settles those with a read-only ENQUIRY.
+guess. The `reconcileProcessingZipitTransactions` poller settles those with a read-only ENQUIRY; it fails a
+send as never received only on `025`. ⚠️ Deploy zimswitch-integration's `025` change first or together: one
+that still answers `004` leaves a never-received send polling to its cap instead of failing.
 
 **Eligibility:** the beneficiary bank must carry `BankTranType.ZIPIT` in the auth-profile bank list.
 
@@ -677,6 +686,10 @@ spring:
 take ~30 s on a transfer plus ~40 s confirming it settled, and bankers-realm's own upstream ceiling is
 60 s. At 60 s online banking gave up at the same moment the upstream answered, so its verdict — including
 "still being processed" — never arrived and the payment was left with no outcome at all.
+
+⚠️ **A two-leg transfer can take up to 180 s** (bank ↔ wallet: two 90 s reads in a row).
+`spring.lifecycle.timeout-per-shutdown-phase` (2m in config-vault) should exceed that, or a deploy's graceful
+shutdown can cut a dispatch between its legs.
 
 ⚠️ **The read timeout is also a database concern.** Feign calls run **inside `@Transactional` methods**
 in several flows, so the timeout is the longest a pooled DB connection can be held hostage by a slow

@@ -23,7 +23,7 @@ class UtilityPaymentVerdictTest {
 			"096, UNRESOLVED",
 			"006, DECLINED",
 			"051, DECLINED",
-			"004, DECLINED",
+			"004, IN_PROGRESS",
 			"09, DECLINED"})
 	void theOuterCodeDecides(String code, UtilityPaymentVerdict expected) {
 		assertThat(UtilityPaymentVerdict.of(answer(code))).isEqualTo(expected);

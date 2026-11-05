@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.util.HeldWalletState;
 import zw.co.innbucks.online.banking.util.WalletLegVerdict;
 
 import org.springframework.data.domain.Page;
@@ -189,11 +190,13 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	/**
 	 * Back office settles a held payment on a verdict it established by hand. Refused unless the verdict is PAID
 	 * or DECLINED, a reason is given and the officer attests they checked the system that holds the answer.
+	 * Also refused when the payment is no longer in {@code expectedState} (the state the officer checked), and
+	 * while the enquiry job is still checking it automatically.
 	 * The reason is audited, never written onto the transaction. Returns the payment as it now stands — still
 	 * held when a confirmed wallet debit's bank credit got no answer. A utility payment's upstream is never called.
 	 */
 	HeldWalletTransferDto settleHeldWalletLegByHand(String transactionId, WalletLegVerdict verdict, String reason,
-	                                                boolean verified);
+	                                                boolean verified, HeldWalletState expectedState);
 
 	List<TransactionSummary> getTransactionSummary(LocalDateTime startDate, LocalDateTime endDate);
 

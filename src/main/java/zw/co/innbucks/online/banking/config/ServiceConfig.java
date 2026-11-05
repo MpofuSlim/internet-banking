@@ -87,9 +87,10 @@ public class ServiceConfig {
 	// whatever it has not become by then it will not become, and asking for two days as ZIPIT does is pointless.
 	private int          walletOutcomeEnquiryIntervalSeconds = 60;
 	private int          walletOutcomeEnquiryMaxAttempts    = 45;
-	// Held utility-payment enquiry (TransactionProcessor.reconcileHeldUtilityPayments). Ships ON: the aggregator's
-	// enquiry is live, and an answer this side does not understand only means "ask again" — so either service
-	// may deploy first; nothing is settled on an answer it cannot read.
+	// Held utility-payment enquiry (TransactionProcessor.reconcileHeldUtilityPayments). Ships ON. The
+	// utility-aggregator build that answers 025/009 — and 000 only for a payment the provider accepted — MUST be
+	// live first: a retired "004" is read as "ask again", but an older aggregator answers 000 for a payment some
+	// billers refused, and this side cannot tell.
 	private boolean      utilityOutcomeEnquiryEnabled       = true;
 	// No enquiry before a payment is this old: the aggregator may still be saving its own row, and an early
 	// "not found" would fail a payment it is about to record.

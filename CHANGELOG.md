@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - It lists every transfer between a bank account and a wallet, and every bill payment (ZIMRA, airtime) that is still waiting for an answer, across all clients, oldest first, with the client, reference, amount and what is still unknown: whether the wallet was credited, whether the wallet was debited, whether the bank account was credited, or whether the provider received the bill payment
   - For each one, back office checks the wallet platform (for a bank credit, the bank's own records; for a bill payment, the provider), chooses what happened, gives a reason and confirms they checked. The screen says beforehand what each choice will do — for example, that the bank debit will be refunded, or that the customer is owed a refund to be made by hand
   - A payment cannot be settled without that confirmation, and if someone else settles it first the screen says so instead of settling it twice
+  - A payment that online banking is still checking automatically shows "Checking automatically" and cannot be settled by hand until those checks stop — a "not received" today can still turn into a payment that went through
+  - If a payment changes while it is open (for example, the wallet debit is confirmed and the bank credit becomes the question), settling is refused and back office is asked to reload and check it again
+  - When back office confirms a wallet debit and the bank then declines the credit, the screen warns that the customer is owed a refund to be made by hand, instead of saying the payment was settled
   - Every settlement, and every refused attempt, is recorded in the audit trail with who decided and why. The reason stays internal; the customer never sees it
   - A wallet transfer keeps its batch open until it is settled, and the back-office dashboard shows a red alert with the number of payments waiting
   - Only the Operations Supervisor role can see and use the screen. Existing environments: run docs/db/wallet-outcome-process-role-grant.sql once after the upgrade has started, or the screen stays hidden from that role
@@ -24,18 +27,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Before, such a transfer was reported as failed even though the money might already have moved — inviting the client to send it again and pay twice
   - The client sees it as being processed until back office settles it on the new Unconfirmed Payments screen
   - An approver who approves such a transfer is told it is being processed and not to send it again, instead of "Request failed"
+  - A transfer from a wallet to a bank account whose bank credit got no answer, after the wallet was already debited, is now also held as being processed instead of failed. Back office checks the bank's records and settles it; it is never sent again
+  - Requires the wallet platform release that answers "still being processed" with its own new code and no longer uses that code for a setup problem. Deploy that release first
+  - A payment receipt settled by back office now names the client, and no longer copies the back-office officer
   - The daily transactions report for reconciliation now also lists transfers still waiting for an outcome on the day they were sent, and lists them again with their final result on the day they are settled
 - A bill payment (ZIMRA, airtime) that the provider has not yet confirmed is now shown as being processed, not as failed
   - Before, it showed "Request failed" even though the customer's account may already have been debited — and customers paid again and were charged twice
+  - This also covers an airtime or bill payment that the payment service answered with "system error": that answer means it does not know what happened, so the payment is no longer shown as failed
   - You are now told the payment is being confirmed, that your account may already have been debited, and not to pay again. The transaction page says the same until the result is known
   - Online banking now checks with the provider every few minutes and records the result on the transaction by itself: paid (with the provider's receipt, and the usual confirmation email), or failed
   - It keeps checking for about a day and a half, because ZIMRA confirms some payments only just after midnight. One it still cannot confirm goes to back office on the Unconfirmed Payments screen
   - The bill payment is never sent a second time; online banking only asks what became of it
+  - Requires the bill payment service release that answers "not found" and "not yet confirmed" with its new codes, and reports success only for a payment the provider accepted. Deploy that release first: an older one reports success for some payments the provider refused, and online banking cannot tell
   - If the page loses its connection while you approve a payment, it now asks you to check your transactions before paying again, instead of telling you to try again
 - A ZIPIT transfer that the switch says it never received is now recognised by the switch's new "not found" answer
   - It is shown as failed, as before. Transfers recorded as failed this way earlier still show as failed
+  - Deploy the ZIPIT switch service's matching release first or at the same time: until it is live, a transfer the switch never received keeps being checked for about two days and then goes to back office, instead of failing
 - Online banking now waits up to 90 seconds, instead of 60, for an answer from the wallet platform and from core banking
   - Both can take longer than a minute on a busy day; giving up first left the payment with no answer at all
+  - A transfer between a bank account and a wallet can now take up to three minutes. The server's shutdown grace period should be longer than that, or a restart during a deployment can interrupt one halfway
 
 ### Fixed
 - The Failed Payments file for a batch no longer lists payments that are still being processed

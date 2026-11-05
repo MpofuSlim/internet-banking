@@ -140,7 +140,10 @@ const setup = {
             {data: 'enquiryAttempts', defaultContent: '0'},
             {
                 data: 'id',
-                render: () => '<button type="button" class="btn btn-soft-warning btn-sm js-settle-btn">'
+                // The enquiry job may still find the answer; the server refuses a hand settle until it stops.
+                render: (data, type, row) => row.checkingAutomatically
+                    ? '<span class="badge bg-soft-secondary text-secondary">Checking automatically</span>'
+                    : '<button type="button" class="btn btn-soft-warning btn-sm js-settle-btn">'
                     + '<i class="bi-check2-square me-1"></i>Settle</button>'
             }
         ];
@@ -210,7 +213,9 @@ const events = {
         const settleData = {
             verdict: $('input[name="settleVerdict"]:checked').val(),
             reason: settleReasonInput.val().trim(),
-            verified: settleVerifiedInput.is(':checked')
+            verified: settleVerifiedInput.is(':checked'),
+            // What the officer was shown and checked: the server refuses if the payment has moved on since.
+            expectedState: settleRow.state
         };
 
         disableFormSubmit(true, settleSubmitBtn);
@@ -229,6 +234,12 @@ const events = {
                     displayToaster('Bank credit not confirmed',
                         'The wallet debit is recorded and the bank credit was sent, but the bank did not answer. '
                         + 'Check the bank\'s records and settle the transfer again.', 'warning');
+                } else if (!isNullOrUndefined(response) && settleData.verdict === 'PAID'
+                    && response.responseCode !== '000') {
+                    // A confirmed wallet debit whose resumed bank credit the bank declined: settled, but not paid.
+                    displayToaster('Bank credit declined',
+                        'The bank declined the credit. The wallet was debited, so the customer is owed a refund, '
+                        + 'which must be made by hand.', 'warning');
                 } else {
                     displayToaster('Payment settled', 'The payment has been settled', 'success');
                 }

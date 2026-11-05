@@ -7,7 +7,8 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
 /**
  * The utility-payment twin of {@link WalletLegOutcome}: whether a utility (bill) payment is being held because
  * its outcome is unknown. utility-aggregator answers {@link WalletLegOutcome#IN_PROGRESS_CODE} when the provider
- * has not confirmed a payment AFTER the customer was debited; our own read timeout reads the same. Such a
+ * has not confirmed a payment AFTER the customer was debited, and {@link #UNKNOWN_OUTCOME_CODE} when it does not
+ * know; our own read timeout reads the same. All three are stored as {@code 009}. Such a
  * payment is neither paid nor failed — calling it failed is what makes a customer pay a second time.
  *
  * <p>A held payment's life (TransactionService.reconcileHeldUtilityPayment / settleHeldWalletLegByHand; every
@@ -24,7 +25,22 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
  */
 public final class UtilityPaymentOutcome {
 
+	/**
+	 * The aggregator's "outcome unknown": its own call may have timed out after the customer was debited. On a
+	 * status enquiry it is UtilityPaymentVerdict.UNRESOLVED.
+	 */
+	public static final String UNKNOWN_OUTCOME_CODE = "096";
+
 	private UtilityPaymentOutcome() {
+	}
+
+	/**
+	 * Does the aggregator's answer to the payment itself hold it? {@code 009} (the provider has not confirmed)
+	 * and {@code 096} (the aggregator does not know): either way the customer may have paid, so calling it failed
+	 * invites a second payment. Every other answer is final.
+	 */
+	public static boolean holdsOnDispatch(String responseCode) {
+		return WalletLegOutcome.isInProgress(responseCode) || UNKNOWN_OUTCOME_CODE.equals(responseCode);
 	}
 
 	/**

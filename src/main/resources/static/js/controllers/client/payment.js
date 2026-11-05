@@ -209,6 +209,14 @@ const events = {
                         paymentResponseMessageHeader.text("Your airtime purchase was successful!");
                         toggleElementsVisibility(['paymentReferenceHeader', 'paymentSuccessImageDiv'], true);
                         toggleElementVisibility('paymentErrorImageDiv');
+                    } else if (isStillProcessingResponse(response)) {
+                        // No answer from the provider yet, and the account may already be debited: buying again
+                        // could pay twice. The outcome is settled on the transaction itself.
+                        paymentReferenceHeader.text(`Reference: ${response.reference}`);
+                        paymentResponseMessageHeader.text('Your purchase is being confirmed. Your account may already have '
+                            + 'been debited, so do not buy again. The result will appear on the transaction.');
+                        toggleElementVisibility('paymentReferenceHeader', true);
+                        toggleElementVisibility('paymentErrorImageDiv');
                     } else {
                         paymentResponseMessageHeader.text(`Request failed: ${response.responseDescription}`);
                     }
@@ -216,7 +224,8 @@ const events = {
                 error: function (xhr) {
                     toggleElementsVisibility(['paymentResponseDisplayDiv'], true);
                     toggleElementVisibility('paymentProcessingDisplayDiv');
-                    const message = getSafeErrorMessage(xhr, 'Payment approval failed. Please try again.');
+                    // No answer is not a failed purchase: it may have gone through, so never invite a second one blind.
+                    const message = getSafeErrorMessage(xhr, 'Payment approval failed. Check your transactions before buying again.');
                     paymentResponseMessageHeader.text(`Request failed: ${message}`);
                 },
                 complete: function () {

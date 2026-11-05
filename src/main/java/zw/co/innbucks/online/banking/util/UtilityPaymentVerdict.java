@@ -20,14 +20,15 @@ public enum UtilityPaymentVerdict {
 	UNRESOLVED,
 	/** Any other code — a definitive answer that the payment failed. */
 	DECLINED,
-	/** {@code 009}, no code, or no answer at all — ask again later. */
+	/** {@code 009}, the retired {@code 004}, no code, or no answer at all — ask again later. */
 	IN_PROGRESS;
-
-	private static final String UNRESOLVED_CODE = "096";
 
 	public static UtilityPaymentVerdict of(TransactionDto response) {
 		var code = response == null ? null : response.getResponseCode();
-		if (!StringUtils.hasText(code) || WalletLegOutcome.isInProgress(code)) {
+		// 004 was the aggregator's "no record" before 025 took that meaning. From a build that still sends
+		// it, it cannot be told from "not saved yet", so it is no verdict: ask again.
+		if (!StringUtils.hasText(code) || WalletLegOutcome.isInProgress(code)
+				|| ResponseCodes.TRAN_INVALID.equals(code)) {
 			return IN_PROGRESS;
 		}
 		if (ResponseCodes.TRAN_SUCCESS.equals(code)) {
@@ -36,7 +37,7 @@ public enum UtilityPaymentVerdict {
 		if (ResponseCodes.TRAN_ORIGINAL_NOT_FOUND.equals(code)) {
 			return NOT_FOUND;
 		}
-		if (UNRESOLVED_CODE.equals(code)) {
+		if (UtilityPaymentOutcome.UNKNOWN_OUTCOME_CODE.equals(code)) {
 			return UNRESOLVED;
 		}
 		return DECLINED;

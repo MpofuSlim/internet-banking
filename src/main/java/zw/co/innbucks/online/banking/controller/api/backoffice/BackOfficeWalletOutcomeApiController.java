@@ -62,6 +62,6 @@ public class BackOfficeWalletOutcomeApiController {
 	ResponseEntity<HeldWalletTransferDto> settle(@PathVariable String transactionId,
 	                                             @Valid @RequestBody WalletOutcomeSettleRequest request) {
 		return ResponseEntity.ok(transactionService.settleHeldWalletLegByHand(transactionId, request.getVerdict(),
-				request.getReason(), request.isVerified()));
+				request.getReason(), request.isVerified(), request.getExpectedState()));
 	}
 }

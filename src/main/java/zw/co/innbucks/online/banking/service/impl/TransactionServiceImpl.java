@@ -102,6 +102,7 @@ import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
+import zw.co.innbucks.online.banking.util.UtilityPaymentOutcome;
 import zw.co.innbucks.online.banking.util.UtilityPaymentVerdict;
 import zw.co.innbucks.online.banking.util.WalletLegOutcome;
 import zw.co.innbucks.online.banking.util.WalletLegVerdict;
@@ -219,8 +220,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	private static final String WALLET_LEG_PAID_DESCRIPTION = "Approved or completed successfully";
 	// A hand settle that finds the line already settled — by the enquiry, or by another officer.
 	private static final String NO_LONGER_HELD = "This transfer is no longer awaiting an outcome";
-	private static final String BANK_CREDIT_FAILED_DESCRIPTION = "The wallet was debited but the bank credit did "
-			+ "not happen: the customer is owed a manual refund";
 
 	@Override
 	@SneakyThrows
@@ -1570,7 +1569,25 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// One read per client on the page, not per line: a stuck bulk batch puts many lines of one client here.
 		Map<String, String> clientNames = new HashMap<>();
 		page.getContent().forEach(line -> clientNames.computeIfAbsent(line.getClientId(), this::clientName));
-		return page.map(line -> HeldWalletTransferDto.from(line, clientNames.get(line.getClientId())));
+		return page.map(line -> HeldWalletTransferDto.from(line, clientNames.get(line.getClientId()),
+				checkingAutomatically(line)));
+	}
+
+	/**
+	 * Will an enquiry job still ask about this held payment? Mirrors each job's candidate query (enabled, under
+	 * its cap, and for a wallet line a consent id to ask by and no claimed bank credit), so a payment is either
+	 * the job's or back office's, never both: an officer's "not received" can be true only for now.
+	 */
+	private boolean checkingAutomatically(Transaction line) {
+		if (UtilityPaymentOutcome.isHeld(line)) {
+			return serviceConfig.isUtilityOutcomeEnquiryEnabled()
+					&& line.getReconciliationAttempts() < serviceConfig.getUtilityOutcomeEnquiryMaxAttempts();
+		}
+		return WalletLegOutcome.isHeld(line)
+				&& serviceConfig.isWalletOutcomeEnquiryEnabled()
+				&& StringUtils.hasText(line.getUpstreamReference())
+				&& line.getReconciliationAttempts() < serviceConfig.getWalletOutcomeEnquiryMaxAttempts()
+				&& (ExtendedType.BANK_TO_WALLET == line.getExtendedType() || line.getCreditResponseCode() == null);
 	}
 
 	@Override
@@ -1683,7 +1700,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@SneakyThrows
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public HeldWalletTransferDto settleHeldWalletLegByHand(String transactionId, WalletLegVerdict verdict,
-	                                                      String reason, boolean verified) {
+	                                                      String reason, boolean verified,
+	                                                      HeldWalletState expectedState) {
 
 		if (WalletLegVerdict.PAID != verdict && WalletLegVerdict.DECLINED != verdict) {
 			throw new ValidationException("Choose what became of the transfer");
@@ -1707,11 +1725,26 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		details.put("reason", reason.trim());
 		details.put("verified", verified);
 		details.put("state", state);
+		details.put("expectedState", expectedState);
 		details.put("reference", line.getReference());
 		details.put("amount", line.getAmount());
 		details.put("currency", line.getCurrency());
 		details.put("clientId", line.getClientId());
 		details.put("enquiryAttempts", line.getReconciliationAttempts());
+
+		// The officer checked the system named by the state they were shown. If the job or a colleague has moved
+		// the payment since (a wallet debit now confirmed, its bank credit now the question), the verdict is about
+		// something nobody checked.
+		if (state != expectedState) {
+			auditEventPublisher.publishDenied(AuditAction.WALLET_OUTCOME_SETTLED,
+					"Settle attempted on a payment whose state changed after it was checked", details);
+			throw new ValidationException("This payment has changed since you opened it. Reload and check it again.");
+		}
+		// The job may yet find the answer the officer's check could not: "not received" can be true only for now.
+		if (checkingAutomatically(line)) {
+			throw new ValidationException("This payment is still being checked automatically. It can be settled "
+					+ "here once those checks stop.");
+		}
 
 		// Nothing in this system knows what became of the leg — that is why the line is here. A verdict given
 		// without looking refunds money that was paid, or closes a payment that never happened, so it is refused
@@ -1735,13 +1768,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		// Published on the caller's thread: the officer who decided is in context here and nowhere downstream.
 		details.put("outcomeCode", settled.getResponseCode());
-		details.put("stillHeld", HeldWalletState.of(settled) != null);
+		var stillHeld = HeldWalletState.of(settled) != null;
+		details.put("stillHeld", stillHeld);
+		// No automatic wallet-side reversal exists: this record is where the refund owed is kept, never the
+		// customer-visible description.
+		if (!stillHeld && ExtendedType.WALLET_TO_BANK == settled.getExtendedType()
+				&& ResponseCodes.TRAN_SUCCESS.equals(settled.getDebitResponseCode())
+				&& !ResponseCodes.TRAN_SUCCESS.equals(settled.getResponseCode())) {
+			details.put("owedManualRefund", true);
+		}
 		auditEventPublisher.publishSuccess(AuditAction.WALLET_OUTCOME_SETTLED, AUDIT_RESOURCE_TYPE,
 				settled.getId(), details);
 		log.info("Held payment {} settled by hand as {} by {} ({})", settled.getId(), verdict,
 				WebUtil.getUserFullName(), state);
 
-		return HeldWalletTransferDto.from(settled, clientName(settled.getClientId()));
+		return HeldWalletTransferDto.from(settled, clientName(settled.getClientId()), checkingAutomatically(settled));
 	}
 
 	/**
@@ -1890,9 +1931,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	                                                      String description) {
 
 		var code = paid ? ResponseCodes.TRAN_SUCCESS : ResponseCodes.TRAN_PROCESSING_ERROR;
+		// The customer sees the house failure wording; the refund owed is back office's, in the log and the
+		// hand settle's audit record.
 		var text = paid
 				? (StringUtils.hasText(description) ? description : WALLET_LEG_PAID_DESCRIPTION)
-				: BANK_CREDIT_FAILED_DESCRIPTION;
+				: TRANSFER_FAILED_DESCRIPTION;
 		if (repository.settleWalletToBankCredit(line.getId(), code, text,
 				orExisting(reference, line.getCreditReference()), orExisting(reference, line.getUpstreamReference()),
 				LocalDateTime.now()) == 0) {
@@ -1902,6 +1945,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		recordTransactionOutcome(settledLine);
 		if (paid) {
 			sendTransactionConfirmation(settledLine);
+		} else {
+			log.error("Wallet To Bank {} ({}): the wallet was debited but the bank credit did not happen — the "
+					+ "customer is owed a manual refund", line.getId(), line.getReference());
 		}
 		return Optional.of(settledLine);
 	}
@@ -2382,7 +2428,22 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			var creditRequest = SerializationUtils.clone(transactionDto);
 			creditRequest.setSourceAccount(null);
 			creditRequest.getAdditionalData().clear();
-			var creditResponse = bankClient.postTransaction(creditRequest);
+			TransactionDto creditResponse;
+			try {
+				creditResponse = bankClient.postTransaction(creditRequest);
+			} catch (Exception e) {
+				if (!WalletLegOutcome.mayHaveLeft(e)) {
+					throw e;                        // never sent: the outer catch's ordinary failure
+				}
+				// The wallet is debited and the credit may have landed: calling it failed lists a batch child in
+				// the Failed Payments file, and a re-upload debits the wallet again. Marked exactly as a claimed
+				// credit is, so it is never enquired or re-sent and back office settles it against the bank.
+				log.warn("Wallet To Bank {} held: no answer to the bank credit, which may have executed",
+						persistedTransaction.getId(), e);
+				persistedTransaction.setCreditResponseCode(WalletLegOutcome.IN_PROGRESS_CODE);
+				persistedTransaction.setCreditResponseDescription(WalletLegOutcome.BANK_CREDIT_IN_PROGRESS_DESCRIPTION);
+				return unansweredWalletLeg(transactionDto);
+			}
 
 			persistedTransaction.setCreditResponseCode(creditResponse.getResponseCode());
 			persistedTransaction.setCreditResponseDescription(creditResponse.getResponseDescription());
@@ -2419,7 +2480,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	 * read off the leg codes the leg method has just recorded on this same row, so nothing extra has to be
 	 * carried back: in a bank-to-wallet the wallet credit is only sent once the bank debit (or the basket)
 	 * succeeded, and in a wallet-to-bank the bank credit is only sent once the wallet debit succeeded — so
-	 * an in-progress answer with no bank-credit code can only be the wallet debit's.
+	 * an in-progress answer with no bank-credit code can only be the wallet debit's. A wallet-to-bank whose
+	 * bank credit got no answer carries our own in-progress mark on the credit (never the bank's own "009",
+	 * which is an answer) and is held too, awaiting back office.
 	 */
 	private static boolean walletLegHeld(Transaction tran, TransactionDto response) {
 		if (!WalletLegOutcome.isInProgress(response.getResponseCode())) {
@@ -2427,7 +2490,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 		return switch (tran.getExtendedType()) {
 			case BANK_TO_WALLET -> ResponseCodes.TRAN_SUCCESS.equals(tran.getDebitResponseCode());
-			case WALLET_TO_BANK -> tran.getCreditResponseCode() == null;
+			case WALLET_TO_BANK -> tran.getCreditResponseCode() == null
+					|| (WalletLegOutcome.isInProgress(tran.getCreditResponseCode())
+							&& WalletLegOutcome.BANK_CREDIT_IN_PROGRESS_DESCRIPTION.equals(tran.getCreditResponseDescription()));
 			default -> false;
 		};
 	}
@@ -2664,7 +2729,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			// walletLegHeld reads were recorded on this same instance: processRequest is handed tran itself.
 			// A utility payment the provider has not confirmed is held the same way (UtilityPaymentOutcome).
 			var utilityHeld = TranType.UTILITY == tran.getType()
-					&& WalletLegOutcome.isInProgress(tranResponse.getResponseCode());
+					&& UtilityPaymentOutcome.holdsOnDispatch(tranResponse.getResponseCode());
 			tran.setStatus(ZIPIT == tran.getExtendedType()
 					? resolveZipitStatus(tranResponse.getResponseCode())
 					: walletLegHeld(tran, tranResponse) || utilityHeld ? TranStatus.PROCESSING : TranStatus.COMPLETED);
@@ -2677,8 +2742,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			} else {
 				tran.setUpstreamReference(tranResponse.getUpstreamReference());
 			}
-			tran.setResponseCode(tranResponse.getResponseCode());
-			tran.setResponseDescription(tranResponse.getResponseDescription());
+			if (utilityHeld) {
+				// "009" whatever the aggregator said (009 or 096): one stored code is the one held predicate.
+				tran.setResponseCode(WalletLegOutcome.IN_PROGRESS_CODE);
+				tran.setResponseDescription(WALLET_IN_PROGRESS_DESCRIPTION);
+			} else {
+				tran.setResponseCode(tranResponse.getResponseCode());
+				tran.setResponseDescription(tranResponse.getResponseDescription());
+			}
 
 			if (isSuccessful(tranResponse)) {
 
@@ -2797,16 +2868,19 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					return;
 				}
 
+				// The payer is the transaction's client. The acting user's participant is not: on a back-office
+				// hand settle it is the bank, and on a job thread there is none.
 				var subject = String.format(
 						"Online Banking Payment Confirmation - Reference: %s | %s",
-						tran.getReference(), WebUtil.getParticipantName());
+						tran.getReference(), orExisting(clientName(tran.getClientId()), WebUtil.getParticipantName()));
 				var attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
 				var attachmentData = fileExportService.generateTransactionConfirmation(tran);
 				var notificationContent = getTranEmailNotification(tran.getInitiatorName());
 
-				// CC the acting approver (when on-session) + all approvers who participated
+				// CC the acting approver (when on-session and one of the client's own) + all approvers who
+				// participated. A back-office officer settling it by hand is not copied on the customer's receipt.
 				var ccEmails = new java.util.LinkedHashSet<String>();
-				if (current != null) {
+				if (current != null && Objects.equals(current.getParticipantId(), tran.getClientId())) {
 					ccEmails.add(current.getEmail());
 				}
 				actionService.getActionByResource(tran.getId(), tran.getClientId())

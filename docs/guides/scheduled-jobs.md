@@ -404,7 +404,9 @@ zimswitch ENQUIRY. Cluster-guarded by a Hazelcast `FencedLock` (only one node po
    - `006` failed → `ERROR` (zimswitch owns the reversal)
    - `025` never received (`ResponseCodes.TRAN_ORIGINAL_NOT_FOUND`) → `ERROR` `025` (safe to fail — the send never
      reached the switch)
-   - `009` / any other code, `004` included → leave `PROCESSING` for a later cycle
+   - `009` / any other code, `004` included → leave `PROCESSING` for a later cycle. ⚠️ So zimswitch-integration's
+     `025` change MUST deploy first or together: a zimswitch that still answers `004` for a never-received send
+     leaves it polling to the attempt cap instead of failing it.
 3. A send still unresolved past `zipitReconciliationEscalationHours` is logged loudly for back office.
    **ENQUIRY is read-only and safe to repeat — the transfer is NEVER re-sent (a resend duplicates to `094`).**
 4. Past `zipitReconciliationMaxAttempts` enquiries, **stop and PARK** the row for manual back-office
@@ -485,8 +487,10 @@ service-config:
 **Purpose:**
 Settles utility (bill) payments **held** because utility-aggregator answered `009` (the provider has not
 confirmed, after the customer was debited) or our call timed out after it may have left: `PROCESSING` + `009`
-on a `UTILITY` (`UtilityPaymentOutcome.isHeld`). **Ships ON** — the aggregator's enquiry is live, and an answer
-this side cannot read only means "ask again", so either service may deploy first.
+on a `UTILITY` (`UtilityPaymentOutcome.isHeld`). A dispatch answered `096` (the aggregator does not know) is
+held the same way, stored as `009`. **Ships ON.** ⚠️ The utility-aggregator build that answers `025`/`009` —
+and `000` only for a payment the provider accepted — MUST be live first: a retired `004` is read as "ask
+again", but an older aggregator answers `000` for a payment some billers refused, which this side cannot detect.
 
 **Process:**
 1. Fetch held payments dispatched more than the grace window ago (`processed`), not enquired within the

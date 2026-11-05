@@ -318,7 +318,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Query("UPDATE Transaction t SET t.debitResponseCode = '000', t.debitResponseDescription = :description, " +
 			"t.debitReference = :reference, t.upstreamReference = :reference, " +
 			"t.creditResponseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE + "', " +
-			"t.creditResponseDescription = 'Bank credit in progress', " +
+			"t.creditResponseDescription = '" + WalletLegOutcome.BANK_CREDIT_IN_PROGRESS_DESCRIPTION + "', " +
 			"t.updated = :now, t.version = COALESCE(t.version, 0) + 1 " +
 			"WHERE t.id = :id AND t.extendedType = 'WALLET_TO_BANK' AND t.creditResponseCode IS NULL AND " +
 			HELD_WALLET_LINE)

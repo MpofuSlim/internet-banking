@@ -77,6 +77,10 @@ applies to those two clients' lookups. Feign calls run inside `@Transactional` m
 so the read timeout is also the longest a pooled DB connection can be held by a slow upstream (payment
 dispatch releases its connection first). Override per environment/client via config-server.
 
+⚠️ A two-leg transfer (bank ↔ wallet) makes two such calls in a row, so one dispatch can take up to
+**180s**. `spring.lifecycle.timeout-per-shutdown-phase` (2m in config-vault) should exceed that, or a
+deploy's graceful shutdown can cut a dispatch between its legs — one side moved, the other never sent.
+
 **How It Works:**
 1. Application starts
 2. Connects to Eureka (discovery-server)
@@ -193,11 +197,16 @@ whatever a consent has not become in its ~30-minute life it will not become. Sch
 
 ```yaml
 service-config:
-  utility-outcome-enquiry-enabled: true           # ships ON: the aggregator's enquiry is live; either deploy order is safe
+  utility-outcome-enquiry-enabled: true           # ships ON: the matching utility-aggregator build MUST be live first (below)
   utility-outcome-enquiry-grace-minutes: 10       # no enquiry before a payment is this old (the aggregator may still be saving it)
   utility-outcome-enquiry-interval-minutes: 5     # ask a held payment at most once per this
   utility-outcome-enquiry-max-attempts: 432       # 432 x 5 min ~ 36 h; ZIMRA resolves just after midnight
 ```
+
+⚠️ **Deploy order: utility-aggregator first.** Its build that answers `025` (never received), `009` (not
+confirmed) and `000` only for a payment the provider accepted MUST be live before this one. A retired `004`
+from an older build is read as "ask again", but an older build answers `000` for a payment some billers
+refused, and this side cannot detect that.
 
 A repeated `096` (the aggregator's stored "unknown") reaches the cap after two enquiries. Past the cap the
 payment waits for back office on Unconfirmed Payments. Schedule key: `app.job.schedule.utility-outcome-check`

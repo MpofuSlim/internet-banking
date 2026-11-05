@@ -71,16 +71,29 @@ class BackOfficeWalletOutcomeApiControllerTest {
 	}
 
 	@Test
-	void aSettlePassesTheVerdictReasonAndAttestationThrough() throws Exception {
-		when(transactionService.settleHeldWalletLegByHand("tx-1", WalletLegVerdict.DECLINED, "Not on the platform", true))
+	void aSettlePassesTheVerdictReasonAttestationAndCheckedStateThrough() throws Exception {
+		when(transactionService.settleHeldWalletLegByHand("tx-1", WalletLegVerdict.DECLINED, "Not on the platform", true,
+				HeldWalletState.WALLET_DEBIT_UNCONFIRMED))
 				.thenReturn(HeldWalletTransferDto.builder().id("tx-1").responseCode("006").build());
 
 		mockMvc.perform(post(BASE + "/tx-1/settle")
 						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(
-								new WalletOutcomeSettleRequest(WalletLegVerdict.DECLINED, "Not on the platform", true))))
+						.content(objectMapper.writeValueAsString(new WalletOutcomeSettleRequest(WalletLegVerdict.DECLINED,
+								"Not on the platform", true, HeldWalletState.WALLET_DEBIT_UNCONFIRMED))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.responseCode").value("006"));
+	}
+
+	// Without the state the officer checked, the service cannot tell a payment that moved on since.
+	@Test
+	void aSettleWithoutTheCheckedStateIsABadRequest() throws Exception {
+		mockMvc.perform(post(BASE + "/tx-1/settle")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(
+								new WalletOutcomeSettleRequest(WalletLegVerdict.PAID, "checked", true, null))))
+				.andExpect(status().isBadRequest());
+
+		verify(transactionService, never()).settleHeldWalletLegByHand(anyString(), any(), any(), anyBoolean(), any());
 	}
 
 	// The attestation is the service's to enforce (it audits the refusal); the controller only checks shape.
@@ -88,19 +101,22 @@ class BackOfficeWalletOutcomeApiControllerTest {
 	void aSettleWithoutAVerdictOrReasonIsABadRequestAndNeverReachesTheService() throws Exception {
 		mockMvc.perform(post(BASE + "/tx-1/settle")
 						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(new WalletOutcomeSettleRequest(null, "reason", true))))
+						.content(objectMapper.writeValueAsString(new WalletOutcomeSettleRequest(null, "reason", true,
+								HeldWalletState.WALLET_DEBIT_UNCONFIRMED))))
 				.andExpect(status().isBadRequest());
 		mockMvc.perform(post(BASE + "/tx-1/settle")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(objectMapper.writeValueAsString(
-								new WalletOutcomeSettleRequest(WalletLegVerdict.PAID, " ", true))))
+								new WalletOutcomeSettleRequest(WalletLegVerdict.PAID, " ", true,
+								HeldWalletState.WALLET_DEBIT_UNCONFIRMED))))
 				.andExpect(status().isBadRequest());
 		mockMvc.perform(post(BASE + "/tx-1/settle")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(objectMapper.writeValueAsString(
-								new WalletOutcomeSettleRequest(WalletLegVerdict.PAID, "x".repeat(501), true))))
+								new WalletOutcomeSettleRequest(WalletLegVerdict.PAID, "x".repeat(501), true,
+								HeldWalletState.WALLET_DEBIT_UNCONFIRMED))))
 				.andExpect(status().isBadRequest());
 
-		verify(transactionService, never()).settleHeldWalletLegByHand(anyString(), any(), any(), anyBoolean());
+		verify(transactionService, never()).settleHeldWalletLegByHand(anyString(), any(), any(), anyBoolean(), any());
 	}
 }

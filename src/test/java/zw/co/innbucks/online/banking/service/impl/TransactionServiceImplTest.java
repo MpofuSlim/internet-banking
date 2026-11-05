@@ -53,6 +53,7 @@ import zw.co.innbucks.online.banking.domain.model.TelegraphicTransferRequest;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.repository.TelegraphicTransferRequestRepository;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
+import zw.co.innbucks.online.banking.util.HeldWalletState;
 import zw.co.innbucks.online.banking.util.WalletLegVerdict;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.service.ActionService;
@@ -681,6 +682,41 @@ class TransactionServiceImplTest {
 			verify(bankClient, never()).postTransaction(any(TransactionDto.class));
 		}
 
+		// ---- wallet-to-bank: the bank CREDIT (second leg), sent after the wallet was debited ----
+
+		@Test
+		void walletToBankCreditReadTimeoutIsHeldAwaitingTheBank() {
+			Transaction tx = persisted();
+			when(walletClient.postTransaction(any(TransactionDto.class))).thenReturn(response("000", "DEBIT-REF"));
+			when(bankClient.postTransaction(any(TransactionDto.class))).thenThrow(readTimeout());
+
+			TransactionDto result = walletToBank(tx);
+
+			assertThat(result.getResponseCode()).isEqualTo("009");
+			assertThat(result.getResponseDescription()).isEqualTo("Request is still being processed");
+			// marked exactly as a claimed credit, so it is never enquired or re-sent
+			assertThat(tx.getCreditResponseCode()).isEqualTo("009");
+			assertThat(tx.getCreditResponseDescription()).isEqualTo("Bank credit in progress");
+			assertThat(tx.getCreditReference()).isNull();
+			assertThat(tx.getDebitResponseCode()).isEqualTo("000");
+			assertThat(tx.getDebitReference()).isEqualTo("DEBIT-REF");
+			assertThat(held(tx, result)).isTrue();
+			verify(bankClient, org.mockito.Mockito.times(1)).postTransaction(any(TransactionDto.class));
+		}
+
+		@Test
+		void walletToBankCreditThatNeverLeftIsAnOrdinaryFailure() {
+			Transaction tx = persisted();
+			when(walletClient.postTransaction(any(TransactionDto.class))).thenReturn(response("000", "DEBIT-REF"));
+			when(bankClient.postTransaction(any(TransactionDto.class))).thenThrow(connectRefused());
+
+			TransactionDto result = walletToBank(tx);
+
+			assertThat(result.getResponseCode()).isEqualTo("006");
+			assertThat(tx.getCreditResponseCode()).isNull();
+			assertThat(held(tx, result)).isFalse();
+		}
+
 		@Test
 		void walletToBankPersistsTheDebitBeforeSendingTheCredit() {
 			Transaction tx = TestFixtures.transferTransaction();
@@ -835,6 +871,39 @@ class TransactionServiceImplTest {
 
 			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
 			assertThat(result.getResponseCode()).isEqualTo("009");
+		}
+
+		// The wallet is debited and the credit may have landed: failing it would invite a re-upload that debits
+		// the wallet again. Held for back office to settle against the bank.
+		@Test
+		void aBankCreditThatTimedOutIsHeldAwaitingTheBank() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			when(walletClient.postTransaction(any())).thenReturn(TransactionDto.builder().responseCode("000")
+					.upstreamReference("DEBIT-REF").build());
+			when(bankClient.postTransaction(any())).thenThrow(new RuntimeException("Read timed out",
+					new java.net.SocketTimeoutException("Read timed out")));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertHeldQuietly(result);
+			assertThat(result.getResponseCode()).isEqualTo("009");
+			assertThat(result.getDebitResponseCode()).isEqualTo("000");
+			assertThat(HeldWalletState.of(result)).isEqualTo(HeldWalletState.BANK_CREDIT_UNCONFIRMED);
+			verify(bankClient, org.mockito.Mockito.times(1)).postTransaction(any());
+		}
+
+		@Test
+		void aBankCreditThatNeverLeftIsAnOrdinaryFailure() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			when(walletClient.postTransaction(any())).thenReturn(TransactionDto.builder().responseCode("000").build());
+			when(bankClient.postTransaction(any())).thenThrow(new RuntimeException("refused",
+					new ConnectException("Connection refused")));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("006");
+			assertThat(HeldWalletState.of(result)).isNull();
 		}
 	}
 
@@ -1134,12 +1203,12 @@ class TransactionServiceImplTest {
 		}
 
 		@Test
-		void aClaimedCreditDeclinedByHandSaysTheCustomerIsOwedARefund() {
+		void aClaimedCreditDeclinedByHandStoresTheHouseFailureWordingNotTheRefundNote() {
 			Transaction tx = claimed(held(ExtendedType.WALLET_TO_BANK));
 			loads(tx, settled(tx, "006"));
+			// The description is customer-visible: the refund owed is back office's, not the customer's to read.
 			when(repository.settleWalletToBankCredit(eq(tx.getId()), eq("006"),
-					argThat(text -> text.contains("wallet was debited") && text.contains("manual refund")),
-					any(), any(), any())).thenReturn(1);
+					eq("Unexpected error occurred processing request"), any(), any(), any())).thenReturn(1);
 
 			assertThat(service.settleHeldWalletLeg(tx.getId(), WalletLegVerdict.DECLINED, null, "whatever"))
 					.isPresent();
@@ -1172,14 +1241,14 @@ class TransactionServiceImplTest {
 
 		@Test
 		void aHandSettleWithoutAVerdictOrAReasonIsRefusedBeforeAnythingIsRead() {
-			assertThatThrownBy(() -> service.settleHeldWalletLegByHand("tx-1", WalletLegVerdict.IN_PROGRESS, "checked", true))
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand("tx-1", WalletLegVerdict.IN_PROGRESS, "checked", true, null))
 					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class);
-			assertThatThrownBy(() -> service.settleHeldWalletLegByHand("tx-1", null, "checked", true))
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand("tx-1", null, "checked", true, null))
 					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class);
-			assertThatThrownBy(() -> service.settleHeldWalletLegByHand("tx-1", WalletLegVerdict.PAID, "  ", true))
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand("tx-1", WalletLegVerdict.PAID, "  ", true, null))
 					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
 					.hasMessageContaining("reason is required");
-			assertThatThrownBy(() -> service.settleHeldWalletLegByHand("tx-1", WalletLegVerdict.PAID, "x".repeat(501), true))
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand("tx-1", WalletLegVerdict.PAID, "x".repeat(501), true, null))
 					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
 					.hasMessageContaining("500 characters");
 
@@ -1193,7 +1262,7 @@ class TransactionServiceImplTest {
 			Transaction tx = held(ExtendedType.BANK_TO_WALLET);
 			loads(tx);
 
-			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED, "checked", false))
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED, "checked", false, HeldWalletState.WALLET_CREDIT_UNCONFIRMED))
 					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
 					.hasMessageContaining("wallet platform");
 
@@ -1210,7 +1279,7 @@ class TransactionServiceImplTest {
 			Transaction tx = claimed(held(ExtendedType.WALLET_TO_BANK));
 			loads(tx);
 
-			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "checked", false))
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "checked", false, HeldWalletState.BANK_CREDIT_UNCONFIRMED))
 					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
 					.hasMessageContaining("bank's records");
 			verify(repository, never()).settleWalletToBankCredit(any(), any(), any(), any(), any(), any());
@@ -1222,7 +1291,7 @@ class TransactionServiceImplTest {
 			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
 			loads(tx);
 
-			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "checked", true))
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "checked", true, HeldWalletState.WALLET_CREDIT_UNCONFIRMED))
 					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
 					.hasMessage("This transfer is no longer awaiting an outcome");
 			verifyNoInteractions(auditEventPublisher);
@@ -1235,7 +1304,7 @@ class TransactionServiceImplTest {
 			loads(tx, tx);
 			when(repository.settleHeldBankToWallet(any(), any(), any(), any(), any())).thenReturn(0);
 
-			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "checked", true))
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "checked", true, HeldWalletState.WALLET_CREDIT_UNCONFIRMED))
 					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
 					.hasMessage("This transfer is no longer awaiting an outcome");
 			verify(auditEventPublisher, never()).publishSuccess(any(), any(), any(), any());
@@ -1250,7 +1319,7 @@ class TransactionServiceImplTest {
 			when(repository.settleHeldBankToWallet(eq(tx.getId()), eq("000"), eq("Approved or completed successfully"),
 					eq(CONSENT), any())).thenReturn(1);
 
-			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "  Seen on the wallet platform ", true);
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "  Seen on the wallet platform ", true, HeldWalletState.WALLET_CREDIT_UNCONFIRMED);
 
 			assertThat(result.getState()).as("settled, so no longer held").isNull();
 			assertThat(result.getResponseCode()).isEqualTo("000");
@@ -1276,7 +1345,7 @@ class TransactionServiceImplTest {
 			when(repository.settleHeldWalletToBankDebit(eq(tx.getId()), eq("006"),
 					eq("Unexpected error occurred processing request"), eq(CONSENT), any())).thenReturn(1);
 
-			service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED, "Not on the wallet platform", true);
+			service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED, "Not on the wallet platform", true, HeldWalletState.WALLET_DEBIT_UNCONFIRMED);
 
 			assertThat(auditedSettle()).containsEntry("state",
 					zw.co.innbucks.online.banking.util.HeldWalletState.WALLET_DEBIT_UNCONFIRMED);
@@ -1290,7 +1359,7 @@ class TransactionServiceImplTest {
 			when(repository.settleWalletToBankCredit(eq(tx.getId()), eq("000"), eq("Approved or completed successfully"),
 					any(), any(), any())).thenReturn(1);
 
-			service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "On the bank statement", true);
+			service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "On the bank statement", true, HeldWalletState.BANK_CREDIT_UNCONFIRMED);
 
 			assertThat(auditedSettle()).containsEntry("state",
 					zw.co.innbucks.online.banking.util.HeldWalletState.BANK_CREDIT_UNCONFIRMED);
@@ -1308,11 +1377,181 @@ class TransactionServiceImplTest {
 			when(repository.claimHeldWalletToBankCredit(any(), any(), any(), any())).thenReturn(1);
 			when(bankClient.postTransaction(any())).thenThrow(new RuntimeException("Read timed out"));
 
-			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "Debited", true);
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "Debited", true, HeldWalletState.WALLET_DEBIT_UNCONFIRMED);
 
 			assertThat(result.getState()).isEqualTo(zw.co.innbucks.online.banking.util.HeldWalletState.BANK_CREDIT_UNCONFIRMED);
 			assertThat(auditedSettle()).containsEntry("stillHeld", true)
 					.containsEntry("state", zw.co.innbucks.online.banking.util.HeldWalletState.WALLET_DEBIT_UNCONFIRMED);
+		}
+
+		// The bank declined the resumed credit: settled, but the wallet was debited. The screen reads the final
+		// code off the answer; the refund owed is in the audit record, never on the customer's transaction.
+		@Test
+		void aWalletDebitConfirmedByHandWhoseBankCreditIsDeclinedReturnsTheBanksCodeAndRecordsTheRefundOwed() {
+			Transaction tx = held(ExtendedType.WALLET_TO_BANK);
+			Transaction declined = settled(tx, "051");
+			declined.setDebitResponseCode("000");
+			loads(tx, tx, declined);
+			when(repository.claimHeldWalletToBankCredit(any(), any(), any(), any())).thenReturn(1);
+			when(bankClient.postTransaction(any())).thenReturn(answer("051", null));
+			when(repository.settleWalletToBankCredit(any(), any(), any(), any(), any(), any())).thenReturn(1);
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "Debited", true,
+					HeldWalletState.WALLET_DEBIT_UNCONFIRMED);
+
+			assertThat(result.getState()).isNull();
+			assertThat(result.getResponseCode()).isEqualTo("051");
+			assertThat(auditedSettle()).containsEntry("owedManualRefund", true).containsEntry("stillHeld", false);
+		}
+
+		@Test
+		void aBankCreditPaidByHandOwesNoRefund() {
+			Transaction tx = claimed(held(ExtendedType.WALLET_TO_BANK));
+			Transaction paid = settled(tx, "000");
+			paid.setDebitResponseCode("000");
+			loads(tx, tx, paid);
+			when(repository.settleWalletToBankCredit(any(), any(), any(), any(), any(), any())).thenReturn(1);
+
+			service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "On the bank statement", true,
+					HeldWalletState.BANK_CREDIT_UNCONFIRMED);
+
+			assertThat(auditedSettle()).doesNotContainKey("owedManualRefund");
+		}
+
+		// The officer checked the wallet for its debit; meanwhile the debit was confirmed and the bank credit is
+		// now the question. Their PAID must not be applied to a bank credit nobody checked.
+		@Test
+		void aHandSettleOfAPaymentWhoseStateMovedSinceItWasCheckedIsRefusedAndAuditedAsDenied() {
+			Transaction tx = claimed(held(ExtendedType.WALLET_TO_BANK));
+			loads(tx);
+
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "Debited",
+					true, HeldWalletState.WALLET_DEBIT_UNCONFIRMED))
+					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
+					.hasMessage("This payment has changed since you opened it. Reload and check it again.");
+
+			verify(auditEventPublisher).publishDenied(eq(AuditAction.WALLET_OUTCOME_SETTLED), any(),
+					argThat(details -> details.get("state") == HeldWalletState.BANK_CREDIT_UNCONFIRMED
+							&& details.get("expectedState") == HeldWalletState.WALLET_DEBIT_UNCONFIRMED));
+			verify(repository, never()).settleWalletToBankCredit(any(), any(), any(), any(), any(), any());
+			verifyNoInteractions(bankClient);
+		}
+
+		@Test
+		void aHandSettleOfThePaymentInTheStateTheOfficerCheckedProceeds() {
+			Transaction tx = claimed(held(ExtendedType.WALLET_TO_BANK));
+			loads(tx, tx, settled(tx, "000"));
+			when(repository.settleWalletToBankCredit(any(), any(), any(), any(), any(), any())).thenReturn(1);
+
+			service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "On the bank statement", true,
+					HeldWalletState.BANK_CREDIT_UNCONFIRMED);
+
+			assertThat(auditedSettle()).containsEntry("expectedState", HeldWalletState.BANK_CREDIT_UNCONFIRMED);
+			verify(auditEventPublisher, never()).publishDenied(any(), any(), any());
+		}
+
+		// While the enquiry still asks, "not on the wallet platform" can be true only for now.
+		@Test
+		void aWalletLineTheJobIsStillCheckingCannotBeSettledByHand() {
+			Transaction tx = held(ExtendedType.BANK_TO_WALLET);
+			tx.setReconciliationAttempts(3);
+			loads(tx);
+			when(serviceConfig.isWalletOutcomeEnquiryEnabled()).thenReturn(true);
+			when(serviceConfig.getWalletOutcomeEnquiryMaxAttempts()).thenReturn(45);
+
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED,
+					"Not on the wallet platform", true, HeldWalletState.WALLET_CREDIT_UNCONFIRMED))
+					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
+					.hasMessage("This payment is still being checked automatically. It can be settled here once "
+							+ "those checks stop.");
+
+			verify(repository, never()).settleHeldBankToWallet(any(), any(), any(), any(), any());
+			verifyNoInteractions(safTransactionService, auditEventPublisher);
+		}
+
+		@Test
+		void theQueueMarksTheWalletLinesTheJobIsStillChecking() {
+			Transaction checked = held(ExtendedType.BANK_TO_WALLET);
+			checked.setReconciliationAttempts(3);
+			Transaction pastCap = held(ExtendedType.BANK_TO_WALLET);
+			pastCap.setReconciliationAttempts(45);
+			Transaction noConsent = held(ExtendedType.BANK_TO_WALLET);
+			noConsent.setUpstreamReference(null);
+			Transaction claimedCredit = claimed(held(ExtendedType.WALLET_TO_BANK));
+			Transaction debitQuestion = held(ExtendedType.WALLET_TO_BANK);
+			when(repository.findHeldPayments(any())).thenReturn(new org.springframework.data.domain.PageImpl<>(
+					List.of(checked, pastCap, noConsent, claimedCredit, debitQuestion)));
+			when(serviceConfig.isWalletOutcomeEnquiryEnabled()).thenReturn(true);
+			when(serviceConfig.getWalletOutcomeEnquiryMaxAttempts()).thenReturn(45);
+
+			var page = service.getHeldWalletTransfers(org.springframework.data.domain.PageRequest.of(0, 10));
+
+			assertThat(page.getContent()).extracting(dto -> dto.isCheckingAutomatically())
+					.containsExactly(true, false, false, false, true);
+		}
+
+		@Test
+		void withTheWalletEnquiryOffNoWalletLineIsBeingChecked() {
+			Transaction tx = held(ExtendedType.BANK_TO_WALLET);
+			when(repository.findHeldPayments(any())).thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(tx)));
+
+			var page = service.getHeldWalletTransfers(org.springframework.data.domain.PageRequest.of(0, 10));
+
+			assertThat(page.getContent().get(0).isCheckingAutomatically()).isFalse();
+		}
+
+		// A receipt settled by back office is the CLIENT's: named after the client, never the bank, and the
+		// officer is not copied on the customer's email.
+		@Test
+		void aHandSettledReceiptNamesTheClientAndDoesNotCopyTheOfficer() {
+			MockSecurityContext.setCurrentUser(officer("officer@bank.example", "bank-participant"));
+			Transaction tx = claimed(held(ExtendedType.WALLET_TO_BANK));
+			loads(tx, tx, settled(tx, "000"));
+			when(repository.settleWalletToBankCredit(any(), any(), any(), any(), any(), any())).thenReturn(1);
+			stubReceiptRecipients();
+
+			service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "On the bank statement", true,
+					HeldWalletState.BANK_CREDIT_UNCONFIRMED);
+
+			var cc = ArgumentCaptor.forClass(String[].class);
+			var subject = ArgumentCaptor.forClass(String.class);
+			verify(notificationService).sendEmail(eq(new String[]{"initiator@client.example"}), cc.capture(), any(),
+					subject.capture(), any(), any(), any());
+			assertThat(cc.getValue()).doesNotContain("officer@bank.example");
+			assertThat(subject.getValue()).endsWith("| Acme Holdings").doesNotContain("Bank Of Innbucks");
+		}
+
+		@Test
+		void anApproverOfTheSameClientIsStillCopiedOnTheReceipt() {
+			MockSecurityContext.setCurrentUser(officer("approver@client.example", TestFixtures.CLIENT_ID));
+			Transaction tx = held(ExtendedType.BANK_TO_WALLET);
+			loads(tx, settled(tx, "000"));
+			when(repository.settleHeldBankToWallet(any(), any(), any(), any(), any())).thenReturn(1);
+			stubReceiptRecipients();
+
+			service.settleHeldWalletLeg(tx.getId(), WalletLegVerdict.PAID, CONSENT, null);
+
+			var cc = ArgumentCaptor.forClass(String[].class);
+			verify(notificationService).sendEmail(eq(new String[]{"initiator@client.example"}), cc.capture(), any(),
+					any(), any(), any(), any());
+			assertThat(cc.getValue()).contains("approver@client.example");
+		}
+
+		private zw.co.innbucks.online.banking.domain.model.AuthenticatedUser officer(String email, String participantId) {
+			var user = TestFixtures.authenticatedUser();
+			user.setEmail(email);
+			user.setParticipantId(participantId);
+			user.setParticipantName("Bank Of Innbucks");
+			return user;
+		}
+
+		private void stubReceiptRecipients() {
+			var initiator = TestFixtures.user();
+			initiator.setEmail("initiator@client.example");
+			when(userService.get(TestFixtures.USER_ID)).thenReturn(Optional.of(initiator));
+			Participant client = new Participant();
+			client.setName("Acme Holdings");
+			when(participantService.get(TestFixtures.CLIENT_ID)).thenReturn(Optional.of(client));
 		}
 
 		@Test
@@ -1491,9 +1730,29 @@ class TransactionServiceImplTest {
 			assertThat(result.getDebitReference()).isNull();
 		}
 
+		// 096 is the aggregator's "outcome unknown" (its own debit call may have timed out with the money moved):
+		// held exactly as a 009, so the enquiry, not the customer, finds out what happened.
+		@Test
+		void anOutcomeUnknownAnswerIsHeldAsAnInProgressOne() {
+			Transaction tx = approved();
+			when(utilityAggregatorClient.postTransaction(any())).thenReturn(TransactionDto.builder()
+					.responseCode("096").responseDescription("System error").upstreamReference("DEBIT-REF-1").build());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(result.getResponseCode()).as("the one held predicate's code").isEqualTo("009");
+			assertThat(result.getResponseDescription()).isEqualTo("Request is still being processed");
+			assertThat(result.getDebitReference()).isEqualTo("DEBIT-REF-1");
+			assertThat(result.getUpstreamReference()).as("the receipt the customer sees").isNull();
+			assertThat(zw.co.innbucks.online.banking.util.UtilityPaymentOutcome.isHeld(result)).isTrue();
+			verifyNoInteractions(notificationService);
+			verify(auditEventPublisher, never()).publish(any(AuditEvent.class));
+		}
+
 		// Every other answer is stored exactly as before holds existed.
 		@org.junit.jupiter.params.ParameterizedTest
-		@org.junit.jupiter.params.provider.ValueSource(strings = {"096", "09", "025", "051"})
+		@org.junit.jupiter.params.provider.ValueSource(strings = {"09", "025", "051"})
 		void anyOtherAnswerFinishesAsBefore(String code) {
 			Transaction tx = approved();
 			when(utilityAggregatorClient.postTransaction(any())).thenReturn(TransactionDto.builder()
@@ -1641,6 +1900,17 @@ class TransactionServiceImplTest {
 			verifyNoInteractions(repository, auditEventPublisher);
 		}
 
+		// The retired "no record" answer cannot be told from "not saved yet": no verdict, so nothing is written.
+		@Test
+		void aRetired004AnswerLeavesThePaymentHeldAndWritesNothing() {
+			Transaction tx = held();
+			when(utilityAggregatorClient.postTransaction(any())).thenReturn(answer("004", "Invalid transaction", null));
+
+			assertThat(service.reconcileHeldUtilityPayment(tx)).isEmpty();
+
+			verifyNoInteractions(repository, auditEventPublisher, notificationService);
+		}
+
 		// The aggregator's stored "unknown" will not change by itself: one more enquiry, then the cap.
 		@Test
 		void outcomeUnknownLeavesExactlyOneMoreEnquiry() {
@@ -1691,7 +1961,7 @@ class TransactionServiceImplTest {
 			when(repository.settleHeldUtilityPayment(eq(tx.getId()), eq(TranStatus.COMPLETED), eq("000"),
 					eq("Approved or completed successfully"), any(), any())).thenReturn(1);
 
-			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "Seen at the provider", true);
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "Seen at the provider", true, HeldWalletState.UTILITY_PAYMENT_UNCONFIRMED);
 
 			assertThat(result.getState()).isNull();
 			assertThat(result.getResponseCode()).isEqualTo("000");
@@ -1712,7 +1982,7 @@ class TransactionServiceImplTest {
 			when(repository.settleHeldUtilityPayment(eq(tx.getId()), eq(TranStatus.COMPLETED), eq("006"),
 					eq("Unexpected error occurred processing request"), any(), any())).thenReturn(1);
 
-			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED, "Not at the provider", true);
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED, "Not at the provider", true, HeldWalletState.UTILITY_PAYMENT_UNCONFIRMED);
 
 			assertThat(result.getResponseCode()).isEqualTo("006");
 			verifyAudited(AuditAction.TRANSACTION_FAILED);
@@ -1725,10 +1995,59 @@ class TransactionServiceImplTest {
 			Transaction tx = held();
 			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
 
-			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "checked", false))
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "checked", false, HeldWalletState.UTILITY_PAYMENT_UNCONFIRMED))
 					.isInstanceOf(ValidationException.class)
 					.hasMessageContaining("provider");
 			verify(repository, never()).settleHeldUtilityPayment(any(), any(), any(), any(), any(), any());
+		}
+
+		// The officer's "not at the provider" is true only for now while the enquiry still asks: a customer told
+		// it failed pays again, and the enquiry then finds the first payment made.
+		@Test
+		void aPaymentTheJobIsStillCheckingCannotBeSettledByHand() {
+			Transaction tx = held();
+			tx.setReconciliationAttempts(3);
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(serviceConfig.isUtilityOutcomeEnquiryEnabled()).thenReturn(true);
+			when(serviceConfig.getUtilityOutcomeEnquiryMaxAttempts()).thenReturn(MAX);
+
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED,
+					"Not at the provider", true, HeldWalletState.UTILITY_PAYMENT_UNCONFIRMED))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("still being checked automatically");
+
+			verify(repository, never()).settleHeldUtilityPayment(any(), any(), any(), any(), any(), any());
+			verifyNoInteractions(auditEventPublisher);
+		}
+
+		@Test
+		void theQueueMarksThePaymentsTheJobIsStillChecking() {
+			Transaction checked = held();
+			checked.setReconciliationAttempts(3);
+			Transaction atCap = held();
+			atCap.setReconciliationAttempts(MAX);
+			when(repository.findHeldPayments(any()))
+					.thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(checked, atCap)));
+			when(serviceConfig.isUtilityOutcomeEnquiryEnabled()).thenReturn(true);
+			when(serviceConfig.getUtilityOutcomeEnquiryMaxAttempts()).thenReturn(MAX);
+
+			var page = service.getHeldWalletTransfers(org.springframework.data.domain.PageRequest.of(0, 10));
+
+			assertThat(page.getContent()).extracting(dto -> dto.isCheckingAutomatically()).containsExactly(true, false);
+		}
+
+		@Test
+		void withTheUtilityEnquiryOffAPaymentIsTheOfficersToSettle() {
+			Transaction tx = held();
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx),
+					Optional.of(settled(tx, TranStatus.COMPLETED, "006")));
+			when(repository.settleHeldUtilityPayment(any(), any(), any(), any(), any(), any())).thenReturn(1);
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED, "Not at the provider",
+					true, HeldWalletState.UTILITY_PAYMENT_UNCONFIRMED);
+
+			assertThat(result.getResponseCode()).isEqualTo("006");
+			assertThat(result.isCheckingAutomatically()).isFalse();
 		}
 
 		@Test

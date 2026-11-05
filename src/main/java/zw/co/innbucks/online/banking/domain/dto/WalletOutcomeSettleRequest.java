@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import zw.co.innbucks.online.banking.util.HeldWalletState;
 import zw.co.innbucks.online.banking.util.WalletLegVerdict;
 
 @Data
@@ -29,4 +30,11 @@ public class WalletOutcomeSettleRequest {
 	 * the bank for a claimed bank credit). The service, not the caller, enforces it.
 	 */
 	private boolean verified;
+
+	/**
+	 * The state the officer was shown, and so checked. The service refuses the settle when the payment has moved
+	 * on since (the job or a colleague), or a verdict on the wallet debit would be applied to the bank credit.
+	 */
+	@NotNull(message = "Reload the payment and check it again")
+	private HeldWalletState expectedState;
 }

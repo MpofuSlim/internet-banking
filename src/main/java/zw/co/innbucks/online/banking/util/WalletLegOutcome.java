@@ -42,8 +42,17 @@ public final class WalletLegOutcome {
 	public static final String IN_PROGRESS_CODE = "009";
 
 	/**
-	 * Did the wallet platform answer "still being processed"? Two-character {@code "09"} (a
-	 * missing-configuration answer) and {@code "096"} are definitive answers, not this.
+	 * The bank-credit description this side writes with credit code {@link #IN_PROGRESS_CODE} when it has sent
+	 * (or is about to send) a wallet-to-bank's bank credit and has no answer. It is what tells our own mark from
+	 * the bank answering "009" itself, which is an ordinary answer. The repository's claim writes the same text.
+	 */
+	public static final String BANK_CREDIT_IN_PROGRESS_DESCRIPTION = "Bank credit in progress";
+
+	/**
+	 * Did the wallet platform answer "still being processed"? Only three-character {@code "009"}, and only from
+	 * a wallet platform build that has moved its missing-configuration answer off it: before that build,
+	 * "still being processed" is {@code "002"} (not held) and {@code "009"} means missing configuration — which
+	 * this would hold. {@code "096"} is a definitive answer, not this.
 	 */
 	public static boolean isInProgress(String responseCode) {
 		return IN_PROGRESS_CODE.equals(responseCode);

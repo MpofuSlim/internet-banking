@@ -19,6 +19,11 @@ feature. Release, in this order (online-banking calls the other two at runtime):
 
 No new deploy SQL. The three 1.1.6 scripts (§1a) are already applied.
 
+⚠️ **"Never received" is now `025`.** The reconciliation poller fails a send the switch never received only on
+`025`; a `004` is asked again. Deploy zimswitch-integration's `025` change **first or together with**
+online-banking: against a zimswitch that still answers `004`, a never-received send polls to the attempt cap
+(§4, ~48 h) and is parked for back office instead of failing.
+
 **Flag:** `ZIPIT_ENABLED` — Admin → System Settings. Runtime toggle, **no restart**. Absent or off ⇒ ZIPIT is
 invisible (no sidebar link, `/transfer/zipit` redirects to the dashboard, ZIPIT is dropped from batch and
 standing-order type lists, and a forged POST is refused server-side).

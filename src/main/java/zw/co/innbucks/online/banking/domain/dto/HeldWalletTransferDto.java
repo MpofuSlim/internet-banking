@@ -50,8 +50,13 @@ public class HeldWalletTransferDto {
 	 * automatically (bulk debit reversals are disabled) — the officer must be told before choosing.
 	 */
 	private boolean         bulkDebit;
+	/**
+	 * The enquiry job is still asking about it: no hand settle until it stops, or an officer can decline a
+	 * payment that the job then finds was made.
+	 */
+	private boolean         checkingAutomatically;
 
-	public static HeldWalletTransferDto from(Transaction line, String clientName) {
+	public static HeldWalletTransferDto from(Transaction line, String clientName, boolean checkingAutomatically) {
 		var state = HeldWalletState.of(line);
 		return HeldWalletTransferDto.builder()
 				.id(line.getId())
@@ -72,6 +77,7 @@ public class HeldWalletTransferDto {
 				.stateLabel(state == null ? null : state.getLabel())
 				.enquiryAttempts(line.getReconciliationAttempts())
 				.bulkDebit(DebitMode.BULK == line.getDebitMode())
+				.checkingAutomatically(checkingAutomatically)
 				.build();
 	}
 }

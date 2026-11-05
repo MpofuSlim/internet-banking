@@ -23,12 +23,26 @@ class UtilityPaymentOutcomeTest {
 		assertThat(UtilityPaymentOutcome.isHeld(payment(TranType.UTILITY, TranStatus.PROCESSING, "009"))).isTrue();
 	}
 
-	// Only three-char "009": "096" (the aggregator's stored unknown) and "09" are answers, not a hold.
+	// Only a stored three-char "009" is the hold: the dispatch writes "009" for every answer that holds.
 	@ParameterizedTest
 	@NullAndEmptySource
 	@ValueSource(strings = {"09", "096", "000", "025", "006"})
 	void anyOtherCodeIsNotHeld(String code) {
 		assertThat(UtilityPaymentOutcome.isHeld(payment(TranType.UTILITY, TranStatus.PROCESSING, code))).isFalse();
+	}
+
+	// "096" is the aggregator not knowing, so it holds the payment as "009" does; every other answer is final.
+	@ParameterizedTest
+	@ValueSource(strings = {"009", "096"})
+	void anUnknownOutcomeAtDispatchHolds(String code) {
+		assertThat(UtilityPaymentOutcome.holdsOnDispatch(code)).isTrue();
+	}
+
+	@ParameterizedTest
+	@NullAndEmptySource
+	@ValueSource(strings = {"09", "000", "025", "006", "004"})
+	void anyOtherAnswerAtDispatchIsFinal(String code) {
+		assertThat(UtilityPaymentOutcome.holdsOnDispatch(code)).isFalse();
 	}
 
 	@Test
