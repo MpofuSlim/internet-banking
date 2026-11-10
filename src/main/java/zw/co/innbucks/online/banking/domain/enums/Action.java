@@ -21,5 +21,9 @@ public enum Action {
 	CLIENT_MAINTENANCE,
 	/** A corporate nominating its own ZIMRA TIN and tax-paying accounts. Self-service: the engine forces it
 	 *  to SIMPLE whatever the participant's AuthType, and only the initiator may confirm it. */
-	ZIMRA_REGISTRATION
+	ZIMRA_REGISTRATION,
+	/** The bank paying its OWN ZIMRA domestic tax from the back office. A Transaction like any other, but
+	 *  under its own action so the engine answers to ZIMRA_TAX_PAY_INITIATE / _APPROVE instead of the
+	 *  transfer pair every teller holds. Chosen inside TransactionServiceImpl.initiate, never by a caller. */
+	BANK_TAX_PAYMENT
 }

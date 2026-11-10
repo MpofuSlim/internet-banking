@@ -105,7 +105,7 @@ public class TokenServiceImpl implements TokenService {
 						STANDING_ORDER, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, STP_MESSAGE_RESUBMIT,
 						STP_MESSAGE_REPAIR, STP_MESSAGE_REPROCESS, INVOICE_DISCOUNTING,
 						INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION, CLIENT_ONBOARDING, CLIENT_MAINTENANCE,
-						ZIMRA_REGISTRATION -> {
+						ZIMRA_REGISTRATION, BANK_TAX_PAYMENT -> {
 					switch (deliveryChannel) {
 						case EMAIL -> {
 							var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,

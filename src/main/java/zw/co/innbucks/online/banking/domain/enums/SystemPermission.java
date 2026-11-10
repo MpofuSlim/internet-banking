@@ -109,6 +109,10 @@ public enum SystemPermission {
 	// ----- back office: ZIMRA -----
 	ZIMRA_VIEW("View ZIMRA payments", BACK_OFFICE, "ZIMRA"),
 	ZIMRA_PROCESS("Process ZIMRA payments", BACK_OFFICE, "ZIMRA"),
+	// The bank's OWN tax, not a customer's. Deliberately not ZIMRA_VIEW / ZIMRA_PROCESS: those open the
+	// front-counter lookups and are already held by tellers, so reusing them would hand out money movement.
+	ZIMRA_TAX_PAY_INITIATE("Register the bank's ZIMRA tax accounts and capture the bank's tax payments", BACK_OFFICE, "ZIMRA"),
+	ZIMRA_TAX_PAY_APPROVE("Approve or reject the bank's ZIMRA tax payments", BACK_OFFICE, "ZIMRA"),
 
 	// ----- back office: approval tiers -----
 	APPROVAL_TIERS_VIEW("View approval tiers and their audit log", BACK_OFFICE, "Approval tiers"),

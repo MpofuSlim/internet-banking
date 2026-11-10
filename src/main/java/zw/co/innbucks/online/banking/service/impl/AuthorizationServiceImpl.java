@@ -97,7 +97,10 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				// A ZIMRA registration changes which accounts may pay the company's tax, so it answers to
 				// the same initiator gate as a transfer — an approve-only user must be refused on a
 				// direct POST, and without this line the gate below never runs for it.
-				|| Action.ZIMRA_REGISTRATION == actionRequest.getAction())) {
+				|| Action.ZIMRA_REGISTRATION == actionRequest.getAction()
+				// The bank's own tax payment: without this line the maker gate below never runs for it and a
+				// transfer-only teller could queue one.
+				|| Action.BANK_TAX_PAYMENT == actionRequest.getAction())) {
 			// INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION is deliberately NOT listed: nobody initiates it from
 			// a request. The service queues it in-process, in the supplier's FINAL approver's session, when
 			// that leg completes — and that approver need not hold INITIATE_TRANSACTION (an approve-only
@@ -388,16 +391,29 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 							.build();
 				}
 			}
-			// Self-service, so the client's INITIATOR (isClientApprover is initiate-based for it) and
-			// nobody else — not the company's approvers, not a colleague with the same permission, and
-			// never back office. Kept out of the TRANSACTION arm above, which admits back office approvers.
+			// Self-service: decided by its INITIATOR and nobody else, client or bank. For a corporate that
+			// is the user holding the client initiate permission (isClientApprover is initiate-based for
+			// it); for the bank's own registration it is the holder of the bank-tax initiate permission.
+			// Never the company's approvers, a colleague with the same permission, or a second officer.
+			// Kept out of the TRANSACTION arm above, which admits anyone holding an approve permission.
 			case ZIMRA_REGISTRATION -> {
-				if (!isClientApprover || !isInitiatorActing(queuedAction)) {
+				boolean mayDecide = isClientApprover || isBackOfficeApprover;
+				if (!mayDecide || !isInitiatorActing(queuedAction)) {
 					return ActionResponseDto.builder()
 							.responseCode(ResponseCodes.FORBIDDEN)
-							.responseDescription(isClientApprover
+							.responseDescription(mayDecide
 									? SELF_SERVICE_INITIATOR_ONLY_ERROR
 									: "User unauthorized for requested action")
+							.build();
+				}
+			}
+			// Back office only, on its own permission. Not folded into the TRANSACTION arm: that one
+			// admits client approvers, and a corporate's approver has no say over the bank's tax.
+			case BANK_TAX_PAYMENT -> {
+				if (!isBackOfficeApprover) {
+					return ActionResponseDto.builder()
+							.responseCode(ResponseCodes.FORBIDDEN)
+							.responseDescription("User unauthorized for requested action")
 							.build();
 				}
 			}
@@ -761,6 +777,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case STP_MESSAGE_REPROCESS -> SystemPermission.STP_MESSAGE_REPROCESS_INITIATE;
 			case CLIENT_ONBOARDING -> SystemPermission.ONBOARDING_INITIATE;
 			case CLIENT_MAINTENANCE -> SystemPermission.CLIENT_MAINTAIN_INITIATE;
+			case ZIMRA_REGISTRATION, BANK_TAX_PAYMENT -> SystemPermission.ZIMRA_TAX_PAY_INITIATE;
 			default -> null;
 		});
 	}
@@ -775,6 +792,10 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case STP_MESSAGE_REPROCESS -> SystemPermission.STP_MESSAGE_REPROCESS_APPROVE;
 			case CLIENT_ONBOARDING -> SystemPermission.ONBOARDING_APPROVE;
 			case CLIENT_MAINTENANCE -> SystemPermission.CLIENT_MAINTAIN_APPROVE;
+			// Self-service: the person who captured the bank's registration confirms it, so the capture
+			// authority is the deciding one too (the client side says the same in isClientApprover).
+			case ZIMRA_REGISTRATION -> SystemPermission.ZIMRA_TAX_PAY_INITIATE;
+			case BANK_TAX_PAYMENT -> SystemPermission.ZIMRA_TAX_PAY_APPROVE;
 			default -> null;
 		});
 	}
@@ -873,7 +894,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		return action == Action.ADD_CLIENT_ACCOUNT || action == Action.REMOVE_CLIENT_ACCOUNT
 				|| action == Action.STP_MESSAGE_RESUBMIT || action == Action.STP_MESSAGE_REPAIR
 				|| action == Action.STP_MESSAGE_REPROCESS
-				|| action == Action.CLIENT_ONBOARDING || action == Action.CLIENT_MAINTENANCE;
+				|| action == Action.CLIENT_ONBOARDING || action == Action.CLIENT_MAINTENANCE
+				|| action == Action.BANK_TAX_PAYMENT;
 	}
 
 	// Look up the current user's prior FINALISED decision on this action. Used for the "user has

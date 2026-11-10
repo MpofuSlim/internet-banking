@@ -139,7 +139,8 @@ class TokenServiceImplTest {
 		// Each must now deliver over its channel like TRANSACTION does.
 		@ParameterizedTest
 		@EnumSource(value = Action.class,
-				names = {"STANDING_ORDER", "ADD_CLIENT_ACCOUNT", "REMOVE_CLIENT_ACCOUNT", "ZIMRA_REGISTRATION"})
+				names = {"STANDING_ORDER", "ADD_CLIENT_ACCOUNT", "REMOVE_CLIENT_ACCOUNT", "ZIMRA_REGISTRATION",
+						"BANK_TAX_PAYMENT"})
 		void newlyWiredActionsDeliverOverEmail(Action action) {
 			QueuedAction qa = queuedAction(action, true);
 			when(serviceConfig.getDefaultTokenExpiry()).thenReturn(10L);

@@ -34,9 +34,15 @@ class SeededRoleTest {
 	 * seeded role would have pre-empted that decision by handing the capability to whoever already held
 	 * the role's name. Granted per person from Admin → Roles instead.
 	 * See docs/db/invoice-discounting-limits-role-grant.sql.
+	 *
+	 * <p>ZIMRA_TAX_PAY_INITIATE / ZIMRA_TAX_PAY_APPROVE — registering the bank's own tax accounts and
+	 * paying the bank's own tax. Finance staff do this, and no seeded role is "finance": riding along
+	 * with Teller or Operations would let the front counter debit the bank's accounts to ZIMRA. Granted
+	 * per person from Admin → Roles, and never both to one person.
 	 */
 	private static final Set<SystemPermission> DELIBERATELY_ADMIN_ONLY =
-			EnumSet.of(SystemPermission.AUDIT_EXPORT, SystemPermission.INVOICE_DISCOUNTING_LIMITS_MANAGE);
+			EnumSet.of(SystemPermission.AUDIT_EXPORT, SystemPermission.INVOICE_DISCOUNTING_LIMITS_MANAGE,
+					SystemPermission.ZIMRA_TAX_PAY_INITIATE, SystemPermission.ZIMRA_TAX_PAY_APPROVE);
 
 	@Test
 	void everyBackOfficePermissionIsGrantableBySomeSeededRole() {

@@ -480,6 +480,237 @@ class AuthorizationServiceImplTest {
 		}
 	}
 
+	/**
+	 * The bank's own ZIMRA tax. Two things ride the engine: the PAYMENT (its own action, so the transfer
+	 * pair every teller holds reaches none of it) and the back-office arm of the self-service
+	 * REGISTRATION (captured and confirmed by the same finance officer, nobody else).
+	 */
+	@Nested
+	@DisplayName("bank tax (payment action + back office registration)")
+	class BankTax {
+
+		private void queueAccepts() {
+			when(systemSettingService.getMaxUserPendingActions()).thenReturn(5);
+			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
+			when(actionService.post(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.BASIC)));
+		}
+
+		private void stubTokenIssue() {
+			AuthToken authToken = org.mockito.Mockito.mock(AuthToken.class);
+			when(authToken.getReference()).thenReturn("REF001");
+			when(tokenService.generateAndSaveToken(any(), any(), anyInt())).thenReturn(authToken);
+		}
+
+		// ----- payment -----
+
+		@Test
+		void transferInitiateHolderCannotQueueABankTaxPayment() {
+			MockSecurityContext.setUserWithPermissions(SystemPermission.TRANSFER_INITIATE);
+
+			ActionResponseDto result = service.initiateAction(
+					TestFixtures.queuedAction(Action.BANK_TAX_PAYMENT, null, TestFixtures.USER_ID),
+					java.math.BigDecimal.TEN, zw.co.innbucks.core.dto.enums.Currency.USD);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			verify(actionService, never()).post(any());
+		}
+
+		@Test
+		void taxInitiateHolderQueuesABankTaxPayment() {
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ZIMRA_TAX_PAY_INITIATE);
+			queueAccepts();
+
+			ActionResponseDto result = service.initiateAction(
+					TestFixtures.queuedAction(Action.BANK_TAX_PAYMENT, null, TestFixtures.USER_ID),
+					java.math.BigDecimal.TEN, zw.co.innbucks.core.dto.enums.Currency.USD);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		@Test
+		void taxInitiateHolderCannotQueueAnOrdinaryTransfer() {
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ZIMRA_TAX_PAY_INITIATE);
+
+			ActionResponseDto result = service.initiateAction(
+					TestFixtures.queuedAction(Action.TRANSACTION, null, TestFixtures.USER_ID),
+					java.math.BigDecimal.TEN, zw.co.innbucks.core.dto.enums.Currency.USD);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			verify(actionService, never()).post(any());
+		}
+
+		@Test
+		void transferApproveHolderIsRefusedTheCodeAndTheDecision() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.BANK_TAX_PAYMENT, AuthType.BASIC, "maker");
+			MockSecurityContext.setUserWithIdAndPermissions("supervisor", SystemPermission.TRANSFER_APPROVE);
+
+			ActionResponseDto code = service.initiateActionApproval(qa);
+			ActionResponseDto decision = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(code.getResponseCode()).isEqualTo("03");
+			assertThat(decision.getResponseCode()).isEqualTo("03");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PENDING);
+			verify(tokenService, never()).generateAndSaveToken(any(), any(), anyInt());
+			verify(actionService, never()).persistEvent(any());
+		}
+
+		@Test
+		void aClientApproverIsRefusedTheCodeAndTheDecision() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.BANK_TAX_PAYMENT, AuthType.BASIC, "maker");
+			MockSecurityContext.setUserWithIdAndPermissions("client-approver",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			// The client approver passes the engine's generic "holds an approve permission" test, so
+			// the code CAN be minted for them; the action's own arm is what refuses the decision.
+			ActionResponseDto decision = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(decision.getResponseCode()).isEqualTo("03");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PENDING);
+			verify(actionService, never()).persistEvent(any());
+		}
+
+		@Test
+		void taxApproveHolderDecidesSomeoneElsesPayment() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.BANK_TAX_PAYMENT, AuthType.BASIC, "maker");
+			MockSecurityContext.setUserWithIdAndPermissions("checker", SystemPermission.ZIMRA_TAX_PAY_APPROVE);
+			stubTokenIssue();
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto code = service.initiateActionApproval(qa);
+			ActionResponseDto decision = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(code.getResponseCode()).isEqualTo("00");
+			assertThat(decision.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+		}
+
+		@Test
+		void theMakerCannotApproveTheirOwnPaymentEvenHoldingBothPermissions() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.BANK_TAX_PAYMENT, AuthType.BASIC, TestFixtures.USER_ID);
+			MockSecurityContext.setUserWithPermissions(
+					SystemPermission.ZIMRA_TAX_PAY_INITIATE, SystemPermission.ZIMRA_TAX_PAY_APPROVE);
+
+			ActionResponseDto code = service.initiateActionApproval(qa);
+			ActionResponseDto decision = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(code.getResponseCode()).isEqualTo("03");
+			assertThat(decision.getResponseCode()).isNotEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PENDING);
+		}
+
+		@Test
+		void taxApproveHolderCannotDecideAnOrdinaryTransfer() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "teller");
+			MockSecurityContext.setUserWithIdAndPermissions("checker", SystemPermission.ZIMRA_TAX_PAY_APPROVE);
+
+			ActionResponseDto code = service.initiateActionApproval(qa);
+			ActionResponseDto decision = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(code.getResponseCode()).isEqualTo("03");
+			assertThat(decision.getResponseCode()).isEqualTo("03");
+		}
+
+		@Test
+		void aCheckerInAnotherDepartmentIsRefused() {
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
+			QueuedAction qa = TestFixtures.queuedAction(Action.BANK_TAX_PAYMENT, AuthType.BASIC, "maker");
+			qa.setGroupId("dept-finance");
+			MockSecurityContext.setUserWithIdAndPermissions("checker", SystemPermission.ZIMRA_TAX_PAY_APPROVE)
+					.setGroupId("dept-operations");
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("department");
+		}
+
+		/** Back office staff hold no client tier seat; without the exemption a TIERED bank profile could never approve one. */
+		@Test
+		void aTieredBackOfficeProfileStillLetsTheCheckerDecide() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.BANK_TAX_PAYMENT, AuthType.TIERED, "maker");
+			qa.setRequiredTier(1);
+			MockSecurityContext.setUserWithIdAndPermissions("checker", SystemPermission.ZIMRA_TAX_PAY_APPROVE);
+			stubTokenIssue();
+
+			ActionResponseDto code = service.initiateActionApproval(qa);
+
+			assertThat(code.getResponseCode()).isEqualTo("00");
+			org.mockito.Mockito.verifyNoInteractions(approvalTierService);
+		}
+
+		// ----- registration, back office arm -----
+
+		@Test
+		void aBackOfficeUserWithoutThePermissionCannotCaptureARegistration() {
+			MockSecurityContext.setUserWithPermissions(SystemPermission.TRANSFER_INITIATE, SystemPermission.ZIMRA_PROCESS);
+
+			ActionResponseDto result = service.initiateAction(
+					TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, null, TestFixtures.USER_ID));
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			verify(actionService, never()).post(any());
+		}
+
+		@ParameterizedTest
+		@org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+		void theFinanceOfficerCapturesAndConfirmsTheirOwnRegistration(boolean segregationOn) {
+			org.mockito.Mockito.lenient().when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(segregationOn);
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ZIMRA_TAX_PAY_INITIATE)
+					.setGroupId("dept-finance");
+			queueAccepts();
+			stubTokenIssue();
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			QueuedAction qa = TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, null, TestFixtures.USER_ID);
+			ActionResponseDto queued = service.initiateAction(qa);
+			ActionResponseDto code = service.initiateActionApproval(qa);
+			ActionResponseDto decision = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(queued.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getAuthType()).isEqualTo(AuthType.SIMPLE);
+			assertThat(qa.getGroupId()).isEqualTo("dept-finance");
+			assertThat(code.getResponseCode()).isEqualTo("00");
+			assertThat(decision.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+		}
+
+		@Test
+		void aSecondFinanceOfficerCannotConfirmSomeoneElsesRegistration() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, AuthType.SIMPLE, "maker");
+			MockSecurityContext.setUserWithIdAndPermissions("colleague", SystemPermission.ZIMRA_TAX_PAY_INITIATE);
+
+			ActionResponseDto code = service.initiateActionApproval(qa);
+			ActionResponseDto decision = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(code.getResponseCode()).isEqualTo("03");
+			assertThat(code.getResponseDescription()).contains("captured this request");
+			assertThat(decision.getResponseCode()).isEqualTo("03");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PENDING);
+		}
+
+		@Test
+		void theTaxApproverHasNoSayOverARegistration() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.ZIMRA_REGISTRATION, AuthType.SIMPLE, TestFixtures.USER_ID);
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ZIMRA_TAX_PAY_APPROVE);
+
+			ActionResponseDto code = service.initiateActionApproval(qa);
+			ActionResponseDto decision = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(code.getResponseCode()).isEqualTo("03");
+			assertThat(decision.getResponseCode()).isEqualTo("03");
+		}
+	}
+
 	@Nested
 	@DisplayName("back office granular permission checks")
 	class BackOfficePermissions {

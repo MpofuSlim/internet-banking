@@ -74,6 +74,10 @@ public final class ApprovalAuditActions {
 		BY_ACTION.put(Action.ZIMRA_REGISTRATION, new Outcomes("ZimraRegistration",
 				AuditAction.ZIMRA_REGISTRATION_CONFIRMED, AuditAction.ZIMRA_REGISTRATION_VERIFIED,
 				AuditAction.ZIMRA_REGISTRATION_CANCELLED));
+		// The bank's own tax payment IS a Transaction (same table, same service), so its decisions are
+		// recorded under the transaction actions and resource type: one spelling per resource.
+		BY_ACTION.put(Action.BANK_TAX_PAYMENT, new Outcomes("Transaction", AuditAction.TRANSACTION_APPROVED,
+				AuditAction.TRANSACTION_VERIFIED, AuditAction.TRANSACTION_REJECTED));
 		// Action.AUTH is the login step-up, not an approvable resource — TokenServiceImpl records it
 		// as MFA_REQUESTED / MFA_VALIDATED / MFA_FAILED. Deliberately absent.
 	}
