@@ -12,7 +12,6 @@ import zw.co.innbucks.core.util.PageUtil;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -68,12 +67,10 @@ public class BackOfficeTransactionApiController {
 		// see every back office transaction.
 		String groupId = WebUtil.isGroupFilterRequired() ? WebUtil.getGroupId() : null;
 
-		Page<Transaction> transactionsPage;
-		if (StringUtils.hasText(search)) {
-			transactionsPage = transactionService.searchClientTransactions(WebUtil.getParticipantId(), groupId, search, pageable);
-		} else {
-			transactionsPage = transactionService.getClientTransactions(WebUtil.getParticipantId(), groupId, pageable);
-		}
+		// Without the bank's own tax payments: they have their own screen and their own approvers, and
+		// here a transfer supervisor would be shown an Approve button that could only refuse them.
+		Page<Transaction> transactionsPage = transactionService.getBackOfficeTransfers(
+				WebUtil.getParticipantId(), groupId, search, pageable);
 
 		DataTableDto<TransactionDto> dataTable = DataTableDto.<TransactionDto>builder()
 				.draw(draw)
@@ -152,8 +149,13 @@ public class BackOfficeTransactionApiController {
 	public ResponseEntity<Resource> downloadConfirmation(@PathVariable String transactionId) {
 
 		// Block cross-department download of another team's confirmation (no-op for admin/support).
-		transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
-				.ifPresent(t -> WebUtil.validateGroupAccess(t.getGroupId()));
+		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId);
+		transaction.ifPresent(t -> WebUtil.validateGroupAccess(t.getGroupId()));
+		// The bank's own tax payment is not a transfer: its confirmation is served from its own screen.
+		if (transaction.filter(transactionService::isBankTaxPayment).isPresent()) {
+			throw new org.springframework.web.server.ResponseStatusException(
+					org.springframework.http.HttpStatus.NOT_FOUND, "Failed to locate requested transaction");
+		}
 		ByteArrayInputStream stream = fileExportService.generateTransactionConfirmation(transactionId);
 		InputStreamResource file = new InputStreamResource(stream);
 		String filename = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());

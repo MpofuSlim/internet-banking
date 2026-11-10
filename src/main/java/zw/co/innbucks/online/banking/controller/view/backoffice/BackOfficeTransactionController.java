@@ -35,6 +35,12 @@ public class BackOfficeTransactionController {
 			return new ModelAndView("redirect:/back-office/transactions");
 		}
 
+		// The bank's own tax payment has its own screen, permissions and approvers. Sent there, a teller
+		// is refused by that screen's rule instead of being shown buttons that cannot work here.
+		if (transactionService.isBankTaxPayment(tranOptional.get())) {
+			return new ModelAndView("redirect:/back-office/bank-tax/payments/" + transactionId);
+		}
+
 		var modelView = new ModelAndView("backoffice/retail/transaction-details");
 		modelView.addObject("transaction", mapper.mapFromDomain(tranOptional.get()));
 

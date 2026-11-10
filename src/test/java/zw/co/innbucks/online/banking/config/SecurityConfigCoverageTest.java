@@ -109,6 +109,66 @@ class SecurityConfigCoverageTest {
 				.isLessThan(positionOf("HttpMethod.GET, \"/back-office/transactions/**\""));
 	}
 
+	/**
+	 * The bank's own ZIMRA tax. Pinned as whole rules: the capture half and the approve half must stay
+	 * separately grantable, and neither may drift onto a permission the front counter already holds.
+	 */
+	@Test
+	void bankTaxSplitsTheMakerFromTheCheckerOnItsOwnPermissions() {
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.POST, \"/api/back-office/bank-tax/registration/**\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ZIMRA_TAX_PAY_INITIATE\")");
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.POST, \"/api/back-office/bank-tax/payments/initiate\", "
+						+ "\"/api/back-office/bank-tax/payments/cancel\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ZIMRA_TAX_PAY_INITIATE\")");
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.POST, \"/api/back-office/bank-tax/payments/initiate/approval\", "
+						+ "\"/api/back-office/bank-tax/payments/approve\", "
+						+ "\"/api/back-office/bank-tax/payments/reject\", "
+						+ "\"/api/back-office/bank-tax/payments/resend-token\", "
+						+ "\"/api/back-office/bank-tax/payments/resendToken/alternateChannel\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ZIMRA_TAX_PAY_APPROVE\")");
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.GET, \"/back-office/bank-tax/registration\", "
+						+ "\"/back-office/bank-tax/payments/new\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ZIMRA_TAX_PAY_INITIATE\")");
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.GET, \"/back-office/bank-tax/**\", \"/api/back-office/bank-tax/**\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ZIMRA_TAX_PAY_INITIATE\", \"ZIMRA_TAX_PAY_APPROVE\")");
+		assertThat(flatSource).contains(
+				".requestMatchers(\"/back-office/bank-tax/**\", \"/api/back-office/bank-tax/**\") "
+						+ ".hasAuthority(\"ROLE_ADMIN\")");
+
+		// Order: every specific rule above the read rule, the read rule above the shut-everything-else
+		// rule, and all of it above the back office backstop.
+		int read = positionOf("HttpMethod.GET, \"/back-office/bank-tax/**\"");
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/bank-tax/registration/**\"")).isLessThan(read);
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/bank-tax/payments/initiate\"")).isLessThan(read);
+		assertThat(positionOf("\"/api/back-office/bank-tax/payments/initiate/approval\"")).isLessThan(read);
+		assertThat(positionOf("HttpMethod.GET, \"/back-office/bank-tax/registration\"")).isLessThan(read);
+		int shut = positionOf(".requestMatchers(\"/back-office/bank-tax/**\"");
+		assertThat(read).isLessThan(shut);
+		assertThat(shut).isLessThan(positionOf("\"/back-office/**\", \"/api/back-office/**\""));
+
+		// Outside the trees the front-counter ZIMRA permissions open.
+		assertThat(source).doesNotContain("/back-office/zimra/bank-tax", "/api/back-office/utility/bank-tax");
+		// And the front-counter permissions open nothing here.
+		int from = positionOf("HttpMethod.POST, \"/api/back-office/bank-tax/registration/**\"");
+		int to = source.indexOf(".hasAuthority(\"ROLE_ADMIN\")", shut);
+		assertThat(source.substring(from, to))
+				.doesNotContain("\"ZIMRA_VIEW\"", "\"ZIMRA_PROCESS\"", "TRANSFER_");
+	}
+
+	/** Finance look an account up before nominating it: the inquiry rule gains that one authority and no other. */
+	@Test
+	void accountInquiryAlsoServesTheBankTaxRegistrationAndNothingElseNew() {
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.GET, \"/api/back-office/accounts/*/details\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"TRANSFER_INITIATE\", \"CORPORATE_ACCOUNTS_VIEW\", "
+						+ "\"ZIMRA_TAX_PAY_INITIATE\")");
+	}
+
 	@Test
 	void rtgsHolidayCalendarSplitsViewFromManage() {
 		assertRule("HttpMethod.GET, \"/back-office/stp/holidays\"", "RTGS_HOLIDAYS_VIEW");
