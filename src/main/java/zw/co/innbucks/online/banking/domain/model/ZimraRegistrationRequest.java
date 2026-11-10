@@ -78,6 +78,15 @@ public class ZimraRegistrationRequest extends AbstractEntity {
 	@Column(columnDefinition = "text")
 	private String                  previousAccountsSummary;
 
+	/**
+	 * Back-office captures only: the accounts as the server's inquiry described them (JSON list of
+	 * {@code ZimraCapturedAccountDto}). The bank's accounts become linked rows only when ZIMRA accepts the
+	 * registration, so until then this is the one place that says which accounts, and whose, were asked
+	 * for. Null on every client capture, which is also how the two channels are told apart afterwards.
+	 */
+	@Column(columnDefinition = "text")
+	private String                  capturedAccounts;
+
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
 	private ZimraRegistrationStatus status;

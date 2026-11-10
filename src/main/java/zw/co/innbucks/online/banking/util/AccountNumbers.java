@@ -61,6 +61,18 @@ public final class AccountNumbers {
 	}
 
 	/**
+	 * Whether the number is a general-ledger account rather than a customer account. Core banking
+	 * (bankers-realm-integration) decides this by length alone, exactly six characters, and this mirrors
+	 * it: a GL has no branch of its own, so the branch must travel with the posting.
+	 */
+	public static boolean isGeneralLedger(String account) {
+
+		return account != null && account.trim().length() == GENERAL_LEDGER_LENGTH;
+	}
+
+	private static final int GENERAL_LEDGER_LENGTH = 6;
+
+	/**
 	 * The value with every repair a spreadsheet's damage allows: visible and invisible spacing removed
 	 * (NBSP and zero-width characters included — the receiving bank only rejects those after approval),
 	 * a leading text marker dropped, and a trailing ".00" cut off a whole number. The result is what the

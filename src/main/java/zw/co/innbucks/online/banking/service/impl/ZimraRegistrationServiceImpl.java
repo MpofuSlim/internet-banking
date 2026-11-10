@@ -12,7 +12,11 @@ import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.audit.AuditJson;
+import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.ZimraCapturedAccountDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ZimraRegistrationCaptureDto;
@@ -36,25 +40,37 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
+import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.service.UtilityService;
 import zw.co.innbucks.online.banking.service.ZimraRegistrationService;
+import zw.co.innbucks.online.banking.util.AccountNumbers;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * The corporate's own ZIMRA registration. Modelled on the beneficiary flow for the capture (SIMPLE branch →
+ * The ZIMRA registration, for a corporate and for the bank itself. Modelled on the beneficiary flow for the capture (SIMPLE branch →
  * {@code initiateActionApproval}) and on the client dual-control service for the confirmation: the remote
  * SIGN_UP runs OUTSIDE any transaction of ours, and the local records move only on ZIMRA's {@code 000}.
+ *
+ * <p>Two channels, one flow. A corporate picks from accounts back office linked for it. The bank's finance
+ * staff register the back-office participant itself, and that participant has no linked accounts to pick
+ * from: they enter account numbers, the server inquires each one, and the rows are created only when ZIMRA
+ * accepts the set. The channel is the SESSION participant's type and nothing a request can say; everything
+ * else (one in flight, supersede, the initiator's own confirmation, the outcome handling) is shared.
  */
 @Slf4j
 @Service
@@ -76,6 +92,9 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 	private static final String UPSTREAM_UNKNOWN_CODE = "096";
 	private static final String BILL_DETAILS          = "BILL_DETAILS";
 	private static final String NONE                  = "none";
+	private static final String CHANNEL_CLIENT        = "CLIENT";
+	private static final String CHANNEL_BACK_OFFICE   = "BACK_OFFICE";
+	private static final String WALLET                = "WALLET";
 
 	private final ZimraRegistrationRequestRepository repository;
 	private final ParticipantService                 participantService;
@@ -88,6 +107,8 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 	private final ClientFeatureService               clientFeatureService;
 	private final AuditEventPublisher                auditEventPublisher;
 	private final TransactionTemplate                transactionTemplate;
+	private final TransactionService                 transactionService;
+	private final SystemSettingService               systemSettingService;
 
 	public ZimraRegistrationServiceImpl(ZimraRegistrationRequestRepository repository,
 	                                    ParticipantService participantService,
@@ -99,7 +120,9 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 	                                    ApprovalDelegator approvalDelegator,
 	                                    ClientFeatureService clientFeatureService,
 	                                    AuditEventPublisher auditEventPublisher,
-	                                    TransactionTemplate transactionTemplate) {
+	                                    TransactionTemplate transactionTemplate,
+	                                    TransactionService transactionService,
+	                                    SystemSettingService systemSettingService) {
 
 		this.repository = repository;
 		this.participantService = participantService;
@@ -112,6 +135,8 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 		this.clientFeatureService = clientFeatureService;
 		this.auditEventPublisher = auditEventPublisher;
 		this.transactionTemplate = transactionTemplate;
+		this.transactionService = transactionService;
+		this.systemSettingService = systemSettingService;
 	}
 
 	@Override
@@ -147,16 +172,26 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 		}
 
 		var tin = requireTin(capture.getTin());
-		var selected = resolveSelection(participantId, capture.getAccountIds(), participant, capture);
+		var bankChannel = isBankChannel(participant);
+		refuseCrossedChannel(participant, capture, bankChannel);
 
 		var registered = clientAccountRepository.findAllByParticipantIdAndZimraTaxAccountTrue(participantId);
-		var registeredIds = registered.stream().map(ClientAccount::getId).collect(Collectors.toSet());
-		var selectedIds = selected.stream().map(ClientAccount::getId).collect(Collectors.toSet());
-
 		var currentTin = trimOrNull(participant.getTin());
 		var tinChanged = !tin.equals(currentTin);
 
-		if (!tinChanged && registeredIds.equals(selectedIds)) {
+		// The client picks linked rows by id; the bank enters numbers the server then inquires.
+		List<ClientAccount> selected = List.of();
+		List<ZimraCapturedAccountDto> captured = List.of();
+		boolean sameSet;
+		if (bankChannel) {
+			captured = resolveBankSelection(participant, capture);
+			sameSet = branchByNumber(captured).equals(branchByNumber(registered));
+		} else {
+			selected = resolveSelection(participantId, capture.getAccountIds(), participant, capture);
+			sameSet = idsOf(registered).equals(idsOf(selected));
+		}
+
+		if (!tinChanged && sameSet) {
 			auditDenied(NO_CHANGES_MESSAGE, captureDetails(participant, capture));
 			throw new ValidationException(NO_CHANGES_MESSAGE);
 		}
@@ -185,10 +220,14 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 				.tin(tin)
 				.previousTin(currentTin)
 				.taxpayerName(taxpayerName)
-				.accountIds(selected.stream().map(ClientAccount::getId).toList())
+				// Bank channel: only the entered accounts that are ALREADY rows have an id yet; the rest
+				// get theirs when ZIMRA accepts the set, and the list is rewritten then.
+				.accountIds(bankChannel ? alreadyLinkedIds(participantId, captured)
+						: selected.stream().map(ClientAccount::getId).toList())
 				.previousAccountIds(registered.stream().map(ClientAccount::getId).toList())
-				.accountsSummary(summarise(selected))
-				.previousAccountsSummary(summarise(registered))
+				.accountsSummary(bankChannel ? summariseCaptured(captured) : summarise(selected))
+				.previousAccountsSummary(bankChannel ? summariseWithHolder(registered) : summarise(registered))
+				.capturedAccounts(bankChannel ? AuditJson.toJson(captured) : null)
 				.status(ZimraRegistrationStatus.INITIATED)
 				.initiatedBy(WebUtil.getUserId())
 				.initiatorName(WebUtil.getUserFullName())
@@ -302,14 +341,24 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 	 * The three gates, in order: the feature matrix (the TYPE-level switch, and the only gate there is once
 	 * clients register themselves), corporate only (individuals pay customs, which needs no registration),
 	 * and the initiate permission (the same authority a payment needs).
+	 *
+	 * <p>The bank registering itself answers to ONE gate, the bank-tax capture permission: the feature
+	 * matrix is for client-facing capabilities and says yes to the back-office participant by design, so
+	 * this check is the whole control here and must not rely on the URL rule in front of it.
 	 */
 	private Optional<String> eligibilityRefusal(Participant participant) {
 
+		if (isBankChannel(participant)) {
+			return WebUtil.hasPermission(String.valueOf(SystemPermission.ZIMRA_TAX_PAY_INITIATE))
+					|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN))
+					? Optional.empty()
+					: Optional.of("You do not have permission to register the bank's ZIMRA tax accounts");
+		}
 		if (!clientFeatureService.isEnabled(ClientFeature.ZIMRA_DOMESTIC_TAX, participant)) {
 			return Optional.of("ZIMRA domestic tax is not available on your profile");
 		}
 		if (ParticipantType.CORPORATE != participant.getParticipantType()) {
-			return Optional.of("ZIMRA tax registration is available to corporate clients only");
+			return Optional.of("ZIMRA tax registration is available to corporate clients and the bank only");
 		}
 		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
 				|| !WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
@@ -357,6 +406,251 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 			throw new ValidationException(reason);
 		}
 		return selected;
+	}
+
+	// ---------------------------------------------------------------------------------------------
+	// the bank's own registration (back-office participant)
+	// ---------------------------------------------------------------------------------------------
+
+	private static boolean isBankChannel(Participant participant) {
+
+		return ParticipantType.BACK_OFFICE == participant.getParticipantType();
+	}
+
+	/**
+	 * Each channel has its own way of naming accounts and may not borrow the other's: ids would let the
+	 * back office nominate a row nobody inquired, and numbers would let a client nominate an account
+	 * back office never linked for it.
+	 */
+	@SneakyThrows
+	private void refuseCrossedChannel(Participant participant, ZimraRegistrationCaptureDto capture, boolean bankChannel) {
+
+		var carriesIds = capture.getAccountIds() != null && !capture.getAccountIds().isEmpty();
+		var carriesNumbers = capture.getAccounts() != null && !capture.getAccounts().isEmpty();
+		if (bankChannel ? carriesIds : carriesNumbers) {
+			var reason = bankChannel
+					? "Enter the bank's account numbers; accounts cannot be selected by id here"
+					: "Select from your linked accounts; account numbers cannot be entered here";
+			auditDenied(reason, captureDetails(participant, capture));
+			throw new ValidationException(reason);
+		}
+	}
+
+	/**
+	 * The entered numbers, each described by the SERVER's inquiry. Nothing the browser said about an
+	 * account survives except its number and the branch chosen for it; an account the inquiry does not
+	 * vouch for is refused, not skipped.
+	 */
+	@SneakyThrows
+	private List<ZimraCapturedAccountDto> resolveBankSelection(Participant participant,
+	                                                           ZimraRegistrationCaptureDto capture) {
+
+		Map<String, String> branchByNumber = new LinkedHashMap<>();
+		if (capture.getAccounts() != null) {
+			for (var entered : capture.getAccounts()) {
+				var number = entered == null ? null : AccountNumbers.normalize(trimOrNull(entered.getAccountNumber()));
+				if (StringUtils.hasText(number)) {
+					// The same number twice is one account; the first branch entered for it stands.
+					branchByNumber.putIfAbsent(number, trimOrNull(entered.getBranchCode()));
+				}
+			}
+		}
+		if (branchByNumber.isEmpty()) {
+			var reason = "At least one account must be entered";
+			auditDenied(reason, captureDetails(participant, capture));
+			throw new ValidationException(reason);
+		}
+
+		List<ZimraCapturedAccountDto> captured = new ArrayList<>();
+		for (var entry : branchByNumber.entrySet()) {
+			try {
+				captured.add(inquireBankAccount(participant.getId(), entry.getKey(), entry.getValue()));
+			} catch (ValidationException e) {
+				var details = captureDetails(participant, capture);
+				details.put("accountNumber", entry.getKey());
+				auditDenied(e.getMessage(), details);
+				throw e;
+			}
+		}
+		return captured;
+	}
+
+	/**
+	 * One account, as core banking describes it right now, or the reason it cannot pay the bank's tax.
+	 * Run at capture AND again at confirmation, so a capture confirmed later is judged on the account as
+	 * it then is. (The inquiry is cached for a few minutes; this is not a guard against a change inside
+	 * that window.)
+	 */
+	private ZimraCapturedAccountDto inquireBankAccount(String participantId, String number, String branchCode)
+			throws ValidationException {
+
+		var label = "Account " + Util.maskAccountNumber(number, '*');
+
+		var defect = AccountNumbers.defect(number, AccountNumbers.Source.FORM);
+		if (defect.isPresent()) {
+			throw new ValidationException("Account " + defect.get());
+		}
+		if (zw.co.innbucks.core.util.TransactionUtil.isWalletAccount(number)) {
+			throw new ValidationException(label + " is a wallet; only bank accounts can pay ZIMRA tax");
+		}
+
+		AccountInquiryResponseDto inquiry = transactionService.getAccountDetails(number, Optional.empty());
+		if (inquiry == null || !ResponseCodes.TRAN_SUCCESS.equals(inquiry.getResponseCode())) {
+			throw new ValidationException(label + " could not be found");
+		}
+		if (WALLET.equalsIgnoreCase(inquiry.getType())) {
+			throw new ValidationException(label + " is a wallet; only bank accounts can pay ZIMRA tax");
+		}
+		if (inquiry.getCurrency() == null) {
+			throw new ValidationException(label + " has no currency on record and cannot be registered");
+		}
+
+		var linked = clientAccountService.getClientAccountByNumber(participantId, number);
+		if (linked.isPresent() && linked.get().isReadOnlyAccount()) {
+			throw new ValidationException(label + " is linked as read-only and cannot be used for payments");
+		}
+
+		// A customer account posts in its own branch, so a branch sent for one is dropped rather than
+		// refused. Only an account the inquiry gives no branch for (a general ledger) takes the choice.
+		String branch;
+		String branchName;
+		if (StringUtils.hasText(inquiry.getBranchId())) {
+			branch = inquiry.getBranchId();
+			branchName = inquiry.getBranchName();
+		} else {
+			systemSettingService.validateAccountBranch(branchCode);
+			branch = branchCode;
+			branchName = branchCode == null ? inquiry.getBranchName() : systemSettingService.getAccountBranches().stream()
+					.filter(option -> branchCode.equals(option.getCode()))
+					.map(option -> option.getName())
+					.findFirst().orElse(branchCode);
+		}
+
+		return ZimraCapturedAccountDto.builder()
+				.accountNumber(number)
+				.branchCode(branch)
+				.holderName(holderName(inquiry))
+				.currency(inquiry.getCurrency().name())
+				.accountType(inquiry.getType())
+				.branchName(branchName)
+				.build();
+	}
+
+	/** First and last name as the transfer page joins them; a general ledger carries its name in the first. */
+	private static String holderName(AccountInquiryResponseDto inquiry) {
+
+		return (Optional.ofNullable(inquiry.getFirstName()).orElse("") + " "
+				+ Optional.ofNullable(inquiry.getLastName()).orElse("")).trim();
+	}
+
+	private List<String> alreadyLinkedIds(String participantId, List<ZimraCapturedAccountDto> captured) {
+
+		return captured.stream()
+				.map(account -> clientAccountService.getClientAccountByNumber(participantId, account.getAccountNumber()))
+				.flatMap(Optional::stream)
+				.map(ClientAccount::getId)
+				.toList();
+	}
+
+	private static Set<String> idsOf(List<ClientAccount> accounts) {
+
+		return accounts.stream().map(ClientAccount::getId).collect(Collectors.toSet());
+	}
+
+	/** Number → branch, blank and null alike: what "the same set" means when the set is entered by number. */
+	private static Map<String, String> branchByNumber(List<?> accounts) {
+
+		Map<String, String> byNumber = new java.util.HashMap<>();
+		for (var account : accounts) {
+			if (account instanceof ClientAccount row) {
+				byNumber.put(row.getAccountNumber(), Optional.ofNullable(trimOrNull(row.getBranchId())).orElse(""));
+			} else if (account instanceof ZimraCapturedAccountDto entered) {
+				byNumber.put(entered.getAccountNumber(), Optional.ofNullable(trimOrNull(entered.getBranchCode())).orElse(""));
+			}
+		}
+		return byNumber;
+	}
+
+	/** Null on a client capture; a row that claims to be the bank's but cannot be read is a refusal. */
+	@SneakyThrows
+	private static List<ZimraCapturedAccountDto> capturedAccounts(ZimraRegistrationRequest request) {
+
+		if (!StringUtils.hasText(request.getCapturedAccounts())) {
+			return List.of();
+		}
+		var captured = Util.fromJsonList(request.getCapturedAccounts(), ZimraCapturedAccountDto.class);
+		if (captured == null || captured.isEmpty()) {
+			throw new ValidationException("The captured accounts could not be read. Capture the registration again");
+		}
+		return captured;
+	}
+
+	/** "1234****5678 - USD - Holder Name (Branch)": the bank's trail names whose account it is. */
+	private static String summariseCaptured(List<ZimraCapturedAccountDto> accounts) {
+
+		return accounts.stream()
+				.map(account -> describe(Util.maskAccountNumber(account.getAccountNumber(), '*'),
+						account.getCurrency(), account.getHolderName(), account.getBranchName()))
+				.collect(Collectors.joining(", "));
+	}
+
+	private static String summariseWithHolder(List<ClientAccount> accounts) {
+
+		return accounts.stream()
+				.map(account -> describe(
+						StringUtils.hasText(account.getMask()) ? account.getMask() : account.getAccountNumber(),
+						account.getCurrency() == null ? null : account.getCurrency().name(),
+						account.getName(), account.getBranchName()))
+				.collect(Collectors.joining(", "));
+	}
+
+	private static String describe(String mask, String currency, String holder, String branch) {
+
+		var described = String.join(" - ", java.util.stream.Stream.of(mask, currency, holder)
+				.filter(StringUtils::hasText).toList());
+		return StringUtils.hasText(branch) ? described + " (" + branch + ")" : described;
+	}
+
+	/**
+	 * ZIMRA accepted the set, so the bank's accounts become linked rows now and not a moment earlier: a
+	 * missing row is created from the inquiry's description, an existing one is reused (a de-nominated
+	 * account keeps its row, so re-nominating it is this branch), and a reused row takes the branch
+	 * chosen this time. Runs inside the completing transaction; returns the ids the flags are set from.
+	 */
+	private Set<String> linkCapturedAccounts(ZimraRegistrationRequest request, Participant participant,
+	                                         List<ZimraCapturedAccountDto> captured, List<String> created) {
+
+		Set<String> ids = new LinkedHashSet<>();
+		for (var account : captured) {
+			var existing = clientAccountService.getClientAccountByNumber(participant.getId(), account.getAccountNumber());
+			ClientAccount row;
+			if (existing.isPresent()) {
+				row = existing.get();
+				if (!Objects.equals(trimOrNull(row.getBranchId()), trimOrNull(account.getBranchCode()))) {
+					row.setBranchId(account.getBranchCode());
+					row.setBranchName(account.getBranchName());
+					// A plain save, not put(): put() overlays only NON-null fields, so it could never clear
+					// a branch back to "head office".
+					row = clientAccountRepository.saveAndFlush(row);
+				}
+			} else {
+				row = clientAccountService.post(ClientAccount.builder()
+						.participantId(participant.getId())
+						.accountNumber(account.getAccountNumber())
+						.mask(Util.maskAccountNumber(account.getAccountNumber(), '*'))
+						.name(account.getHolderName())
+						.currency(zw.co.innbucks.core.dto.enums.Currency.valueOf(account.getCurrency()))
+						.accountType(account.getAccountType())
+						.branchId(account.getBranchCode())
+						.branchName(account.getBranchName())
+						.readOnlyAccount(false)
+						.build());
+				created.add(row.getMask());
+			}
+			ids.add(row.getId());
+		}
+		request.setAccountIds(new ArrayList<>(ids));
+		return ids;
 	}
 
 	/** A capture still awaiting confirmation when the next one lands: closed, with its action. */
@@ -501,21 +795,51 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 				var participant = participantService.get(request.getParticipantId())
 						.orElseThrow(() -> new ValidationException("Invalid participant"));
 
-				// The accounts may have moved since capture (unlinked, made read-only); a stale capture
-				// must not be sent as if it still held.
-				var eligible = clientAccountService.getZimraEligibleAccounts(request.getParticipantId()).stream()
-						.collect(Collectors.toMap(ClientAccount::getId, Function.identity()));
-				var selected = request.getAccountIds().stream().map(eligible::get).toList();
-				if (selected.isEmpty() || selected.stream().anyMatch(java.util.Objects::isNull)) {
-					throw new ValidationException("An account nominated at capture is no longer eligible for "
-							+ "ZIMRA tax payments. Capture the registration again");
+				// The accounts may have moved since capture (unlinked, made read-only, closed at the bank);
+				// a stale capture must not be sent as if it still held. Everything that can REFUSE runs
+				// here, before ZIMRA is told anything.
+				List<ClientAccount> selected = List.of();
+				List<ZimraCapturedAccountDto> captured = List.of();
+				List<Map<String, String>> toRegister;
+				if (isBankChannel(participant)) {
+					List<ZimraCapturedAccountDto> current = new ArrayList<>();
+					for (var account : capturedAccounts(request)) {
+						current.add(inquireBankAccount(participant.getId(), account.getAccountNumber(),
+								account.getBranchCode()));
+					}
+					if (current.isEmpty()) {
+						throw new ValidationException("No account was captured. Capture the registration again");
+					}
+					captured = current;
+					toRegister = captured.stream()
+							.map(account -> Map.of("accountNumber", account.getAccountNumber(),
+									"currency", account.getCurrency()))
+							.toList();
+				} else {
+					var eligible = clientAccountService.getZimraEligibleAccounts(request.getParticipantId()).stream()
+							.collect(Collectors.toMap(ClientAccount::getId, Function.identity()));
+					selected = request.getAccountIds().stream().map(eligible::get).toList();
+					if (selected.isEmpty() || selected.stream().anyMatch(java.util.Objects::isNull)) {
+						throw new ValidationException("An account nominated at capture is no longer eligible for "
+								+ "ZIMRA tax payments. Capture the registration again");
+					}
+					toRegister = providerAccounts(selected);
 				}
 
-				var response = utilityService.registerTaxpayerAccounts(request.getTin(), providerAccounts(selected));
+				var response = utilityService.registerTaxpayerAccounts(request.getTin(), toRegister);
 				var code = response == null ? null : response.getResponseCode();
 
 				if (ResponseCodes.TRAN_SUCCESS.equals(code)) {
-					complete(request, participant, selected, response);
+					try {
+						complete(request, participant, selected, captured, response);
+					} catch (Throwable e) {
+						// ZIMRA has ALREADY accepted the set. Whatever stopped our own records following
+						// it, this is never a decline: recording it as one would tell finance the old
+						// registration still holds while ZIMRA enforces the new one.
+						log.error("ZIMRA accepted registration {} but the local records could not be updated",
+								request.getId(), e);
+						fail(request, null, OUTCOME_UNKNOWN_MESSAGE, true);
+					}
 				} else if (code == null || UPSTREAM_UNKNOWN_CODE.equals(code)) {
 					fail(request, code, OUTCOME_UNKNOWN_MESSAGE, true);
 				} else {
@@ -566,14 +890,21 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 	 * in ONE transaction — half a registration (a new TIN with the old accounts) is worse than either whole.
 	 */
 	private void complete(ZimraRegistrationRequest request, Participant participant, List<ClientAccount> selected,
-	                      TransactionDto response) {
+	                      List<ZimraCapturedAccountDto> captured, TransactionDto response) {
 
 		var billDetails = response.getAdditionalData() == null ? null : response.getAdditionalData().get(BILL_DETAILS);
 		var taxpayerName = billDetails != null && StringUtils.hasText(String.valueOf(billDetails))
 				? String.valueOf(billDetails) : request.getTaxpayerName();
-		var selectedIds = selected.stream().map(ClientAccount::getId).collect(Collectors.toSet());
+		var bankChannel = isBankChannel(participant);
+		List<String> created = new ArrayList<>();
 
 		transactionTemplate.executeWithoutResult(status -> {
+			// The bank's accounts are linked HERE, in the same transaction as the flags and the TIN, so
+			// there is never a linked-but-unregistered row or a registration pointing at no row.
+			var selectedIds = bankChannel
+					? linkCapturedAccounts(request, participant, captured, created)
+					: idsOf(selected);
+
 			// Re-read every row here rather than writing back the copies loaded before the SIGN_UP round trip:
 			// put() overlays every non-null field, so a stale copy would silently undo whatever back office
 			// changed on the client or its accounts while ZIMRA was answering. Only the ZIMRA fields move.
@@ -607,8 +938,12 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 			put(request);
 		});
 
+		var details = requestDetails(request);
+		if (bankChannel) {
+			details.put("accountsCreated", created.isEmpty() ? NONE : String.join(", ", created));
+		}
 		auditEventPublisher.publishSuccess(AuditAction.ZIMRA_REGISTRATION_COMPLETED, AUDIT_RESOURCE_TYPE,
-				request.getId(), requestDetails(request));
+				request.getId(), details);
 	}
 
 	private void fail(ZimraRegistrationRequest request, String responseCode, String message, boolean outcomeUnknown) {
@@ -668,6 +1003,8 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 		Map<String, Object> details = new LinkedHashMap<>();
 		details.put("requestId", request.getId());
 		details.put("participantId", request.getParticipantId());
+		// Only a back-office capture carries the inquired accounts, so their presence IS the channel.
+		details.put("channel", request.getCapturedAccounts() != null ? CHANNEL_BACK_OFFICE : CHANNEL_CLIENT);
 		details.put("tinBefore", Optional.ofNullable(request.getPreviousTin()).orElse(NONE));
 		details.put("tinAfter", request.getTin());
 		details.put("taxpayerName", request.getTaxpayerName());
@@ -685,9 +1022,18 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 
 		Map<String, Object> details = new LinkedHashMap<>();
 		details.put("participantId", participant.getId());
+		details.put("channel", isBankChannel(participant) ? CHANNEL_BACK_OFFICE : CHANNEL_CLIENT);
 		details.put("tinBefore", Optional.ofNullable(trimOrNull(participant.getTin())).orElse(NONE));
 		details.put("tinAfter", capture == null ? null : trimOrNull(capture.getTin()));
 		details.put("accountIds", capture == null ? null : capture.getAccountIds());
+		if (capture != null && capture.getAccounts() != null) {
+			// Masked here rather than left to the sanitizer: it masks by key, and a list is one value.
+			details.put("accountsEntered", capture.getAccounts().stream()
+					.filter(Objects::nonNull)
+					.map(account -> Util.maskAccountNumber(
+							Optional.ofNullable(account.getAccountNumber()).orElse(""), '*'))
+					.collect(Collectors.joining(", ")));
+		}
 		return details;
 	}
 
