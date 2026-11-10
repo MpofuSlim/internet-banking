@@ -4096,6 +4096,16 @@ class TransactionServiceImplTest {
 			assertThat(firstSave().getSourceAccountBranch()).isNull();
 		}
 
+		@Test
+		void theCurrencyIsTheAccountsWhateverTheBodySaid() {
+			account.setCurrency(Currency.ZWG);
+			queueAccepts();
+
+			service.initiate(bankTax());   // the body says USD
+
+			assertThat(firstSave().getCurrency()).isEqualTo(Currency.ZWG);
+		}
+
 		// ----- the account and TIN rule, unchanged, now applied to the bank -----
 
 		@Test
@@ -4290,6 +4300,56 @@ class TransactionServiceImplTest {
 			verify(utilityAggregatorClient, never()).postTransaction(any());
 			verify(auditEventPublisher).publish(argThat(event ->
 					event.getAction() == AuditAction.TRANSACTION_FAILED && event.getResult() == AuditResult.FAILURE));
+		}
+
+		/** An approved payment from a general-ledger account, dispatched in the CHECKER's session. */
+		private Transaction approvedFromGeneralLedger() {
+			MockSecurityContext.setUserWithIdAndPermissions("checker",
+					zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_TAX_PAY_APPROVE);
+			account.setAccountNumber("333103");
+			account.setBranchId("007");
+			var tx = bankTax();
+			tx.setId("tx-approved");
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			tx.setSourceAccountId(null);
+			tx.setSourceAccount("333103");
+			tx.setSourceAccountBranch("007");
+			tx.setBatchId("batch-1");   // suppress the per-transaction confirmation email
+			when(accountService.getClientAccountByNumber(TestFixtures.PARTICIPANT_ID, "333103"))
+					.thenReturn(Optional.of(account));
+			when(repository.findById("tx-approved")).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			return tx;
+		}
+
+		@Test
+		void anApprovedPaymentReachesTheAggregatorWithTheRowsAccountAndBranch() {
+			var tx = approvedFromGeneralLedger();
+			when(utilityAggregatorClient.postTransaction(any(TransactionDto.class)))
+					.thenReturn(TransactionDto.builder().responseCode("000").upstreamReference("ZM-RECEIPT").build());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			var sent = ArgumentCaptor.forClass(TransactionDto.class);
+			verify(utilityAggregatorClient).postTransaction(sent.capture());
+			assertThat(sent.getValue().getSourceAccount()).isEqualTo("333103");
+			assertThat(sent.getValue().getSourceAccountBranch()).isEqualTo("007");
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("000");
+			// Money left the bank's account for ZIMRA: never by way of core banking's transfer rail.
+			verifyNoInteractions(bankClient);
+		}
+
+		@Test
+		void aPaymentZimraHasNotConfirmedIsHeldNotFailed() {
+			var tx = approvedFromGeneralLedger();
+			when(utilityAggregatorClient.postTransaction(any(TransactionDto.class)))
+					.thenReturn(TransactionDto.builder().responseCode("009").build());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(zw.co.innbucks.online.banking.util.UtilityPaymentOutcome.isHeld(result)).isTrue();
 		}
 
 		@Test

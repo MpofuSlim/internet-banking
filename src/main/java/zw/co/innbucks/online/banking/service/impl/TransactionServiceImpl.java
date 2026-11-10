@@ -628,6 +628,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				// Whatever the request body said is overwritten either way.
 				transaction.setSourceAccountBranch(AccountNumbers.isGeneralLedger(account.getAccountNumber())
 						&& StringUtils.hasText(account.getBranchId()) ? account.getBranchId().trim() : null);
+				// The amount is in the account's currency; a body naming another one would have the
+				// checker approve a figure in a currency the account does not hold.
+				if (account.getCurrency() != null) {
+					transaction.setCurrency(account.getCurrency());
+				}
 			}
 
 		} else {

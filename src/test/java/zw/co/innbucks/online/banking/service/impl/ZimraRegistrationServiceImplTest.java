@@ -737,6 +737,35 @@ class ZimraRegistrationServiceImplTest {
 			assertThat(participant.getTin()).isNull();
 		}
 
+		/** ZIMRA was never asked, so nothing can have changed there: a definite failure, not "may have landed". */
+		@Test
+		void anInquiryThatThrowsBeforeTheSignUpIsADefiniteFailureNotAnUnknownOutcome() {
+			pending("[" + json(CUSTOMER, "001") + "]");
+			when(transactionService.getAccountDetails(eq(CUSTOMER), any()))
+					.thenThrow(new RuntimeException("core banking unreachable"));
+
+			var result = service.processApproval(approval());
+
+			assertThat(result.getStatus()).isEqualTo(ZimraRegistrationStatus.FAILED);
+			assertThat(result.isOutcomeUnknown()).isFalse();
+			assertThat(result.getResponseDescription()).contains("not sent to ZIMRA");
+			verify(utilityService, never()).registerTaxpayerAccounts(anyString(), anyList());
+		}
+
+		@Test
+		void aBlankAndATwoCharacterEntryAreRefusedCleanly() {
+			var blankOnly = ZimraRegistrationCaptureDto.builder().tin("1001129313")
+					.accounts(List.of(new ZimraRegistrationCaptureDto.Account("  ", null))).build();
+			assertThatThrownBy(() -> service.initiate(blankOnly))
+					.isInstanceOf(ValidationException.class).hasMessageContaining("At least one account");
+
+			when(transactionService.getAccountDetails(eq("12"), any()))
+					.thenReturn(inquiry("025", null, null, null, null, null, null));
+			assertThatThrownBy(() -> service.initiate(entered("1001129313", "12", null)))
+					.isInstanceOf(ValidationException.class).hasMessageContaining("could not be found");
+			verify(repository, never()).saveAndFlush(any());
+		}
+
 		/**
 		 * ZIMRA has the new set; our own write then fails. That must never read as a decline, or finance
 		 * are told the old registration stands while ZIMRA enforces the new one.

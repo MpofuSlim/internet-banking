@@ -84,6 +84,8 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 	static final String OUTCOME_UNKNOWN_MESSAGE =
 			"We could not confirm the change with ZIMRA. Please try again shortly.";
 	static final String DECLINED_MESSAGE_PREFIX = "ZIMRA declined the registration: ";
+	static final String NOT_SENT_MESSAGE        =
+			"The registration could not be checked and was not sent to ZIMRA. Please capture it again.";
 	static final String NO_CHANGES_MESSAGE      =
 			"No changes to save: the TIN and the nominated accounts are unchanged";
 	static final String SUPERSEDED_MESSAGE      = "Superseded by a later capture";
@@ -484,7 +486,7 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 	private ZimraCapturedAccountDto inquireBankAccount(String participantId, String number, String branchCode)
 			throws ValidationException {
 
-		var label = "Account " + Util.maskAccountNumber(number, '*');
+		var label = "Account " + mask(number);
 
 		var defect = AccountNumbers.defect(number, AccountNumbers.Source.FORM);
 		if (defect.isPresent()) {
@@ -534,6 +536,22 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 				.accountType(inquiry.getType())
 				.branchName(branchName)
 				.build();
+	}
+
+	/**
+	 * The house mask, for values that have not been validated yet: what a person typed may be blank or
+	 * two characters long, and describing a refusal must never be the thing that throws.
+	 */
+	private static String mask(String number) {
+
+		if (!StringUtils.hasText(number)) {
+			return "";
+		}
+		try {
+			return Util.maskAccountNumber(number.trim(), '*');
+		} catch (RuntimeException e) {
+			return "****";
+		}
 	}
 
 	/** First and last name as the transfer page joins them; a general ledger carries its name in the first. */
@@ -589,7 +607,7 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 	private static String summariseCaptured(List<ZimraCapturedAccountDto> accounts) {
 
 		return accounts.stream()
-				.map(account -> describe(Util.maskAccountNumber(account.getAccountNumber(), '*'),
+				.map(account -> describe(mask(account.getAccountNumber()),
 						account.getCurrency(), account.getHolderName(), account.getBranchName()))
 				.collect(Collectors.joining(", "));
 	}
@@ -637,7 +655,7 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 				row = clientAccountService.post(ClientAccount.builder()
 						.participantId(participant.getId())
 						.accountNumber(account.getAccountNumber())
-						.mask(Util.maskAccountNumber(account.getAccountNumber(), '*'))
+						.mask(mask(account.getAccountNumber()))
 						.name(account.getHolderName())
 						.currency(zw.co.innbucks.core.dto.enums.Currency.valueOf(account.getCurrency()))
 						.accountType(account.getAccountType())
@@ -787,6 +805,9 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 		                                         ActionResponseDto authResponse) {
 
 			request.setProcessed(LocalDateTime.now());
+			// Until the SIGN_UP has actually been sent, nothing that goes wrong can have changed anything
+			// at ZIMRA: such a failure is definitive, and must not tell the user the change may have landed.
+			var signUpSent = false;
 
 			// The confirmation is already committed and audited by the delegator; whatever ZIMRA answers
 			// next, the DECISION stands. Nothing here may rethrow — an escaping exception would leave the
@@ -826,6 +847,7 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 					toRegister = providerAccounts(selected);
 				}
 
+				signUpSent = true;
 				var response = utilityService.registerTaxpayerAccounts(request.getTin(), toRegister);
 				var code = response == null ? null : response.getResponseCode();
 
@@ -850,9 +872,14 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 				var validation = validationMessage(e);
 				log.error("Confirmed ZIMRA registration {} could not be applied: {}", request.getId(),
 						validation.orElse(e.getMessage()), e);
-				// A refusal we made ourselves is definitive; anything else died on the way to ZIMRA, and the
-				// change may or may not have landed there.
-				fail(request, null, validation.orElse(OUTCOME_UNKNOWN_MESSAGE), validation.isEmpty());
+				// A refusal we made ourselves is definitive, and so is anything that failed before the
+				// SIGN_UP left (an account inquiry that threw: ZIMRA was never asked). Only a failure once
+				// the SIGN_UP is on its way leaves the outcome open.
+				if (!signUpSent) {
+					fail(request, null, validation.orElse(NOT_SENT_MESSAGE), false);
+				} else {
+					fail(request, null, validation.orElse(OUTCOME_UNKNOWN_MESSAGE), validation.isEmpty());
+				}
 			}
 			return request;
 		}
@@ -1030,8 +1057,7 @@ public class ZimraRegistrationServiceImpl extends AbstractJpaCrudService<ZimraRe
 			// Masked here rather than left to the sanitizer: it masks by key, and a list is one value.
 			details.put("accountsEntered", capture.getAccounts().stream()
 					.filter(Objects::nonNull)
-					.map(account -> Util.maskAccountNumber(
-							Optional.ofNullable(account.getAccountNumber()).orElse(""), '*'))
+					.map(account -> mask(account.getAccountNumber()))
 					.collect(Collectors.joining(", ")));
 		}
 		return details;
