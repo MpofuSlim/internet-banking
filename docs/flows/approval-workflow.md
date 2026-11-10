@@ -77,6 +77,14 @@ anyone but the initiator — a colleague with the same permission, the company's
 included. Membership is the one `isSelfServiceAction` list in `AuthorizationServiceImpl`.
 - 2FA optional (can be disabled for this auth type)
 
+**The bank's own registration.** The same action serves the back office registering the BANK's ZIMRA tax
+accounts: the registrant is then the back-office participant, the capture authority is
+`ZIMRA_TAX_PAY_INITIATE` (both `hasBackOfficeInitiatePermission` and `hasBackOfficeApprovePermission` map
+`ZIMRA_REGISTRATION` to it, because the capturer confirms their own capture), and the initiator-only rule
+holds exactly as for a client: a second finance officer, the tax approver and an admin who did not capture
+it are all refused. A back-office holder cannot reach a CLIENT's registration: the service scopes every
+lookup to the session participant. Department segregation applies and always passes (initiator = confirmer).
+
 **Use Case:** Small businesses, low-risk operations, testing
 
 
@@ -170,6 +178,7 @@ The `Action` enum has **nine** values:
 | **STANDING_ORDER** | Recurring payment setup | Client | `ROLE_CLIENT_APPROVE_TRANSACTION` |
 | **ADD_CLIENT_ACCOUNT** | Linking an account to online banking | Back office | **`CORPORATE_ACCOUNTS_MANAGE`** or **`ROLE_ADMIN`** |
 | **REMOVE_CLIENT_ACCOUNT** | Unlinking an account | Back office | **`CORPORATE_ACCOUNTS_MANAGE`** or **`ROLE_ADMIN`** |
+| **BANK_TAX_PAYMENT** | The bank paying its OWN ZIMRA domestic tax from the back office. A `Transaction` on the standard path; the value is chosen inside `TransactionServiceImpl.initiate` from what the row is, never by a caller | Back office: **`ZIMRA_TAX_PAY_INITIATE`** | Back office: **`ZIMRA_TAX_PAY_APPROVE`** (never a client approver, never `TRANSFER_APPROVE`; maker ≠ checker; department segregation applies) |
 
 **Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/Action.java`
 

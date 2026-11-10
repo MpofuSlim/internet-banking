@@ -70,6 +70,13 @@ Roles are **data** — a custom role granting the same permissions gets the same
 | **SSS** | System Support Supervisor | System Support **+** `SYSTEM_SETTINGS_MANAGE`, `APPROVAL_TIERS_MANAGE`, `ROLES_MANAGE`, `DEPARTMENTS_MANAGE`, `RTGS_HOLIDAYS_MANAGE`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE` (the checker half, mirroring the STP split — officer captures, supervisor decides. Maker ≠ checker still holds: a supervisor cannot approve their own capture) |
 | **AU** | Auditor | **every** back-office `_VIEW`, and nothing else (read-only everywhere) |
 
+**Held by NO seeded role** (granted per person from Admin → Roles; `SeededRoleTest.DELIBERATELY_ADMIN_ONLY`):
+`AUDIT_EXPORT`, `INVOICE_DISCOUNTING_LIMITS_MANAGE`, and the bank's own tax pair `ZIMRA_TAX_PAY_INITIATE`
+(register the bank's ZIMRA tax accounts + capture its tax payments) / `ZIMRA_TAX_PAY_APPROVE` (approve or
+reject them). The pair is for named finance staff: never both to one person. Neither ends in `_VIEW`, so
+the Auditor does not see the Bank ZIMRA Tax screens, and `ZIMRA_VIEW` / `ZIMRA_PROCESS` (front-counter
+lookups, held by tellers) open none of them.
+
 "Every back-office `_VIEW`" = `CORPORATES_VIEW`, `CORPORATE_ACCOUNTS_VIEW`, `CORPORATE_TRANSACTIONS_VIEW`,
 `CORPORATE_AUTHORIZATIONS_VIEW`, `CORPORATE_USERS_VIEW`, `CORPORATE_BENEFICIARIES_VIEW`,
 `CORPORATE_STANDING_ORDERS_VIEW`, `CORPORATE_DETAILS_VIEW`, `PROFILE_ACCESS_VIEW`,
@@ -108,7 +115,7 @@ reading the trail on screen and walking out with a copy of it are different deci
 
 | Menu entry | Path | Guard (besides `ROLE_ADMIN`) | T | TS | O | OS | IB | IBS | SS | SSS | AU |
 |---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **Back Office** (section heading) | — | any of `CORPORATES_VIEW`, `INDIVIDUALS_VIEW`, `TRANSFER_INITIATE`, `TRANSFER_VIEW`, `BATCH_VIEW`, `RTGS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGES_VIEW`, `ZIMRA_VIEW`, `INVOICE_DISCOUNTING_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW`, `ONBOARDING_VIEW`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE`, `ONBOARDING_INITIATE`, `CLIENT_MAINTAIN_INITIATE`, `WALLET_OUTCOME_PROCESS` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **Back Office** (section heading) | — | any of `CORPORATES_VIEW`, `INDIVIDUALS_VIEW`, `TRANSFER_INITIATE`, `TRANSFER_VIEW`, `BATCH_VIEW`, `RTGS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGES_VIEW`, `ZIMRA_VIEW`, `INVOICE_DISCOUNTING_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW`, `ONBOARDING_VIEW`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE`, `ONBOARDING_INITIATE`, `CLIENT_MAINTAIN_INITIATE`, `WALLET_OUTCOME_PROCESS`, `ZIMRA_TAX_PAY_INITIATE`, `ZIMRA_TAX_PAY_APPROVE` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Corporates | `/back-office/clients/corporates` | `CORPORATES_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | Client Approvals | `/back-office/onboarding/approvals` | any of `ONBOARDING_VIEW`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE`, `ONBOARDING_INITIATE`, `CLIENT_MAINTAIN_INITIATE` — capturers see it too: a maker needs somewhere to see what became of their own captures |   |   |   |   |   |   | ✓ | ✓ | ✓ |
 | Transfers → RTGS Transfer | `/back-office/transfer/rtgs` | `TRANSFER_INITIATE` | ✓ | ✓ | ✓ | ✓ |   |   |   |   |   |
@@ -120,6 +127,9 @@ reading the trail on screen and walking out with a copy of it are different deci
 | RTGS > STP Messages | `/back-office/stp/messages` | `STP_MESSAGES_VIEW` |   |   | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | Telegraphic Transfers | `/back-office/transactions/telegraphic-transfer` | `TELEGRAPHIC_TRANSFER_VIEW` |   |   |   |   | ✓ | ✓ | ✓ | ✓ | ✓ |
 | ZIMRA TIN Verification | `/back-office/zimra/tin-verification` | `ZIMRA_VIEW` | ✓ | ✓ |   |   |   |   | ✓ | ✓ | ✓ |
+| Bank ZIMRA Tax → Tax Payments | `/back-office/bank-tax/payments` (+ `/{id}`) | `ZIMRA_TAX_PAY_INITIATE` **or** `ZIMRA_TAX_PAY_APPROVE` (no seeded role — per person) |   |   |   |   |   |   |   |   |   |
+| Bank ZIMRA Tax → Pay Tax | `/back-office/bank-tax/payments/new` | `ZIMRA_TAX_PAY_INITIATE` |   |   |   |   |   |   |   |   |   |
+| Bank ZIMRA Tax → Tax Accounts | `/back-office/bank-tax/registration` | `ZIMRA_TAX_PAY_INITIATE` |   |   |   |   |   |   |   |   |   |
 | Exchange Rates | `/exchange-rates` | *(none — any authenticated user)* | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Admin** (section heading) | — | any of `USERS_VIEW`, `ROLES_VIEW`, `DEPARTMENTS_VIEW`, `SYSTEM_SETTINGS_VIEW`, `AUDIT_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
 | Users | `/admin/users` | `USERS_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
@@ -229,6 +239,12 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 27 | GET | `/back-office/zimra/**` | `ZIMRA_VIEW` |
 | 28 | any | `/api/back-office/utility/standing-orders/run-now` | `SYSTEM_SETTINGS_MANAGE` (QA/ops back door — also 404s unless `serviceConfig.qaStandingOrderRunNowEnabled`, which is **off** by default) |
 | 29 | any | `/api/back-office/utility/**` | `ZIMRA_PROCESS` |
+| 29a | POST | `/api/back-office/bank-tax/registration/**` | `ZIMRA_TAX_PAY_INITIATE` — the bank's own ZIMRA registration. Deliberately its own tree: under `/back-office/zimra/**` or `/api/back-office/utility/**` it would open to the front-counter ZIMRA permissions. The service re-checks the permission itself |
+| 29b | POST | `/api/back-office/bank-tax/payments/initiate`, `/payments/cancel` | `ZIMRA_TAX_PAY_INITIATE` (re-checked in `TransactionServiceImpl.initiate` / `cancelTransaction`) |
+| 29c | POST | `/api/back-office/bank-tax/payments/initiate/approval`, `/approve`, `/reject`, `/resend-token`, `/resendToken/alternateChannel` | `ZIMRA_TAX_PAY_APPROVE` (the engine re-checks it per action: `Action.BANK_TAX_PAYMENT`) |
+| 29d | GET | `/back-office/bank-tax/registration`, `/back-office/bank-tax/payments/new` | `ZIMRA_TAX_PAY_INITIATE` |
+| 29e | GET | `/back-office/bank-tax/**`, `/api/back-office/bank-tax/**` | `ZIMRA_TAX_PAY_INITIATE` **or** `ZIMRA_TAX_PAY_APPROVE` |
+| 29f | any | `/back-office/bank-tax/**`, `/api/back-office/bank-tax/**` | `ROLE_ADMIN` only — anything else under the tree is shut instead of falling to the backstop. Rules 29a–29f are pinned as whole rule text, and in this order, by `SecurityConfigCoverageTest` |
 | 30 | GET | `/back-office/clients/corporates/*/transactions` | `CORPORATE_TRANSACTIONS_VIEW` |
 | 31 | GET | `/back-office/clients/corporates/*/authorizations` | `CORPORATE_AUTHORIZATIONS_VIEW` |
 | 32 | GET | `/back-office/clients/corporates/*/approval-tiers` | `APPROVAL_TIERS_VIEW` |
@@ -259,7 +275,7 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 47a | any | `/api/back-office/client/*/invoice-discounting` | `INVOICE_DISCOUNTING_LIMITS_MANAGE` — PUT-only controller, so this gates the write and nothing else; the tab's own GET is rule 13n's sibling at `/back-office/clients/corporates/*/invoice-discounting` on `INVOICE_DISCOUNTING_VIEW`. **This one matcher IS the credit-team separation** (see role **CL**), pinned by `SecurityConfigCoverageTest` |
 | 48 | GET | `/api/back-office/client/**` | `CORPORATES_VIEW` |
 | 49 | any | `/api/back-office/client/**` | `CORPORATE_DETAILS_MANAGE` — details and status updates are captured by 39d, so this is now the catch-all for anything else appearing under `/api/back-office/client/**` |
-| 50 | GET | `/api/back-office/accounts/*/details` | `TRANSFER_INITIATE` **or** `CORPORATE_ACCOUNTS_VIEW` (account inquiry also serves the transfer capture form) |
+| 50 | GET | `/api/back-office/accounts/*/details` | `TRANSFER_INITIATE` **or** `CORPORATE_ACCOUNTS_VIEW` **or** `ZIMRA_TAX_PAY_INITIATE` (account inquiry also serves the transfer capture form and the bank's own tax registration) |
 | 51 | GET | `/api/back-office/accounts/**` | `CORPORATE_ACCOUNTS_VIEW` |
 | 52 | any | `/api/back-office/accounts/**` | `CORPORATE_ACCOUNTS_MANAGE` — the unlink is captured by 39e and the link moved to 13g, so this matches no live endpoint today |
 | 53 | any | `/back-office/**`, `/api/back-office/**` | **Back-office backstop** — any back-office `_VIEW` authority (built from the enum, so new domains are covered automatically). Every back-office role grants at least one, so this admits exactly the back-office population and excludes client users. |

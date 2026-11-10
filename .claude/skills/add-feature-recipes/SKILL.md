@@ -20,14 +20,14 @@ description: Step-by-step recipes for adding a new transaction type, approval ac
 
 ## Adding a New Approval Action
 0. **Map it in `audit/ApprovalAuditActions.java`** (resource type + approved/verified/rejected audit actions), or its approvals are NEVER recorded — a silent hole in the audit trail. `ApprovalAuditActionsTest` fails the build if you forget. The rest of its lifecycle (initiated / cancelled / completed / failed) is the service's own job — see Auditing Any New Feature.
-1. Add enum value to `Action` in `domain/enums/Action.java` (current: `AUTH, TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, ADD_BENEFICIARY, STANDING_ORDER, SERVICE_REQUEST_BATCH, STP_MESSAGE_RESUBMIT, INVOICE_DISCOUNTING, INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION, STP_MESSAGE_REPAIR, STP_MESSAGE_REPROCESS, CLIENT_ONBOARDING, CLIENT_MAINTENANCE, ZIMRA_REGISTRATION`)
+1. Add enum value to `Action` in `domain/enums/Action.java` (current: `AUTH, TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, ADD_BENEFICIARY, STANDING_ORDER, SERVICE_REQUEST_BATCH, STP_MESSAGE_RESUBMIT, INVOICE_DISCOUNTING, INVOICE_DISCOUNTING_DEBTOR_CONFIRMATION, STP_MESSAGE_REPAIR, STP_MESSAGE_REPROCESS, CLIENT_ONBOARDING, CLIENT_MAINTENANCE, ZIMRA_REGISTRATION, BANK_TAX_PAYMENT`)
 2. Create entity class with approval-required fields
 3. Build a `QueuedAction` and call `AuthorizationService.initiateAction(...)` (amount-aware overload if the action carries a value) — see Approval Workflow Integration. Then wire EVERY engine site in `AuthorizationServiceImpl` that applies — a miss fails silently, never at compile time:
    - `initiateActionInternal`'s hardcoded action list — GATES whether the initiator permission check runs at all (list it, or the URL matchers are the only gate)
    - `isClientApprover` — runs BEFORE the OTP is minted; an action decided by anyone other than a client APPROVE holder needs a case here or it dies at "request code"
    - `authorizeAction`'s action switch — its `default` arm is FORBIDDEN
    - `isAmountLessAction` — or a TIERED participant refuses with "tier could not be determined"
-   - `hasBackOfficeInitiatePermission` / `hasBackOfficeApprovePermission` / `isBackOfficeApprovedAction` — back-office-decided actions only
+   - `hasBackOfficeInitiatePermission` / `hasBackOfficeApprovePermission` / `isBackOfficeApprovedAction` — back-office-decided actions only. ⚠️ A resource that already rides an existing action (a Transaction under `TRANSACTION`) but must answer to DIFFERENT back-office permissions needs its OWN action value — the permission switch is keyed on `Action` alone. `BANK_TAX_PAYMENT` is the worked example: same Transaction hooks, own action, chosen inside the service
    - `isSelfServiceAction` — ONLY for an action its own initiator confirms (forced SIMPLE, initiator-only); nothing else belongs there
    - `TokenServiceImpl`'s OTP switch — or a 2FA participant gets a token that is never delivered
 4. Add callback method for approval completion

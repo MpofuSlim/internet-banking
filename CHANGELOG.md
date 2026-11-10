@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Back office: finance can now register the bank's own ZIMRA tax accounts and pay the bank's domestic tax, without a separate corporate login
+  - **Bank ZIMRA Tax → Tax Accounts**: enter the bank's TIN, then add each account that will pay the bank's tax by its account number. The account's name, currency, type and branch are looked up and shown before it joins the list, and again before you confirm
+  - A general-ledger account can be registered too, with the branch it should post in. Leave the branch off and its payments post in head office
+  - You confirm the registration yourself, with your one-time code when two-step verification is on. Nothing changes until ZIMRA accepts it, and each save replaces the whole list of accounts
+  - **Bank ZIMRA Tax → Pay Tax**: choose one of the registered accounts and enter the amount. The TIN is the bank's registered one and cannot be changed
+  - Every payment needs a second person to approve it before it is sent to ZIMRA. The person who captured a payment cannot approve it
+  - Payments still waiting for approval, or for ZIMRA's answer, are listed above the form so the same payment is not captured twice
+  - If an account is removed from the registration while a payment from it is waiting, that payment is refused when it is approved and no money moves. Capture it again from a registered account
+  - Two new permissions control this and no existing role has them: one to register and capture, one to approve. An administrator grants them to named finance staff under Admin → Roles, and should never give both to the same person
+  - The bank's tax payments have their own list and do not appear in the tellers' Transfers history
+  - Every registration, payment, approval and refused attempt is recorded in the audit trail
 - Back office: a new **Unconfirmed Payments** screen to settle wallet transfers and bill payments whose outcome was never confirmed
   - It lists every transfer between a bank account and a wallet, and every bill payment (ZIMRA, airtime) that is still waiting for an answer, across all clients, oldest first, with the client, reference, amount and what is still unknown: whether the wallet was credited, whether the wallet was debited, whether the bank account was credited, or whether the provider received the bill payment
   - For each one, back office checks the wallet platform (for a bank credit, the bank's own records; for a bill payment, the provider), chooses what happened, gives a reason and confirms they checked. The screen says beforehand what each choice will do — for example, that the bank debit will be refunded, or that the customer is owed a refund to be made by hand
@@ -23,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Only the Operations Supervisor role can see and use the screen. Existing environments: run docs/db/wallet-outcome-process-role-grant.sql once after the upgrade has started, or the screen stays hidden from that role
 
 ### Changed
+- Back office can no longer capture airtime or ZIMRA customs duty payments in the bank's own name. No screen offered this, but a direct request was accepted; it is now refused and recorded. The bank's domestic tax is paid from the new Bank ZIMRA Tax screens
+- A ZIMRA registration that ZIMRA accepted but online banking could not finish recording is now shown as "could not confirm", not as declined, so nobody assumes the old registration still applies
 - A transfer to or from a wallet is now shown as still being processed, not as failed, when the wallet platform cannot yet confirm what happened
   - Before, such a transfer was reported as failed even though the money might already have moved — inviting the client to send it again and pay twice
   - The client sees it as being processed until back office settles it on the new Unconfirmed Payments screen

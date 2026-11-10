@@ -549,6 +549,17 @@ runtime, names are locked):
 Note `AUDIT_EXPORT` does not end in `_VIEW`, so **no seeded role holds it** — not even Auditor. Only
 `ROLE_ADMIN` can export the trail until a custom role grants it.
 
+The same is true, on purpose, of the bank's own ZIMRA tax pair: **`ZIMRA_TAX_PAY_INITIATE`** (register the
+bank's tax accounts, capture its tax payments) and **`ZIMRA_TAX_PAY_APPROVE`** (approve or reject them).
+Finance staff hold them through a custom role, per person, and never both. They are separate from
+`ZIMRA_VIEW` / `ZIMRA_PROCESS` (front-counter lookups, held by tellers) and from `TRANSFER_*`: a bank tax
+payment is queued as `Action.BANK_TAX_PAYMENT`, so the transfer pair reaches neither half of it. Three
+layers enforce this and each is tested: the URL rules (`/back-office/bank-tax/**`), the services
+(`ZimraRegistrationServiceImpl.eligibilityRefusal`, `TransactionServiceImpl.initiate` / `cancelTransaction`)
+and the approval engine. ⚠️ Nothing in the system proves an account belongs to the bank: the finance user
+who registers an account sees the holder name core banking returns and confirms it alone. The control is
+the second person on every payment, who sees the source account on the payment page.
+
 They replace the retired `ROLE_BACK_OFFICE_*` bundles, which survive in `SystemPermission` as
 `PermissionScope.LEGACY` values so that pre-migration database rows still resolve — **nothing checks them**.
 An idempotent startup hook (`AppConfig.migrateLegacyBackOfficeUsers`) converts users still holding a legacy

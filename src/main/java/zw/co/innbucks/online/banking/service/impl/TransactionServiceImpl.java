@@ -1311,10 +1311,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	 * beneficiaryAccount) must be the registered one. One predicate for capture AND dispatch, so a payment
 	 * captured before the client changed its registration cannot pay under the old one.
 	 *
-	 * <p>A null account is a refusal: no back-office, batch or standing-order producer emits a UTILITY
-	 * payment today (TranType.UTILITY appears only here and in FileUtils, and the standing-order emitter
-	 * refuses anything but INTERNAL / RTGS / ZIPIT), so a caller with no linked client account is not a
-	 * legitimate path to this rail.
+	 * <p>A null account is a refusal: no batch or standing-order producer emits a UTILITY payment (the
+	 * standing-order emitter refuses anything but INTERNAL / RTGS / ZIPIT), and the one back-office
+	 * producer — the bank paying its own tax — sources a LINKED account of the back-office participant
+	 * exactly as a client does. So a caller with no linked account is not a legitimate path to this rail.
+	 * The participant is whoever owns the payment: a corporate, or the back-office participant itself.
 	 */
 	private static String zimraDomesticTaxRefusal(zw.co.innbucks.online.banking.domain.model.Participant participant,
 	                                              ClientAccount account, String tin) {
