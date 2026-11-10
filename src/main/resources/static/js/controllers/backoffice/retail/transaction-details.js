@@ -1,3 +1,10 @@
+// This page serves ordinary back office transfers and the bank's own tax payments; the template says
+// which endpoints to call. The fallback keeps the page working if the template never set it.
+function apiBase() {
+    return (typeof transactionApiBase !== 'undefined' && transactionApiBase)
+        ? transactionApiBase : '/api/back-office/transactions';
+}
+
 let tranAuthorizationModal, verificationCodeSpan, approveTranForm, rejectTranForm, authSpinnerText;
 let authInputText, actionIdHiddenInput, tokenReferenceHiddenInput, tranResponseMessageHeader, tranReferenceHeader;
 let twoStepCodeInput1, authCodeInput, rejectionMessageInput;
@@ -125,7 +132,7 @@ const setup = {
 
 const events = {
     cancelTransaction: () => {
-        let URL = '/api/back-office/transactions/cancel';
+        let URL = `${apiBase()}/cancel`;
         let httpMethod = 'POST';
         const successNote = 'Transaction was successfully cancelled';
         const cancelTranRequest = helper.getActionRequest();
@@ -155,7 +162,7 @@ const events = {
         }
     },
     downloadTranConfirmation: () => {
-        let url = `/api/back-office/transactions/${transactionId}/report`;
+        let url = `${apiBase()}/${transactionId}/report`;
         const win = window.open(url, '_blank');
         if (win) {
             win.focus();
@@ -164,7 +171,7 @@ const events = {
         }
     },
     initiateTransaction: () => {
-        let URL = '/api/back-office/transactions/initiate/approval';
+        let URL = `${apiBase()}/initiate/approval`;
         let httpMethod = 'POST';
         const tranRequest = helper.getActionRequest();
 
@@ -224,10 +231,10 @@ const events = {
         }
     },
     resendAuthToken: (useAlternateChannel) => {
-        let URL = '/api/back-office/transactions/resend-token';
+        let URL = `${apiBase()}/resend-token`;
 
         if (useAlternateChannel) {
-            URL = '/api/back-office/transactions/resendToken/alternateChannel';
+            URL = `${apiBase()}/resendToken/alternateChannel`;
         }
 
         let httpMethod = 'POST';
@@ -276,7 +283,7 @@ const events = {
         }
     },
     approveTransaction: () => {
-        let URL = '/api/back-office/transactions/approve';
+        let URL = `${apiBase()}/approve`;
         let httpMethod = 'POST';
         const approveTranRequest = helper.getTransactionApprovalRequest();
 
@@ -339,7 +346,7 @@ const events = {
         }
     },
     rejectTransaction: () => {
-        let URL = '/api/back-office/transactions/reject';
+        let URL = `${apiBase()}/reject`;
         let httpMethod = 'POST';
         const rejectTranRequest = helper.getTranRejectionRequest();
 

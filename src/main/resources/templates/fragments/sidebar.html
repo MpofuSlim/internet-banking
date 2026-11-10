@@ -286,7 +286,7 @@
             </div>
           </section>
 
-          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'INDIVIDUALS_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'RTGS_HOLIDAYS_VIEW', 'STP_MESSAGES_VIEW', 'ZIMRA_VIEW', 'INVOICE_DISCOUNTING_VIEW', 'TELEGRAPHIC_TRANSFER_VIEW', 'ONBOARDING_VIEW', 'ONBOARDING_APPROVE', 'CLIENT_MAINTAIN_APPROVE', 'ONBOARDING_INITIATE', 'CLIENT_MAINTAIN_INITIATE', 'WALLET_OUTCOME_PROCESS')">
+          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'INDIVIDUALS_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'RTGS_HOLIDAYS_VIEW', 'STP_MESSAGES_VIEW', 'ZIMRA_VIEW', 'INVOICE_DISCOUNTING_VIEW', 'TELEGRAPHIC_TRANSFER_VIEW', 'ONBOARDING_VIEW', 'ONBOARDING_APPROVE', 'CLIENT_MAINTAIN_APPROVE', 'ONBOARDING_INITIATE', 'CLIENT_MAINTAIN_INITIATE', 'WALLET_OUTCOME_PROCESS', 'ZIMRA_TAX_PAY_INITIATE', 'ZIMRA_TAX_PAY_APPROVE')">
             <span class="dropdown-header mt-4">Back Office</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
@@ -395,6 +395,31 @@
                 <i class="bi-file-earmark-check nav-icon"></i>
                 <span class="nav-link-title">ZIMRA TIN Verification</span>
               </a>
+            </div>
+            <!-- The bank's OWN tax: its own permissions, never the front-counter ZIMRA ones above. Each
+                 link carries the authority its page needs, so no entry leads to Access denied. -->
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ZIMRA_TAX_PAY_INITIATE', 'ZIMRA_TAX_PAY_APPROVE')">
+              <a class="nav-link dropdown-toggle" href="#navbarBackOfficeBankTaxMenu" role="button"
+                 data-bs-toggle="collapse" data-bs-target="#navbarBackOfficeBankTaxMenu"
+                 th:attr="aria-expanded=${#strings.contains(servletPath, '/back-office/bank-tax') ? 'true' : 'false'}"
+                 th:classappend="${#strings.contains(servletPath, '/back-office/bank-tax') ? 'active':'collapsed'}"
+                 aria-controls="navbarBackOfficeBankTaxMenu">
+                <i class="bi bi-receipt nav-icon"></i>
+                <span class="nav-link-title">Bank ZIMRA Tax</span>
+              </a>
+              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenu"
+                   id="navbarBackOfficeBankTaxMenu"
+                   th:classappend="${#strings.contains(servletPath, '/back-office/bank-tax') ? 'show':''}">
+                <a class="nav-link"
+                   th:classappend="${servletPath == '/back-office/bank-tax/payments' ? 'active':''}"
+                   th:href="@{/back-office/bank-tax/payments}">Tax Payments</a>
+                <a class="nav-link" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ZIMRA_TAX_PAY_INITIATE')"
+                   th:classappend="${servletPath == '/back-office/bank-tax/payments/new' ? 'active':''}"
+                   th:href="@{/back-office/bank-tax/payments/new}">Pay Tax</a>
+                <a class="nav-link" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ZIMRA_TAX_PAY_INITIATE')"
+                   th:classappend="${servletPath == '/back-office/bank-tax/registration' ? 'active':''}"
+                   th:href="@{/back-office/bank-tax/registration}">Tax Accounts</a>
+              </div>
             </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_VIEW')">
               <a class="nav-link dropdown-toggle" href="#navbarBackOfficeInvoiceDiscountingMenu" role="button"

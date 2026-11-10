@@ -317,8 +317,9 @@
                                  }'>
                                 <!-- Back to Transactions -->
                                 <div class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3">
-                                    <a class="btn btn-soft-primary" th:href="@{/back-office/transactions}">
-                                        <i class="bi bi-arrow-left me-1"></i>Back to Transactions
+                                    <!-- The bank tax screens reuse this page and send their own list address. -->
+                                    <a class="btn btn-soft-primary" th:href="@{${listUrl ?: '/back-office/transactions'}}">
+                                        <i class="bi bi-arrow-left me-1"></i><span th:text="${listLabel ?: 'Back to Transactions'}">Back to Transactions</span>
                                     </a>
                                 </div>
                                 <div id="tranOptionsDiv">
@@ -347,8 +348,10 @@
                                          th:if="${transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED'}">
                                         <hr class="my-4">
                                         <div class="row gx-3">
+                                            <!-- canDecide / canCancel are only set by a route whose approve and
+                                                 cancel answer to different permissions; unset means "as before". -->
                                             <div class="col-sm mb-2 mb-sm-0"
-                                                 th:if="${transaction.batchId == null}">
+                                                 th:if="${transaction.batchId == null and (canDecide == null or canDecide)}">
                                                 <div class="d-grid">
                                                     <button class="btn btn-soft-success initiateAuthorizationTranBtn"
                                                             type="button"
@@ -358,7 +361,7 @@
                                                 </div>
                                             </div>
                                             <div class="col-sm"
-                                                 th:if="${transaction.initiatedBy ne #authentication.getPrincipal().getId()}">
+                                                 th:if="${transaction.initiatedBy ne #authentication.getPrincipal().getId() and (canDecide == null or canDecide)}">
                                                 <div class="d-grid">
                                                     <button class="btn btn-soft-danger" type="button" id="rejectTranBtn"
                                                             data-bs-toggle="modal" data-bs-target="#rejectTranModal">
@@ -367,7 +370,7 @@
                                                 </div>
                                             </div>
                                             <div class="col-sm"
-                                                 th:if="${transaction.initiatedBy eq #authentication.getPrincipal().getId()}">
+                                                 th:if="${transaction.initiatedBy eq #authentication.getPrincipal().getId() and (canCancel == null or canCancel)}">
                                                 <div class="d-grid">
                                                     <button class="btn btn-soft-danger cancelTranBtn" type="button"
                                                             id="cancelTranBtn">
@@ -717,6 +720,7 @@
         /*<![CDATA[*/
         transactionId = /*[[${transaction.id}]]*/ 'default';
         batchId = /*[[${transaction.batchId}]]*/ 'default';
+        transactionApiBase = /*[[${apiBase ?: '/api/back-office/transactions'}]]*/ '/api/back-office/transactions';
         /*]]>*/
     </script>
     <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
