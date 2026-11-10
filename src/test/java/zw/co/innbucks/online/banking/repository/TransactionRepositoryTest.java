@@ -1027,4 +1027,80 @@ class TransactionRepositoryTest {
 			assertThat(repository.countHeldPayments()).isEqualTo(2);
 		}
 	}
+
+	/**
+	 * The back-office participant's rows split two ways: its own tax payments (their own screen and
+	 * approvers) and everything else (the tellers' Transfers history). The two queries are each other's
+	 * complement, so every row must land in exactly one — including rows with null provider fields.
+	 */
+	@Nested
+	@DisplayName("back-office lists — bank tax payments are split from ordinary transfers")
+	class BankTaxLists {
+
+		private Transaction save(ExtendedType extendedType, String provider, String product, String groupId,
+		                         TranStatus status) {
+			Transaction t = Transaction.builder()
+					.type(extendedType == ExtendedType.PAYMENT ? TranType.UTILITY : TranType.TRANSFER)
+					.extendedType(extendedType)
+					.provider(provider)
+					.providerProduct(product)
+					.status(status)
+					.amount(BigDecimal.TEN)
+					.currency(Currency.USD)
+					.clientId(CLIENT_ID)
+					.groupId(groupId)
+					.debitMode(DebitMode.INDIVIDUAL)
+					.sourceAccount("1111")
+					.beneficiaryAccount("1001129313")
+					.reference("REF-" + System.nanoTime())
+					.build();
+			return em.persistFlushFind(t);
+		}
+
+		private final org.springframework.data.domain.Pageable page = org.springframework.data.domain.PageRequest.of(0, 50);
+
+		@Test
+		void everyRowLandsInExactlyOneList() {
+			var tax = save(ExtendedType.PAYMENT, "ZIMRA", "DOMESTIC_TAX", null, TranStatus.INITIATED);
+			var taxOddCase = save(ExtendedType.PAYMENT, "Zimra", "domestic_tax", null, TranStatus.COMPLETED);
+			var customs = save(ExtendedType.PAYMENT, "ZIMRA", "CUSTOMS_DUTY", null, TranStatus.COMPLETED);
+			var airtime = save(ExtendedType.PAYMENT, "Econet", "DOMESTIC_TAX", null, TranStatus.COMPLETED);
+			var noProvider = save(ExtendedType.PAYMENT, null, null, null, TranStatus.COMPLETED);
+			var transfer = save(ExtendedType.RTGS, null, null, null, TranStatus.INITIATED);
+
+			var taxes = repository.searchBankTaxPayments(CLIENT_ID, null, null, page).getContent();
+			var transfers = repository.searchBackOfficeTransfers(CLIENT_ID, null, null, page).getContent();
+
+			assertThat(taxes).extracting(Transaction::getId)
+					.containsExactlyInAnyOrder(tax.getId(), taxOddCase.getId());
+			assertThat(transfers).extracting(Transaction::getId)
+					.as("null provider fields must not drop a row from both lists")
+					.containsExactlyInAnyOrder(customs.getId(), airtime.getId(), noProvider.getId(), transfer.getId());
+		}
+
+		@Test
+		void departmentAndSearchNarrowBothLists() {
+			var finance = save(ExtendedType.PAYMENT, "ZIMRA", "DOMESTIC_TAX", "dept-finance", TranStatus.INITIATED);
+			save(ExtendedType.PAYMENT, "ZIMRA", "DOMESTIC_TAX", "dept-other", TranStatus.INITIATED);
+
+			assertThat(repository.searchBankTaxPayments(CLIENT_ID, "dept-finance", null, page).getContent())
+					.extracting(Transaction::getId).containsExactly(finance.getId());
+			assertThat(repository.searchBankTaxPayments(CLIENT_ID, null, finance.getReference().toLowerCase(), page)
+					.getContent()).extracting(Transaction::getId).containsExactly(finance.getId());
+			assertThat(repository.searchBankTaxPayments(CLIENT_ID, null, "no-such-thing", page).getContent()).isEmpty();
+			assertThat(repository.searchBankTaxPayments("another-client", null, null, page).getContent()).isEmpty();
+		}
+
+		@Test
+		void openPaymentsAreTheUndecidedAndTheUnanswered() {
+			var waiting = save(ExtendedType.PAYMENT, "ZIMRA", "DOMESTIC_TAX", null, TranStatus.INITIATED);
+			var held = save(ExtendedType.PAYMENT, "ZIMRA", "DOMESTIC_TAX", null, TranStatus.PROCESSING);
+			save(ExtendedType.PAYMENT, "ZIMRA", "DOMESTIC_TAX", null, TranStatus.COMPLETED);
+			save(ExtendedType.PAYMENT, "ZIMRA", "DOMESTIC_TAX", null, TranStatus.CANCELLED);
+			save(ExtendedType.RTGS, null, null, null, TranStatus.INITIATED);
+
+			assertThat(repository.findOpenBankTaxPayments(CLIENT_ID)).extracting(Transaction::getId)
+					.containsExactlyInAnyOrder(waiting.getId(), held.getId());
+		}
+	}
 }

@@ -60,6 +60,49 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	                                                  @Param("search") String search,
 	                                                  Pageable pageable);
 
+	/**
+	 * A ZIMRA domestic-tax payment: the JPQL twin of TransactionServiceImpl.featureGate's answer
+	 * ZIMRA_DOMESTIC_TAX (a PAYMENT, by a named provider that is not a mobile network, for the domestic
+	 * tax product). Run against the back-office participant's rows it is "the bank's own tax payment".
+	 * Every term is null-proofed so the whole predicate is TRUE or FALSE, never NULL: the Transfers
+	 * history uses its negation, and a NULL there would drop the row from BOTH lists.
+	 */
+	String BANK_TAX_PAYMENT = "(t.extendedType IS NOT NULL AND t.extendedType = 'PAYMENT' "
+			+ "AND t.provider IS NOT NULL AND TRIM(t.provider) <> '' "
+			+ "AND LOWER(t.provider) NOT IN ('econet', 'netone') "
+			+ "AND t.providerProduct IS NOT NULL AND LOWER(t.providerProduct) = 'domestic_tax') ";
+
+	// Every nullable parameter is CAST: PostgreSQL cannot type a null bind on its own, and H2 can, so
+	// no unit test would catch one being removed.
+	String BACK_OFFICE_LIST_FILTER = "t.clientId = :clientId AND t.batchId IS NULL "
+			+ "AND (CAST(:groupId AS String) IS NULL OR t.groupId = CAST(:groupId AS String)) "
+			+ "AND (CAST(:search AS String) IS NULL "
+			+ "OR LOWER(t.reference) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%')) ESCAPE '\\' "
+			+ "OR LOWER(t.narration) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%')) ESCAPE '\\' "
+			+ "OR LOWER(t.beneficiaryAccount) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%')) ESCAPE '\\' "
+			+ "OR LOWER(t.beneficiaryName) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%')) ESCAPE '\\' "
+			+ "OR LOWER(t.beneficiaryBankName) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%')) ESCAPE '\\') ";
+
+	/** The back-office Transfers history: everything the participant captured EXCEPT its own tax payments. */
+	@Query("SELECT t FROM Transaction t WHERE " + BACK_OFFICE_LIST_FILTER + "AND NOT " + BANK_TAX_PAYMENT)
+	Page<Transaction> searchBackOfficeTransfers(@Param("clientId") String clientId,
+	                                            @Param("groupId") String groupId,
+	                                            @Param("search") String search,
+	                                            Pageable pageable);
+
+	/** The bank's own tax payments only. */
+	@Query("SELECT t FROM Transaction t WHERE " + BACK_OFFICE_LIST_FILTER + "AND " + BANK_TAX_PAYMENT)
+	Page<Transaction> searchBankTaxPayments(@Param("clientId") String clientId,
+	                                        @Param("groupId") String groupId,
+	                                        @Param("search") String search,
+	                                        Pageable pageable);
+
+	/** Bank tax payments not yet settled: awaiting approval, or dispatched with no final answer. */
+	@Query("SELECT t FROM Transaction t WHERE t.clientId = :clientId AND t.batchId IS NULL AND " + BANK_TAX_PAYMENT
+			+ "AND t.status IN ('INITIATED', 'PARTIALLY_APPROVED', 'AUTH_APPROVED', 'PROCESSING') "
+			+ "ORDER BY t.created DESC")
+	List<Transaction> findOpenBankTaxPayments(@Param("clientId") String clientId);
+
 	Optional<Transaction> findFirstByIdAndClientId(String id, String clientId);
 
 	Optional<Transaction> findFirstByIdAndBatchIdAndClientId(String id, String batchId, String clientId);

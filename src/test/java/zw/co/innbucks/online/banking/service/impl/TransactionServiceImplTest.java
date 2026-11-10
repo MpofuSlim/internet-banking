@@ -3924,4 +3924,382 @@ class TransactionServiceImplTest {
 			verify(utilityAggregatorClient).postTransaction(any(TransactionDto.class));
 		}
 	}
+
+	/**
+	 * The bank paying its OWN ZIMRA domestic tax: a domestic-tax payment owned by the back-office
+	 * participant. Same Transaction path as every other payment; what differs is who may capture and
+	 * cancel it, where its source account comes from, and the action it is queued under.
+	 */
+	@Nested
+	@DisplayName("bank tax payment — the back office paying the bank's own domestic tax")
+	class BankTax {
+
+		private static final String TIN = "1001129313";
+
+		private Participant   bank;
+		private ClientAccount account;
+
+		@BeforeEach
+		void registeredBank() {
+			bank = TestFixtures.participant(AuthType.BASIC);
+			bank.setParticipantType(zw.co.innbucks.online.banking.domain.enums.ParticipantType.BACK_OFFICE);
+			bank.setName("InnBucks Back Office");
+			bank.setTin(TIN);
+			bank.setTaxpayerName("InnBucks MicroBank Ltd");
+			account = TestFixtures.clientAccount("1000000001", Currency.USD);
+			account.setZimraTaxAccount(true);
+			lenient().when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(bank));
+			lenient().when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "acct-1"))
+					.thenReturn(Optional.of(account));
+			asMaker();
+		}
+
+		private void asMaker() {
+			MockSecurityContext.setUserWithPermissions(
+					zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_TAX_PAY_INITIATE);
+		}
+
+		private void asTeller() {
+			MockSecurityContext.setUserWithPermissions(
+					zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_INITIATE,
+					zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_APPROVE,
+					zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_PROCESS);
+		}
+
+		private Transaction bankTax() {
+			return Transaction.builder()
+					.type(TranType.UTILITY)
+					.extendedType(ExtendedType.PAYMENT)
+					.provider("ZIMRA")
+					.providerProduct("DOMESTIC_TAX")
+					.amount(BigDecimal.valueOf(5000))
+					.currency(Currency.USD)
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.sourceAccountId("acct-1")
+					.sourceAccount("9999999999")            // what a forged body would carry
+					.sourceAccountBranch("004")             // likewise
+					.beneficiaryAccount(TIN)
+					.debitMode(DebitMode.INDIVIDUAL)
+					.build();
+		}
+
+		private void queueAccepts() {
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(TestFixtures.assignIdOnSave("tx-1"));
+			lenient().when(repository.findById("tx-1")).thenAnswer(i -> Optional.of(Transaction.builder().build()));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+		}
+
+		private QueuedAction queuedAction() {
+			var captor = ArgumentCaptor.forClass(QueuedAction.class);
+			verify(authorizationService).initiateAction(captor.capture(), any(), any());
+			return captor.getValue();
+		}
+
+		private Transaction firstSave() {
+			var captor = ArgumentCaptor.forClass(Transaction.class);
+			verify(repository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(captor.capture());
+			return captor.getAllValues().get(0);
+		}
+
+		private void assertRefused(Transaction tx, String code, String reason) {
+			ActionResponseDto response = service.initiate(tx);
+
+			assertThat(response.getResponseCode()).isEqualTo(code);
+			assertThat(response.getResponseDescription()).isEqualTo(reason);
+			verify(authorizationService, never()).initiateAction(any(), any(), any());
+			verify(repository, never()).saveAndFlush(any());
+			verify(auditEventPublisher).publishDenied(eq(AuditAction.TRANSACTION_INITIATED), eq(reason), any());
+		}
+
+		// ----- who may capture -----
+
+		@Test
+		void aTellerHoldingTheWholeTransferPairCannotCaptureTheBanksTax() {
+			asTeller();
+
+			assertRefused(bankTax(), ResponseCodes.FORBIDDEN, TransactionServiceImpl.BANK_TAX_FORBIDDEN);
+			verify(accountService, never()).getClientAccount(anyString(), anyString());
+		}
+
+		@Test
+		void theBankOwnsNoOtherPayment() {
+			var customs = bankTax();
+			customs.setProviderProduct("CUSTOMS_DUTY");
+			customs.setBeneficiaryAccount("C237-ZWBB-2026");
+			assertRefused(customs, ResponseCodes.INVALID_REQUEST, TransactionServiceImpl.BACK_OFFICE_PAYMENT_ONLY);
+		}
+
+		@Test
+		void airtimeOwnedByTheBankIsRefused() {
+			var airtime = bankTax();
+			airtime.setProvider(null);
+			airtime.setProviderProduct(null);
+			airtime.setBeneficiaryAccount("0771234567");
+			assertRefused(airtime, ResponseCodes.INVALID_REQUEST, TransactionServiceImpl.BACK_OFFICE_PAYMENT_ONLY);
+		}
+
+		/** Typed as a TRANSFER it would skip the utility enrichment and go down the transfer rail. */
+		@Test
+		void aDomesticTaxBodyTypedAsATransferIsRefused() {
+			var disguised = bankTax();
+			disguised.setType(TranType.TRANSFER);
+			assertRefused(disguised, ResponseCodes.INVALID_REQUEST, TransactionServiceImpl.BACK_OFFICE_PAYMENT_ONLY);
+		}
+
+		// ----- what a capture carries -----
+
+		@Test
+		void isQueuedUnderItsOwnActionWithEveryMoneyFieldSetByTheServer() {
+			queueAccepts();
+
+			ActionResponseDto response = service.initiate(bankTax());
+
+			assertThat(response.getResponseCode()).isEqualTo(ResponseCodes.TRAN_PENDING_AUTHORIZATION);
+			var queued = queuedAction();
+			assertThat(queued.getAction()).isEqualTo(Action.BANK_TAX_PAYMENT);
+			assertThat(queued.getClientId()).isEqualTo(TestFixtures.PARTICIPANT_ID);
+
+			var saved = firstSave();
+			assertThat(saved.getSourceAccount()).as("from the linked row, not the body").isEqualTo("1000000001");
+			assertThat(saved.getSourceAccountBranch()).as("a customer account sends no branch").isNull();
+			assertThat(saved.getSourceAccountName()).isEqualTo("InnBucks MicroBank Ltd");
+			assertThat(saved.getBeneficiaryName()).isEqualTo("InnBucks MicroBank Ltd");
+
+			@SuppressWarnings("unchecked")
+			ArgumentCaptor<java.util.Map<String, Object>> details = ArgumentCaptor.forClass(java.util.Map.class);
+			verify(auditEventPublisher).publishSuccess(eq(AuditAction.TRANSACTION_INITIATED), eq("Transaction"),
+					eq("tx-1"), details.capture());
+			assertThat(details.getValue()).containsEntry("bankTaxPayment", true);
+		}
+
+		@Test
+		void aGeneralLedgerSourceCarriesTheBranchItWasRegisteredWith() {
+			account.setAccountNumber("333103");
+			account.setBranchId("007");
+			queueAccepts();
+
+			service.initiate(bankTax());
+
+			assertThat(firstSave().getSourceAccount()).isEqualTo("333103");
+			assertThat(firstSave().getSourceAccountBranch()).as("the row's, never the body's 004").isEqualTo("007");
+		}
+
+		@Test
+		void aGeneralLedgerRegisteredWithNoBranchSendsNone() {
+			account.setAccountNumber("333103");
+			account.setBranchId(null);
+			queueAccepts();
+
+			service.initiate(bankTax());
+
+			assertThat(firstSave().getSourceAccountBranch()).isNull();
+		}
+
+		// ----- the account and TIN rule, unchanged, now applied to the bank -----
+
+		@Test
+		void anAccountThatIsNotTheBanksLinkedAccountIsRefused() {
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "acct-1")).thenReturn(Optional.empty());
+
+			ActionResponseDto response = service.initiate(bankTax());
+
+			assertThat(response.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(response.getResponseDescription()).isEqualTo("Failed to locate linked account");
+			verify(repository, never()).saveAndFlush(any());
+		}
+
+		@Test
+		void aReadOnlyAccountIsRefused() {
+			account.setReadOnlyAccount(true);
+
+			ActionResponseDto response = service.initiate(bankTax());
+
+			assertThat(response.getResponseDescription()).contains("read-only");
+			verify(repository, never()).saveAndFlush(any());
+		}
+
+		@Test
+		void anAccountThatIsNotNominatedIsRefused() {
+			account.setZimraTaxAccount(false);
+			assertRefused(bankTax(), ResponseCodes.INVALID_REQUEST, "This account is not registered for ZIMRA tax payments");
+		}
+
+		@Test
+		void aTinThatIsNotTheBanksIsRefused() {
+			var tx = bankTax();
+			tx.setBeneficiaryAccount("9999999999");
+			assertRefused(tx, ResponseCodes.INVALID_REQUEST, "Tax can only be paid to your registered TIN");
+		}
+
+		/** No TIN on the back-office participant: an ordinary PAYMENT by product, so still the bank's tax, and refused. */
+		@Test
+		void anUnregisteredBankCannotPay() {
+			bank.setTin(null);
+			assertRefused(bankTax(), ResponseCodes.INVALID_REQUEST, "Register your ZIMRA tax accounts first");
+		}
+
+		// ----- who is told -----
+
+		@Test
+		void theTaxApproversAreNotifiedNeverTheTransferSupervisors() {
+			queueAccepts();
+			var checker = zw.co.innbucks.online.banking.domain.model.User.builder().email("checker@bank.test").build();
+			when(userService.getClientUsersByPermission(TestFixtures.PARTICIPANT_ID,
+					zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_TAX_PAY_APPROVE))
+					.thenReturn(List.of(checker));
+
+			service.initiate(bankTax());
+
+			verify(notificationService).sendEmail(eq(new String[]{"checker@bank.test"}), anyString(), anyString(), eq(true));
+			verify(userService, never()).getClientUsersByPermission(anyString(),
+					eq(zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_APPROVE));
+		}
+
+		@Test
+		void withSegregationOnOnlyTheMakersDepartmentIsNotified() {
+			queueAccepts();
+			MockSecurityContext.setUserWithPermissions(
+					zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_TAX_PAY_INITIATE)
+					.setGroupId("dept-finance");
+			when(systemSettingService.isDepartmentSegregationEnabled()).thenReturn(true);
+
+			service.initiate(bankTax());
+
+			verify(userService).getClientUsersByPermissionAndGroup(TestFixtures.PARTICIPANT_ID,
+					zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_TAX_PAY_APPROVE, "dept-finance");
+		}
+
+		// ----- the paths this must not disturb -----
+
+		@Test
+		void anOrdinaryBackOfficeTransferStillTakesItsHandTypedSourceUnderTheTransactionAction() {
+			asTeller();
+			queueAccepts();
+			Transaction transfer = TestFixtures.transferTransaction();
+			transfer.setId(null);
+			transfer.setClientId(TestFixtures.PARTICIPANT_ID);
+			transfer.setExtendedType(ExtendedType.RTGS);
+			transfer.setSourceAccountId("4000000004");
+
+			service.initiate(transfer);
+
+			assertThat(queuedAction().getAction()).isEqualTo(Action.TRANSACTION);
+			assertThat(firstSave().getSourceAccount()).isEqualTo("4000000004");
+			verify(accountService, never()).getClientAccount(anyString(), anyString());
+			verify(userService).getClientUsersByPermission(TestFixtures.PARTICIPANT_ID,
+					zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_APPROVE);
+		}
+
+		@Test
+		void aCorporatesDomesticTaxIsStillAnOrdinaryTransaction() {
+			bank.setParticipantType(zw.co.innbucks.online.banking.domain.enums.ParticipantType.CORPORATE);
+			MockSecurityContext.setDefaultUser();
+			queueAccepts();
+
+			service.initiate(bankTax());
+
+			assertThat(queuedAction().getAction()).isEqualTo(Action.TRANSACTION);
+			assertThat(service.isBankTaxPayment(bankTax())).isFalse();
+		}
+
+		/** The action follows the row that is queued: an ordinary body cannot re-queue a tax draft as a transfer. */
+		@Test
+		void aReInitiatedTaxDraftIsQueuedAsTaxWhateverTheBodyLookedLike() {
+			asTeller();
+			Transaction body = TestFixtures.transferTransaction();
+			body.setClientId(TestFixtures.PARTICIPANT_ID);
+			body.setExtendedType(ExtendedType.RTGS);
+			body.setSourceAccountId("4000000004");
+			var draft = bankTax();
+			draft.setId(body.getId());
+			draft.setStatus(TranStatus.PENDING);
+			when(repository.findFirstByIdAndClientId(body.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(draft));
+			// The engine refuses the teller for this action; that refusal is what this test hands back.
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("03").build());
+			lenient().when(repository.findById(body.getId())).thenReturn(Optional.of(draft));
+			lenient().when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto response = service.initiate(body);
+
+			assertThat(queuedAction().getAction()).isEqualTo(Action.BANK_TAX_PAYMENT);
+			assertThat(response.getResponseCode()).isEqualTo("03");
+		}
+
+		// ----- cancel -----
+
+		private Transaction captured() {
+			var tx = bankTax();
+			tx.setId("tx-tax");
+			tx.setStatus(TranStatus.INITIATED);
+			when(repository.findFirstByIdAndClientId("tx-tax", TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(tx));
+			return tx;
+		}
+
+		@Test
+		void aTellerCannotCancelTheBanksTaxPayment() {
+			var tx = captured();
+			asTeller();
+
+			assertThatThrownBy(() -> service.cancelTransaction("tx-tax"))
+					.isInstanceOf(ValidationException.class)
+					.hasMessage(TransactionServiceImpl.BANK_TAX_FORBIDDEN);
+
+			assertThat(tx.getStatus()).isEqualTo(TranStatus.INITIATED);
+			verify(repository, never()).saveAndFlush(any());
+			verify(actionService, never()).getActionByResource(anyString(), anyString());
+			verify(auditEventPublisher).publishDenied(eq(AuditAction.TRANSACTION_CANCELLED),
+					eq(TransactionServiceImpl.BANK_TAX_FORBIDDEN), any());
+		}
+
+		@Test
+		void theMakerCancelsIt() {
+			captured();
+			when(repository.findById("tx-tax")).thenAnswer(i -> Optional.of(Transaction.builder().build()));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(actionService.getActionByResource("tx-tax", TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.empty());
+
+			Transaction result = service.cancelTransaction("tx-tax");
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.CANCELLED);
+		}
+
+		// ----- after approval -----
+
+		@Test
+		void anAccountDroppedFromTheRegistrationWhileThePaymentWaitedFailsAtDispatch() {
+			var tx = bankTax();
+			tx.setId("tx-approved");
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			tx.setSourceAccountId(null);
+			tx.setSourceAccount("1000000001");
+			tx.setBatchId("batch-1");
+			account.setZimraTaxAccount(false);
+			when(accountService.getClientAccountByNumber(TestFixtures.PARTICIPANT_ID, "1000000001"))
+					.thenReturn(Optional.of(account));
+			when(repository.findById("tx-approved")).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.TRAN_PROCESSING_ERROR);
+			assertThat(result.getResponseDescription()).isEqualTo("This account is not registered for ZIMRA tax payments");
+			verify(utilityAggregatorClient, never()).postTransaction(any());
+			verify(auditEventPublisher).publish(argThat(event ->
+					event.getAction() == AuditAction.TRANSACTION_FAILED && event.getResult() == AuditResult.FAILURE));
+		}
+
+		@Test
+		void aHeldBankTaxPaymentIsHeldLikeAnyUtilityPaymentAndStillReadsAsTheBanksTax() {
+			var tx = bankTax();
+			tx.setStatus(TranStatus.PROCESSING);
+			tx.setResponseCode("009");
+
+			assertThat(zw.co.innbucks.online.banking.util.UtilityPaymentOutcome.isHeld(tx)).isTrue();
+			assertThat(service.isBankTaxPayment(tx)).isTrue();
+		}
+	}
 }

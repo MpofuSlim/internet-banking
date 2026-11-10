@@ -237,6 +237,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var transaction = transactionOptional.get();
 
+		// The bank's own tax payment is withdrawn under the authority it was captured under. This method
+		// has no other permission check, and the generic back-office cancel URL answers to the transfer
+		// permission every teller holds, so without this a teller could cancel finance's payment.
+		if (isBankTaxPayment(transaction) && !holdsBankTaxInitiate()) {
+			auditEventPublisher.publishDenied(AuditAction.TRANSACTION_CANCELLED, BANK_TAX_FORBIDDEN,
+					bankTaxDetails(transaction));
+			throw new ValidationException(BANK_TAX_FORBIDDEN);
+		}
+
 		//check if status is valid to be canceled. PARTIALLY_APPROVED is cancellable — partial
 		//approvals park the transaction there (TIERED/EXTENDED), and the initiator must still be
 		//able to withdraw it mid-approval (cancelBatch allows the same).
@@ -404,6 +413,88 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		return repository.approveBatchTransactions(batchId, approvedBy, PENDING_BULK_DEBIT);
 	}
 
+	static final String BANK_TAX_FORBIDDEN       = "You do not have permission to pay the bank's ZIMRA tax";
+	static final String BACK_OFFICE_PAYMENT_ONLY = "This payment type is not available from the back office";
+
+	/**
+	 * The bank paying its OWN ZIMRA domestic tax: a domestic-tax payment owned by the back-office
+	 * participant. Decided from the row and its owner, never from the endpoint it arrived on, so the same
+	 * answer holds at capture, cancel, list and detail. JPQL twin: TransactionRepository.BANK_TAX_PAYMENT
+	 * (which is only ever run against the back-office participant's rows).
+	 */
+	private boolean isBankTaxPayment(Transaction transaction,
+	                                 zw.co.innbucks.online.banking.domain.model.Participant participant) {
+
+		return participant != null
+				&& ParticipantType.BACK_OFFICE == participant.getParticipantType()
+				&& ClientFeature.ZIMRA_DOMESTIC_TAX == featureGate(transaction);
+	}
+
+	@Override
+	public boolean isBankTaxPayment(Transaction transaction) {
+
+		// The cheap half first: almost every caller holds an ordinary transfer, and must not pay for a
+		// participant read to learn that.
+		if (transaction == null || ClientFeature.ZIMRA_DOMESTIC_TAX != featureGate(transaction)) {
+			return false;
+		}
+		return isBankTaxPayment(transaction, participantService.get(transaction.getClientId()).orElse(null));
+	}
+
+	private static boolean holdsBankTaxInitiate() {
+
+		return WebUtil.hasPermission(String.valueOf(SystemPermission.ZIMRA_TAX_PAY_INITIATE))
+				|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN));
+	}
+
+	private Map<String, Object> bankTaxDetails(Transaction transaction) {
+
+		var details = transactionDetails(transaction);
+		details.put("bankTaxPayment", true);
+		return details;
+	}
+
+	/**
+	 * What the back-office participant may NOT own, and who may capture what it may. Returns the refusal,
+	 * or null to carry on.
+	 *
+	 * <p>A payment (airtime, customs, any utility) owned by the bank itself has no screen, no owner and no
+	 * account control: only its own domestic tax is allowed. And that one answers to the bank-tax capture
+	 * permission HERE, in the service: the generic back-office initiate URL is open to every transfer
+	 * holder, so the URL rule in front of the bank-tax endpoint cannot be the only gate.
+	 */
+	private ActionResponseDto bankOwnedPaymentRefusal(Transaction transaction,
+	                                                  zw.co.innbucks.online.banking.domain.model.Participant participant,
+	                                                  boolean bankTax) {
+
+		if (ParticipantType.BACK_OFFICE != participant.getParticipantType()) {
+			return null;
+		}
+		var payment = TranType.UTILITY == transaction.getType() || ExtendedType.PAYMENT == transaction.getExtendedType();
+		if (!payment) {
+			return null;
+		}
+
+		String refusal = null;
+		String code = ResponseCodes.INVALID_REQUEST;
+		// Both halves must say "payment": a domestic-tax body typed as a TRANSFER would skip the utility
+		// enrichment and be dispatched down the transfer rail.
+		if (!bankTax || TranType.UTILITY != transaction.getType()) {
+			refusal = BACK_OFFICE_PAYMENT_ONLY;
+		} else if (!holdsBankTaxInitiate()) {
+			refusal = BANK_TAX_FORBIDDEN;
+			code = ResponseCodes.FORBIDDEN;
+		}
+		if (refusal == null) {
+			return null;
+		}
+
+		log.warn("Back office payment refused for clientId: {}, requestedBy: {}: {}",
+				transaction.getClientId(), WebUtil.getUserFullName(), refusal);
+		auditEventPublisher.publishDenied(AuditAction.TRANSACTION_INITIATED, refusal, transactionDetails(transaction));
+		return ActionResponseDto.builder().responseCode(code).responseDescription(refusal).build();
+	}
+
 	/**
 	 * The feature a transfer type sits behind, or null when it is always available. Only the types
 	 * business can withdraw from a client type are listed — the everyday transfer rails are not gateable.
@@ -488,8 +579,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					.build();
 		}
 
-		//validate account for clients
-		if (WebUtil.hasPermission(String.valueOf(ROLE_CLIENT))) {
+		var bankTax = isBankTaxPayment(transaction, participant);
+		var bankOwnedRefusal = bankOwnedPaymentRefusal(transaction, participant, bankTax);
+		if (bankOwnedRefusal != null) {
+			return bankOwnedRefusal;
+		}
+
+		// Validate the source account: for clients, and for the bank's own tax. A bank tax payment is
+		// sourced like a client's payment — one of the participant's LINKED accounts, picked by id, number
+		// and currency taken from the row — and never from the hand-typed branch below, which validates
+		// nothing.
+		if (WebUtil.hasPermission(String.valueOf(ROLE_CLIENT)) || bankTax) {
 			var accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(),
 					transaction.getSourceAccountId());
 
@@ -520,6 +620,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			if ("WALLET".equalsIgnoreCase(accountType)) {
 				transaction.setSourceMsisdn(account.getMobileNumber());
+			}
+
+			if (bankTax) {
+				// A general-ledger account has no branch of its own: the one chosen when it was registered
+				// travels with the posting (blank posts in head office). A customer account sends none.
+				// Whatever the request body said is overwritten either way.
+				transaction.setSourceAccountBranch(AccountNumbers.isGeneralLedger(account.getAccountNumber())
+						&& StringUtils.hasText(account.getBranchId()) ? account.getBranchId().trim() : null);
 			}
 
 		} else {
@@ -553,6 +661,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (participant.getParticipantType() != ParticipantType.BACK_OFFICE
 				&& !StringUtils.hasText(transaction.getSourceAccountName())) {
 			transaction.setSourceAccountName(participant.getName());
+		}
+		// A back-office transfer names its payer by hand; the bank's tax is paid by the bank, under the
+		// name ZIMRA knows it by, or the receipt would show no payer at all.
+		if (bankTax) {
+			transaction.setSourceAccountName(StringUtils.hasText(participant.getTaxpayerName())
+					? participant.getTaxpayerName() : participant.getName());
 		}
 
 		// TELEGRAPHIC: stage the TT form data + upload sessions before the persist below —
@@ -638,9 +752,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			}
 		}
 
+		// Decided from the row that is actually being queued (a re-initiated draft replaced the request's
+		// instance above), and never by the caller: under its own action the engine answers to the
+		// bank-tax permissions, so the transfer pair every teller holds reaches neither half of it.
+		final var queuedAsBankTax = isBankTaxPayment(transaction, participant);
+
 		//initiate action
 		var queuedAction = QueuedAction.builder()
-				.action(Action.TRANSACTION)
+				.action(queuedAsBankTax ? Action.BANK_TAX_PAYMENT : Action.TRANSACTION)
 				.status(ActionStatus.PENDING)
 				.createdBy(WebUtil.getUserId())
 				.resourceId(transaction.getId())
@@ -659,7 +778,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			// approval + dispatch — otherwise a same-breath auto-approval would be audited as approved
 			// and completed with no record of anyone ever having asked for it.
 			auditEventPublisher.publishSuccess(AuditAction.TRANSACTION_INITIATED, AUDIT_RESOURCE_TYPE,
-					transaction.getId(), transactionDetails(transaction));
+					transaction.getId(), queuedAsBankTax ? bankTaxDetails(transaction) : transactionDetails(transaction));
 
 			if (AuthType.SIMPLE == participant.getAuthType()) {
 				return authorizationService.initiateActionApproval(queuedAction);
@@ -676,13 +795,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				boolean isBackOfficeInitiated = !WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT));
 				List<User> approvers;
 				if (isBackOfficeInitiated) {
+					// The people who can actually decide it: telling the transfer supervisors about a
+					// tax payment only they cannot approve would send them to a refusal.
+					var approvePermission = queuedAsBankTax
+							? SystemPermission.ZIMRA_TAX_PAY_APPROVE : SystemPermission.TRANSFER_APPROVE;
 					String initiatorGroupId = transaction.getGroupId();
 					if (systemSettingService.isDepartmentSegregationEnabled() && initiatorGroupId != null) {
 						approvers = userService.getClientUsersByPermissionAndGroup(
-								WebUtil.getParticipantId(), SystemPermission.TRANSFER_APPROVE, initiatorGroupId);
+								WebUtil.getParticipantId(), approvePermission, initiatorGroupId);
 					} else {
 						approvers = userService.getClientUsersByPermission(
-								WebUtil.getParticipantId(), SystemPermission.TRANSFER_APPROVE);
+								WebUtil.getParticipantId(), approvePermission);
 					}
 				} else {
 					approvers = userService.getClientUsersByPermission(participant.getId(),
@@ -2530,6 +2653,35 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 		search = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
 		return repository.searchClientTransactionsByGroup(clientId, groupId, search, pageable);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Page<Transaction> getBackOfficeTransfers(String clientId, String groupId, String search, Pageable pageable) {
+
+		return repository.searchBackOfficeTransfers(clientId, groupId, likeTerm(search), pageable);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Page<Transaction> getBankTaxPayments(String clientId, String groupId, String search, Pageable pageable) {
+
+		return repository.searchBankTaxPayments(clientId, groupId, likeTerm(search), pageable);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<Transaction> getOpenBankTaxPayments(String clientId) {
+
+		return repository.findOpenBankTaxPayments(clientId);
+	}
+
+	/** Null for "no search"; otherwise the term with LIKE's own wildcards made literal. */
+	private static String likeTerm(String search) {
+
+		return StringUtils.hasText(search)
+				? search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+				: null;
 	}
 
 	@Override

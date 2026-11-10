@@ -104,6 +104,25 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	Optional<Transaction> getClientTransaction(String clientId, String transactionId);
 
+	/**
+	 * The back-office Transfers history: the participant's transactions WITHOUT the bank's own tax
+	 * payments, which have their own screen and their own approvers. {@code groupId} and {@code search}
+	 * are optional.
+	 */
+	Page<Transaction> getBackOfficeTransfers(String clientId, String groupId, String search, Pageable pageable);
+
+	/** The bank's own ZIMRA tax payments, and nothing else. {@code groupId} and {@code search} are optional. */
+	Page<Transaction> getBankTaxPayments(String clientId, String groupId, String search, Pageable pageable);
+
+	/** Bank tax payments still awaiting a decision or an outcome: what "do not capture again" lists. */
+	List<Transaction> getOpenBankTaxPayments(String clientId);
+
+	/**
+	 * Whether this is the bank paying its own ZIMRA domestic tax (owned by the back-office participant).
+	 * One rule for every surface that must tell such a payment from an ordinary back-office transfer.
+	 */
+	boolean isBankTaxPayment(Transaction transaction);
+
 	/** Loads the TT form data onto the transaction's transient telegraphicTransferRequest field
 	 *  (no-op for non-TELEGRAPHIC or already-attached). Call on detail paths — details views,
 	 *  PDFs, emails — the field is deliberately not a JPA association so lists never pay for it. */
