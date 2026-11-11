@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.StpMessageActionType;
@@ -412,6 +413,100 @@ class ServiceUtilsTest {
 			assertThat(rejected).doesNotContain("<a href");
 			assertThat(approval).contains("login to the back office portal").contains("<p>https://banking.innbucks.co.zw</p>");
 			assertThat(rejected).contains("login to the back office portal").contains("<p>https://banking.innbucks.co.zw</p>");
+		}
+	}
+
+	@Nested
+	@DisplayName("transaction approval-needed and rejected emails")
+	class TransactionEmails {
+
+		private Transaction transaction() {
+			Transaction transaction = TestFixtures.transferTransaction();
+			transaction.setNarration("1001129313 <b>ACME</b> & SONS Domestic Tax");
+			transaction.setInitiatorName("Mal <i>com</i>");
+			transaction.setRejectedBy(List.of("Bea <u>trice</u>"));
+			transaction.setRejectedReason("Wrong period <a href=\"https://evil.example\">click here</a> & amount");
+			return transaction;
+		}
+
+		@Test
+		void theRejectedEmailEscapesTheCheckersReasonAndEveryOtherFreeTextValue() {
+			String body = ServiceUtils.getTranRejectedEmailNotification(transaction());
+
+			// The checker types the reason freely: unescaped it is a link planted in an email staff trust.
+			assertThat(body).doesNotContain("<a href").doesNotContain("<b>ACME</b>").doesNotContain("<i>com</i>")
+					.doesNotContain("<u>trice</u>");
+			assertThat(body).contains("Reason for Rejection: Wrong period &lt;a href=&quot;https://evil.example&quot;&gt;"
+							+ "click here&lt;/a&gt; &amp; amount")
+					.contains("Narration: 1001129313 &lt;b&gt;ACME&lt;/b&gt; &amp; SONS Domestic Tax")
+					.contains("Hi Mal &lt;i&gt;com&lt;/i&gt; ,")
+					.contains("Rejected By: Bea &lt;u&gt;trice&lt;/u&gt;");
+		}
+
+		@Test
+		void theApprovalNeededEmailEscapesNarrationInitiatorAndCompanyName() {
+			String body = ServiceUtils.getTranApprovalRequiredEmailNotification(transaction(), "ACME <script>x</script> Ltd");
+
+			assertThat(body).doesNotContain("<script>").doesNotContain("<b>ACME</b>").doesNotContain("<i>com</i>");
+			assertThat(body).contains("Narration: 1001129313 &lt;b&gt;ACME&lt;/b&gt; &amp; SONS Domestic Tax")
+					.contains("Initiated By: Mal &lt;i&gt;com&lt;/i&gt;")
+					.contains("Online Banking (ACME &lt;script&gt;x&lt;/script&gt; Ltd)");
+		}
+
+		@Test
+		void ordinaryTextReadsExactlyAsBeforeAndCarriesNoClickableLink() {
+			Transaction transaction = TestFixtures.transferTransaction();
+			transaction.setNarration("Rent for March");
+			transaction.setInitiatorName("Malcom Credit Officer");
+			transaction.setRejectedBy(List.of("Beatrice Credit Supervisor"));
+			transaction.setRejectedReason("Duplicate of yesterday");
+
+			String rejected = ServiceUtils.getTranRejectedEmailNotification(transaction);
+			String approval = ServiceUtils.getTranApprovalRequiredEmailNotification(transaction, "InnBucks Back Office");
+
+			assertThat(rejected).contains("Hi Malcom Credit Officer ,").contains("<h4>Narration: Rent for March</h4>")
+					.contains("<h4>Rejected By: Beatrice Credit Supervisor</h4>")
+					.contains("<h4>Reason for Rejection: Duplicate of yesterday</h4>");
+			assertThat(approval).contains("<h4>Narration: Rent for March</h4>")
+					.contains("<h4>Initiated By: Malcom Credit Officer</h4>")
+					.contains("login to your Online Banking (InnBucks Back Office) profile");
+			// House rule: the site address is printed, never linked.
+			assertThat(rejected).doesNotContain("<a ");
+			assertThat(approval).doesNotContain("<a ");
+		}
+	}
+
+	@Nested
+	@DisplayName("verification-code messages name the action")
+	class OtpActionWording {
+
+		@Test
+		void theBanksTaxIsNamedAsItsScreensNameItAndZimraKeepsItsCapitals() {
+			MockSecurityContext.setDefaultUser();
+
+			assertThat(ServiceUtils.otpActionLabel(Action.BANK_TAX_PAYMENT)).isEqualTo("ZIMRA Tax Payment");
+			assertThat(ServiceUtils.getOtpEmailNotification(Action.BANK_TAX_PAYMENT, "123456", "REF"))
+					.contains("To authorize your ZIMRA tax payment, please use the following code:")
+					.doesNotContain("bank tax payment");
+			assertThat(ServiceUtils.getOtpEmailNotification(Action.ZIMRA_REGISTRATION, "123456", "REF"))
+					.contains("To authorize your ZIMRA registration, please use the following code:")
+					.doesNotContain("zimra");
+			assertThat(ServiceUtils.getOtpSmsNotification(Action.ZIMRA_REGISTRATION, "123456", "REF", "0771").getMessage())
+					.contains("to verify your ZIMRA registration,");
+		}
+
+		@Test
+		void everyOtherActionReadsExactlyAsBefore() {
+			MockSecurityContext.setDefaultUser();
+
+			assertThat(ServiceUtils.otpActionLabel(Action.TRANSACTION)).isEqualTo("Transaction");
+			assertThat(ServiceUtils.otpActionLabel(Action.BATCH_PAYMENT)).isEqualTo("Batch Payment");
+			assertThat(ServiceUtils.getOtpEmailNotification(Action.TRANSACTION, "123456", "REF"))
+					.contains("To authorize your transaction, please use the following code:");
+			assertThat(ServiceUtils.getOtpEmailNotification(Action.BATCH_PAYMENT, "123456", "REF"))
+					.contains("To authorize your batch payment, please use the following code:");
+			assertThat(ServiceUtils.getOtpSmsNotification(Action.TRANSACTION, "123456", "REF", "0771").getMessage())
+					.contains("to verify your transaction,");
 		}
 	}
 }

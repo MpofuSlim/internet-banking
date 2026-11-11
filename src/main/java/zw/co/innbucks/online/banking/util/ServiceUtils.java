@@ -101,6 +101,31 @@ public class ServiceUtils {
 		return names.stream().map(SimpleGrantedAuthority::new).collect(Collectors.toList());
 	}
 
+	/**
+	 * What a verification-code message calls the action. The enum name humanised is right for most
+	 * ("Transaction", "Batch Payment"); the bank's own ZIMRA tax is named as its screens name it, and an
+	 * acronym keeps its capitals in running text ("your ZIMRA registration", never "your zimra ...").
+	 * Every other action reads exactly as before.
+	 */
+	public static String otpActionLabel(Action action) {
+
+		if (Action.BANK_TAX_PAYMENT == action) {
+			return "ZIMRA Tax Payment";
+		}
+		return getDisplayText(String.valueOf(action));
+	}
+
+	private static String otpActionPhrase(Action action) {
+
+		if (Action.BANK_TAX_PAYMENT == action) {
+			return "ZIMRA tax payment";
+		}
+		if (Action.ZIMRA_REGISTRATION == action) {
+			return "ZIMRA registration";
+		}
+		return getDisplayText(String.valueOf(action)).toLowerCase();
+	}
+
 	public static String getOtpEmailNotification(Action action, String token, String tokenReference) {
 
 		var messageBuilder = new StringBuilder();
@@ -109,7 +134,7 @@ public class ServiceUtils {
 		messageBuilder.append("font-family:Verdana'>");
 		messageBuilder.append(String.format("Hello %s,<br/><br/>", WebUtil.getUserFullName()));
 		messageBuilder.append(String.format("To authorize your %s, please use the following code:",
-				getDisplayText(String.valueOf(action)).toLowerCase()));
+				otpActionPhrase(action)));
 		messageBuilder.append(String.format("<h4>Passcode: %s</h4>", token));
 		messageBuilder.append(String.format("<h4>Reference: %s</h4>", tokenReference));
 		messageBuilder.append("<h4>This code will expire in 10 minutes</h4>" +
@@ -127,7 +152,7 @@ public class ServiceUtils {
 	                                                    String destination) {
 
 		String messageBuilder = String.format("Hello %s, to verify your %s, please use the passcode %s (reference %s). This code will expire in 10 minutes",
-				WebUtil.getFirstName(),getDisplayText(String.valueOf(action)).toLowerCase(),token,tokenReference);
+				WebUtil.getFirstName(),otpActionPhrase(action),token,tokenReference);
 
 		return NotificationDto.builder()
 				.message(messageBuilder)
@@ -172,10 +197,12 @@ public class ServiceUtils {
 				"A transaction has been initiated and requires your approval. Please review the details below:" +
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(transaction.getAmount(),
 						String.valueOf(transaction.getCurrency()))) +
-				String.format("<h4>Narration: %s</h4>", transaction.getNarration()) +
-				String.format("<h4>Initiated By: %s</h4>", transaction.getInitiatorName()) +
+				// Free text (a typed narration, a taxpayer name ZIMRA returned, a person's or company's name):
+				// escaped, or the maker plants markup in the email approvers are trained to trust.
+				String.format("<h4>Narration: %s</h4>", escapeEmailHtml(transaction.getNarration())) +
+				String.format("<h4>Initiated By: %s</h4>", escapeEmailHtml(transaction.getInitiatorName())) +
 				String.format("<p>To verify and approve this transaction, please login to your Online Banking (%s) " +
-						"profile.<br/><br/>", clientName) +
+						"profile.<br/><br/>", escapeEmailHtml(clientName)) +
 				"For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
@@ -188,17 +215,20 @@ public class ServiceUtils {
 
 		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +
-				String.format("Hi %s ,<br/><br/>", transaction.getInitiatorName()) +
+				String.format("Hi %s ,<br/><br/>", escapeEmailHtml(transaction.getInitiatorName())) +
 				"We regret to inform you that the following transaction you initiated has been rejected:" +
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(transaction.getAmount(),
 						String.valueOf(transaction.getCurrency()))) +
-				String.format("<h4>Narration: %s</h4>", transaction.getNarration()));
+				String.format("<h4>Narration: %s</h4>", escapeEmailHtml(transaction.getNarration())));
 
 		if (!CollectionUtils.isEmpty(transaction.getRejectedBy())) {
-			emailBuilder.append(String.format("<h4>Rejected By: %s</h4>", transaction.getRejectedBy().get(0)));
+			emailBuilder.append(String.format("<h4>Rejected By: %s</h4>",
+					escapeEmailHtml(transaction.getRejectedBy().get(0))));
 		}
 
-		emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>", transaction.getRejectedReason()));
+		// The checker's own words: the one value here a person types freely into the page.
+		emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>",
+				escapeEmailHtml(transaction.getRejectedReason())));
 		emailBuilder.append("For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
