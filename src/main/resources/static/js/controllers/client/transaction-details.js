@@ -292,17 +292,17 @@ const events = {
 
                     if (isSuccessfulResponse(response)) {
                         tranReferenceHeader.text(`Reference: ${response.reference}`);
-                        tranResponseMessageHeader.text("Your transfer was successful!")
+                        tranResponseMessageHeader.text(`Your ${transactionNoun()} was successful!`)
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else if (isResponseCode(response, '01')) {
                         tranReferenceHeader.text(response.responseDescription);
-                        tranResponseMessageHeader.text("Your transfer is partially approved")
+                        tranResponseMessageHeader.text(`Your ${transactionNoun()} is partially approved`)
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv', 'tranReferenceHeader'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else if (isStillProcessingResponse(response)) {
                         tranReferenceHeader.text(`Reference: ${response.reference}`);
-                        tranResponseMessageHeader.text("Your transfer is being processed. Do not send it again; this page will show the result.")
+                        tranResponseMessageHeader.text(stillProcessingMessage())
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranReferenceHeader'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else {

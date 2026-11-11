@@ -1,5 +1,5 @@
 /**
- * Bank ZIMRA Tax Accounts (back office registering the bank's own TIN and tax accounts).
+ * ZIMRA Tax Accounts, back office (registering the bank's own TIN and tax accounts).
  *
  * Modelled on client/zimra-registration.js: same wizard, same OTP branching, same result card. ONE step
  * differs: the bank has no linked accounts to pick from, so the accounts step is "enter a number, see
@@ -134,7 +134,7 @@ const events = {
 
         $.ajax({
             type: 'POST',
-            url: '/api/back-office/bank-tax/registration/verify-tin',
+            url: '/api/back-office/zimra/registration/verify-tin',
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({ tin: tin }),
             success: function (response) {
@@ -166,7 +166,7 @@ const events = {
 
         $.ajax({
             type: 'POST',
-            url: '/api/back-office/bank-tax/registration',
+            url: '/api/back-office/zimra/registration',
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({
                 tin: verifiedTin,
@@ -232,7 +232,7 @@ const events = {
 
         $.ajax({
             type: 'POST',
-            url: '/api/back-office/bank-tax/registration/approve',
+            url: '/api/back-office/zimra/registration/approve',
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({
                 actionId: actionIdHiddenInput.val(),
@@ -242,11 +242,13 @@ const events = {
             }),
             success: function (response) {
                 if (response.status === 'COMPLETED') {
-                    helper.showResult(true, "The nominated accounts can now pay the bank's ZIMRA domestic tax");
-                    displayToaster('Registration saved', "The bank's ZIMRA tax accounts are registered", 'success');
+                    helper.showResult(true, 'Accounts registered. Before you can pay tax through InnBucks, sign in to the ZIMRA portal (website) and select InnBucks as the bank for your tax payments.');
+                    displayToaster('Registration saved', 'Before you can pay, select InnBucks as your tax bank on the ZIMRA portal (website).', 'success');
                     reloadPage();
                 } else {
-                    helper.showResult(false, response.responseDescription || 'ZIMRA did not accept the registration.');
+                    // ZIMRA gave no answer: it may have taken the change, so the heading must not say it did not.
+                    helper.showResult(false, response.responseDescription || 'ZIMRA did not accept the registration.',
+                        response.outcomeUnknown === true);
                 }
             },
             error: function (xhr) {
@@ -283,7 +285,7 @@ const events = {
 
         $.ajax({
             type: 'POST',
-            url: '/api/back-office/bank-tax/registration/' + requestId + '/cancel',
+            url: '/api/back-office/zimra/registration/' + requestId + '/cancel',
             success: function () {
                 displayToaster('Request cancelled', 'The registration was not saved', 'success');
                 reloadPage();
@@ -352,7 +354,9 @@ const events = {
                 return;
             }
             account.branchCode = regBranchSelect.val();
-            account.branchName = regBranchSelect.find('option:selected').text();
+            // The name alone, as the saved registration prints it ("Branch 01"), not the option's "01 — Branch 01".
+            var option = regBranchSelect.find('option:selected');
+            account.branchName = option.attr('data-name') || option.text();
         }
         selectedAccounts.push(account);
         helper.renderAccounts();
@@ -367,8 +371,8 @@ const events = {
 
     resendAuthToken: (useAlternateChannel) => {
         var url = useAlternateChannel
-            ? '/api/back-office/bank-tax/registration/resendToken/alternateChannel'
-            : '/api/back-office/bank-tax/registration/resendToken';
+            ? '/api/back-office/zimra/registration/resendToken/alternateChannel'
+            : '/api/back-office/zimra/registration/resendToken';
 
         $.ajax({
             type: 'POST',
@@ -440,9 +444,19 @@ const helper = {
     /** Core banking tells a general ledger from a customer account by length alone: six characters. */
     isGeneralLedger: (number) => String(number || '').length === 6,
 
+    /**
+     * The mask the server prints everywhere else (core Util.maskAccountNumber): first five and last four
+     * of an account, first two and last two of a general ledger. An account just looked up has no server
+     * mask yet, and masked any other way the same account reads differently here and on the saved page.
+     */
     mask: (number) => {
         var value = String(number || '');
-        return value.length > 4 ? value.substring(0, value.length - 4).replace(/./g, '*') + value.slice(-4) : value;
+        if (value.length < 3) return value;
+        var keep = value.length < 5 ? [1, 1] : value.length < 7 ? [2, 2] : [5, 4];
+        if (keep[0] + keep[1] >= value.length) return value;
+        return value.substring(0, keep[0])
+            + '*'.repeat(value.length - keep[0] - keep[1])
+            + value.slice(-keep[1]);
     },
 
     accountLabel: (account) => {
@@ -463,7 +477,7 @@ const helper = {
                 '<li class="list-group-item text-dark">'
                 + '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2">'
                 + '<span class="text-break">' + escapeHtml(helper.accountLabel(account)) + '</span>'
-                + '<button type="button" class="btn btn-sm btn-soft-danger remove-account-btn" data-account="'
+                + '<button type="button" class="btn btn-soft-danger remove-account-btn" data-account="'
                 + escapeHtml(account.accountNumber) + '" aria-label="Remove account '
                 + escapeHtml(helper.mask(account.accountNumber)) + '">'
                 + '<i class="bi-x-circle me-1"></i> Remove</button>'
@@ -590,7 +604,10 @@ const helper = {
     fillAccountRow: (rowId, valueId, accounts) => {
         // The review shows holder names in full: the person about to enter their code reads whose
         // accounts they are registering.
-        var html = accounts.map(function (account) { return escapeHtml(helper.accountLabel(account)); }).join('<br>');
+        // One block per account: each reads as its own line, on a phone and to a screen reader alike.
+        var html = accounts.map(function (account) {
+            return '<span class="d-block">' + escapeHtml(helper.accountLabel(account)) + '</span>';
+        }).join('');
         $('#' + valueId).html(html);
         toggleElementVisibility(rowId, accounts.length > 0);
     },
@@ -602,6 +619,7 @@ const helper = {
         manageElementClass(regSpinnerText, 'text-danger');
         manageElementClass(regSpinnerText, 'text-primary', true);
         regSpinnerText.text('');
+        $('#regResultText').text('');
         $('.code-input').val('');
         regAuthCodeInput.val('');
         actionIdHiddenInput.val('');
@@ -609,14 +627,17 @@ const helper = {
         tokenReferenceHiddenInput.val('');
     },
 
-    showResult: (success, message) => {
+    showResult: (success, message, outcomeUnknown) => {
         toggleElementsVisibility(['regReferenceDisplayDiv', 'regAuthInputDisplayDiv', 'regAuthImageDiv',
             'regAbandonBtn', 'regAuthorizeDiv', 'regSpinnerDiv']);
         toggleElementVisibility('regProcessingDisplayDiv', true);
-        regAuthHeader.text(success ? 'Registration saved' : 'Registration not saved');
-        regSpinnerText.text(message);
-        manageElementClass(regSpinnerText, 'text-primary', success);
-        manageElementClass(regSpinnerText, 'text-danger', !success);
+        regAuthHeader.text(success ? 'Registration saved'
+            : outcomeUnknown ? 'Registration not confirmed' : 'Registration not saved');
+        // The heading says what happened; the sentence under it is read, so it is set at reading size.
+        regSpinnerText.text('');
+        var resultText = $('#regResultText');
+        resultText.text(message);
+        manageElementClass(resultText, 'text-danger', !success);
         toggleElementVisibility(success ? 'regSuccessImageDiv' : 'regErrorImageDiv', true);
         if (!success) {
             toggleElementsVisibility(['regConfirmFooter', 'regRetryBtn', 'regDoneBtn'], true);

@@ -29,6 +29,7 @@ import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeTransactionKind;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.FileExportService;
@@ -67,10 +68,14 @@ public class BackOfficeTransactionApiController {
 		// see every back office transaction.
 		String groupId = WebUtil.isGroupFilterRequired() ? WebUtil.getGroupId() : null;
 
-		// Without the bank's own tax payments: they have their own screen and their own approvers, and
-		// here a transfer supervisor would be shown an Approve button that could only refuse them.
-		Page<Transaction> transactionsPage = transactionService.getBackOfficeTransfers(
-				WebUtil.getParticipantId(), groupId, search, pageable);
+		// One history, and each viewer gets only the kinds of row their permissions cover: a teller never
+		// receives a bank tax payment, finance never receive a teller's transfer. Decided from the
+		// session through the kind map, never from the request.
+		boolean includeTransfers = BackOfficeTransactionKind.TRANSFER.mayView();
+		boolean includeBankTax = BackOfficeTransactionKind.BANK_TAX.mayView();
+
+		Page<Transaction> transactionsPage = transactionService.getBackOfficeTransactions(
+				WebUtil.getParticipantId(), groupId, search, includeTransfers, includeBankTax, pageable);
 
 		DataTableDto<TransactionDto> dataTable = DataTableDto.<TransactionDto>builder()
 				.draw(draw)
@@ -151,7 +156,7 @@ public class BackOfficeTransactionApiController {
 		// Block cross-department download of another team's confirmation (no-op for admin/support).
 		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId);
 		transaction.ifPresent(t -> WebUtil.validateGroupAccess(t.getGroupId()));
-		// The bank's own tax payment is not a transfer: its confirmation is served from its own screen.
+		// Each kind serves its confirmation from its own endpoints, under its own permissions.
 		if (transaction.filter(transactionService::isBankTaxPayment).isPresent()) {
 			throw new org.springframework.web.server.ResponseStatusException(
 					org.springframework.http.HttpStatus.NOT_FOUND, "Failed to locate requested transaction");

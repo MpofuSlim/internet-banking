@@ -334,7 +334,37 @@
                    th:href="@{/back-office/transfer/rtgs}">RTGS Transfer</a>
               </div>
             </div>
-            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TRANSFER_VIEW')">
+            <!-- Payments, named and ordered as on the client side. Today it holds the bank's OWN ZIMRA tax,
+                 on its own permission and never the front-counter ZIMRA ones. Both pages need the capture
+                 permission, so the menu carries it too: no entry leads to Access denied and an approver is
+                 not shown an empty menu. Active on its two pages only, so a payment's detail page does not
+                 light it up. -->
+            <th:block th:with="onBankTaxPay=${servletPath == '/back-office/zimra/domestic'},
+                               onBankTaxAccounts=${servletPath == '/back-office/zimra/registration'}">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ZIMRA_TAX_PAY_INITIATE')">
+              <a class="nav-link dropdown-toggle" href="#navbarBackOfficePaymentsMenu" role="button"
+                 data-bs-toggle="collapse" data-bs-target="#navbarBackOfficePaymentsMenu"
+                 th:attr="aria-expanded=${onBankTaxPay or onBankTaxAccounts ? 'true' : 'false'}"
+                 th:classappend="${onBankTaxPay or onBankTaxAccounts ? 'active':'collapsed'}"
+                 aria-controls="navbarBackOfficePaymentsMenu">
+                <i class="bi bi-wallet2 nav-icon"></i>
+                <span class="nav-link-title">Payments</span>
+              </a>
+              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenu"
+                   id="navbarBackOfficePaymentsMenu"
+                   th:classappend="${onBankTaxPay or onBankTaxAccounts ? 'show':''}">
+                <a class="nav-link"
+                   th:classappend="${onBankTaxPay ? 'active':''}"
+                   th:href="@{/back-office/zimra/domestic}">ZIMRA Domestic Tax</a>
+                <a class="nav-link"
+                   th:classappend="${onBankTaxAccounts ? 'active':''}"
+                   th:href="@{/back-office/zimra/registration}">ZIMRA Tax Accounts</a>
+              </div>
+            </div>
+            </th:block>
+            <!-- One history for transfers and the bank's own tax payments; the list returns each viewer
+                 only the rows their permissions cover. -->
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TRANSFER_VIEW', 'ZIMRA_TAX_PAY_INITIATE', 'ZIMRA_TAX_PAY_APPROVE')">
               <a class="nav-link" th:href="@{/back-office/transactions}" data-placement="left"
                  th:classappend="${servletPath == '/back-office/transactions' ? 'active':''}">
                 <i class="bi bi-list-ul nav-icon"></i>
@@ -391,35 +421,10 @@
             </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ZIMRA_VIEW')">
               <a class="nav-link" th:href="@{/back-office/zimra/tin-verification}" data-placement="left"
-                 th:classappend="${#strings.contains(servletPath, '/back-office/zimra/') ? 'active':''}">
+                 th:classappend="${servletPath == '/back-office/zimra/tin-verification' or servletPath == '/back-office/zimra/customs' ? 'active':''}">
                 <i class="bi-file-earmark-check nav-icon"></i>
                 <span class="nav-link-title">ZIMRA TIN Verification</span>
               </a>
-            </div>
-            <!-- The bank's OWN tax: its own permissions, never the front-counter ZIMRA ones above. Each
-                 link carries the authority its page needs, so no entry leads to Access denied. -->
-            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ZIMRA_TAX_PAY_INITIATE', 'ZIMRA_TAX_PAY_APPROVE')">
-              <a class="nav-link dropdown-toggle" href="#navbarBackOfficeBankTaxMenu" role="button"
-                 data-bs-toggle="collapse" data-bs-target="#navbarBackOfficeBankTaxMenu"
-                 th:attr="aria-expanded=${#strings.contains(servletPath, '/back-office/bank-tax') ? 'true' : 'false'}"
-                 th:classappend="${#strings.contains(servletPath, '/back-office/bank-tax') ? 'active':'collapsed'}"
-                 aria-controls="navbarBackOfficeBankTaxMenu">
-                <i class="bi bi-receipt nav-icon"></i>
-                <span class="nav-link-title">Bank ZIMRA Tax</span>
-              </a>
-              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenu"
-                   id="navbarBackOfficeBankTaxMenu"
-                   th:classappend="${#strings.contains(servletPath, '/back-office/bank-tax') ? 'show':''}">
-                <a class="nav-link"
-                   th:classappend="${servletPath == '/back-office/bank-tax/payments' ? 'active':''}"
-                   th:href="@{/back-office/bank-tax/payments}">Tax Payments</a>
-                <a class="nav-link" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ZIMRA_TAX_PAY_INITIATE')"
-                   th:classappend="${servletPath == '/back-office/bank-tax/payments/new' ? 'active':''}"
-                   th:href="@{/back-office/bank-tax/payments/new}">Pay Tax</a>
-                <a class="nav-link" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ZIMRA_TAX_PAY_INITIATE')"
-                   th:classappend="${servletPath == '/back-office/bank-tax/registration' ? 'active':''}"
-                   th:href="@{/back-office/bank-tax/registration}">Tax Accounts</a>
-              </div>
             </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_VIEW')">
               <a class="nav-link dropdown-toggle" href="#navbarBackOfficeInvoiceDiscountingMenu" role="button"

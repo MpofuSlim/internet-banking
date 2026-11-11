@@ -5,7 +5,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
-import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -16,12 +15,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
-import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
-import zw.co.innbucks.core.util.PageUtil;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
@@ -45,7 +41,6 @@ import zw.co.innbucks.online.banking.service.ZimraRegistrationService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Map;
 
 import static org.springframework.http.ResponseEntity.ok;
@@ -66,7 +61,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @Validated
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(BASE_URI + "/back-office/bank-tax")
+@RequestMapping(BASE_URI + "/back-office/zimra")
 public class BackOfficeBankTaxApiController {
 
 	static final String PROVIDER = "ZIMRA";
@@ -117,35 +112,8 @@ public class BackOfficeBankTaxApiController {
 
 	// ----- payments -----
 
-	@GetMapping("payments/paginated")
-	ResponseEntity<DataTableDto<TransactionDto>> payments(@RequestParam("draw") int draw,
-	                                                      @RequestParam("start") int start,
-	                                                      @RequestParam("length") int length,
-	                                                      @RequestParam(value = "search", required = false) String search) {
-
-		Pageable pageable = PageUtil.toPageable(start, length);
-		// A department's officers see their own department's payments; admin and support see them all.
-		String groupId = WebUtil.isGroupFilterRequired() ? WebUtil.getGroupId() : null;
-		var page = transactionService.getBankTaxPayments(WebUtil.getParticipantId(), groupId, search, pageable);
-
-		return ok(DataTableDto.<TransactionDto>builder()
-				.draw(draw)
-				.start(start)
-				.recordsTotal(page.getTotalElements())
-				.recordsFiltered(page.getTotalElements())
-				.data(transactionMapper.mapFromDomainList(page.getContent()))
-				.build());
-	}
-
-	/** Payments still waiting on a checker or on ZIMRA: what the capture page shows before a second capture. */
-	@GetMapping("payments/open")
-	ResponseEntity<List<TransactionDto>> openPayments() {
-
-		return ok(transactionMapper.mapFromDomainList(
-				transactionService.getOpenBankTaxPayments(WebUtil.getParticipantId()).stream()
-						.filter(payment -> WebUtil.hasGroupAccess(payment.getGroupId()))
-						.toList()));
-	}
+	// No list here: bank tax payments are read on the one back-office Transactions history, which
+	// returns them only to a holder of this tree's permissions.
 
 	@PostMapping("payments/initiate")
 	ResponseEntity<ActionResponseDto> initiatePayment(@RequestBody @Valid TransactionDto request) {

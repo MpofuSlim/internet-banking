@@ -1,5 +1,5 @@
 /**
- * Pay Bank ZIMRA Tax (back office capturing the bank's own domestic tax).
+ * ZIMRA Domestic Tax, back office (capturing the bank's own domestic tax).
  *
  * Modelled on client/utility-payment.js, cut down to what a maker does: pick one of the nominated
  * accounts, enter the amount, confirm, submit. There is no code for the maker to enter: the payment
@@ -38,40 +38,10 @@ const setup = {
         }));
 
         $('#taxRetryBtn').on('click', events.backToPayment);
-        events.loadOpenPayments();
     }
 };
 
 const events = {
-    loadOpenPayments: () => {
-        $.ajax({
-            type: 'GET',
-            url: '/api/back-office/bank-tax/payments/open',
-            success: function (payments) {
-                if (isNullOrUndefined(payments) || payments.length === 0) return;
-
-                var list = $('#openPaymentsList');
-                list.empty();
-                payments.forEach(function (payment) {
-                    var status = String(payment.status || '').replaceAll('_', ' ');
-                    list.append('<li class="mb-1"><a class="link text-dark" href="/back-office/bank-tax/payments/'
-                        + encodeURIComponent(payment.id) + '">'
-                        + escapeHtml(formatAmount(payment.amount, payment.currency)) + '</a> - '
-                        + escapeHtml(status) + ' - captured '
-                        + escapeHtml(moment(payment.created).format("DD MMM YYYY HH:mm"))
-                        + (payment.initiatorName ? ' by ' + escapeHtml(payment.initiatorName) : '') + '</li>');
-                });
-                toggleElementVisibility('openPaymentsAlert', true);
-            },
-            error: function (xhr) {
-                // The list is a safeguard, so its failure is said out loud rather than read as "none".
-                displayToaster('Request failed',
-                    getSafeErrorMessage(xhr, 'Payments in progress could not be loaded. Check the payments list before capturing.'),
-                    'error');
-            }
-        });
-    },
-
     submitPayment: () => {
         if (!areInputsValid(['#taxSourceAccountInput', '#taxAmountInput', '#taxConfirmSwitch'])
             || !taxConfirmSwitch.is(':checked')) {
@@ -87,7 +57,7 @@ const events = {
 
         $.ajax({
             type: 'POST',
-            url: '/api/back-office/bank-tax/payments/initiate',
+            url: '/api/back-office/zimra/payments/initiate',
             contentType: 'application/json; charset=utf-8',
             // The server stamps the payment type and takes the account number, currency and taxpayer
             // from its own records; only the choice of account and the amount are the maker's.
@@ -103,7 +73,7 @@ const events = {
                     && (response.responseCode === '003' || isSuccessfulResponse(response));
                 if (queued) {
                     helper.showResult(true, 'Payment captured', 'It is now waiting for a second person to approve it.');
-                    $('#taxViewBtn').attr('href', '/back-office/bank-tax/payments/' + encodeURIComponent(response.resourceId));
+                    $('#taxViewBtn').attr('href', '/back-office/transactions/' + encodeURIComponent(response.resourceId));
                     toggleElementVisibility('taxViewBtn', true);
                     displayToaster('Request processed', 'The tax payment was captured for approval', 'success');
                 } else {
@@ -113,7 +83,7 @@ const events = {
             },
             error: function (xhr) {
                 helper.showResult(false, 'Payment not captured',
-                    getSafeErrorMessage(xhr, 'The payment could not be captured. Check the payments list before trying again.'));
+                    getSafeErrorMessage(xhr, 'The payment could not be captured. Check Transactions before trying again.'));
             },
             complete: function () {
                 disableFormSubmit(false, taxSubmitBtn);
@@ -126,7 +96,6 @@ const events = {
         taxConfirmSwitch.prop('checked', false);
         toggleElementVisibility('taxResultDiv');
         toggleElementVisibility('taxPaymentForm', true);
-        events.loadOpenPayments();
     }
 };
 
@@ -158,9 +127,8 @@ const helper = {
         toggleElementVisibility(success ? 'taxSuccessImageDiv' : 'taxErrorImageDiv', true);
         $('#taxResultHeader').text(header);
         text.text(message);
-        manageElementClass(text, 'text-primary', success);
         manageElementClass(text, 'text-danger', !success);
-        toggleElementVisibility('taxResultFooter', true);
+        toggleElementVisibility('taxResultFooter', !success);
         toggleElementVisibility('taxRetryBtn', !success);
     },
 

@@ -16,6 +16,8 @@ import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.domain.model.TelegraphicTransferRequest;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
+import zw.co.innbucks.online.banking.util.UtilityPaymentOutcome;
+import zw.co.innbucks.online.banking.util.WalletLegOutcome;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.Optional;
@@ -68,6 +70,9 @@ public abstract class TransactionMapper extends BaseMapper<TransactionDto, Trans
 		}
 
 		transactionDto.setSourceAccountId(null);
+
+		// The one place a page learns "outcome unknown": the predicates take the entity, which no page holds.
+		transactionDto.setHeld(WalletLegOutcome.isHeld(transaction) || UtilityPaymentOutcome.isHeld(transaction));
 
 	}
 

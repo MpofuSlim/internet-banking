@@ -76,6 +76,10 @@
                             <p class="form-text mt-3 mb-0">
                                 Domestic tax can only be paid from the nominated accounts, to this TIN.
                             </p>
+                            <!-- The same quiet note as the payment pages: a ZIMRA-side step this system cannot do. -->
+                            <p class="form-text mt-1 mb-0">
+                                InnBucks must be selected as your tax bank on the ZIMRA portal (website).
+                            </p>
                         </div>
                     </div>
 
@@ -90,7 +94,7 @@
                             <p class="text-muted small mb-3">
                                 Register your TIN and nominate the accounts that will pay your domestic tax.
                             </p>
-                            <button type="button" class="btn btn-primary start-registration-btn">
+                            <button type="button" class="btn btn-sm btn-soft-primary start-registration-btn">
                                 <i class="bi-plus-circle me-1"></i> Register with ZIMRA
                             </button>
                         </div>
@@ -108,7 +112,7 @@
                           "endSelector": "#regSaveBtn",
                           "isValidate": true
                         }' id="registrationForm" novalidate>
-                    <div class="w-md-75 mx-md-auto">
+                    <div class="mx-md-auto">
                         <ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
                             id="regStepFormProgress">
                             <li class="step-item">
@@ -350,19 +354,19 @@
                                                 <li class="list-group-item text-dark d-none" id="regReviewAddedRow">
                                                     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
                                                         <span>Accounts added</span>
-                                                        <span class="text-end" id="regReviewAdded"></span>
+                                                        <span id="regReviewAdded"></span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark d-none" id="regReviewRemovedRow">
                                                     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
                                                         <span>Accounts removed</span>
-                                                        <span class="text-end text-danger" id="regReviewRemoved"></span>
+                                                        <span class="text-danger" id="regReviewRemoved"></span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark d-none" id="regReviewKeptRow">
                                                     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
                                                         <span>Accounts kept</span>
-                                                        <span class="text-end" id="regReviewKept"></span>
+                                                        <span id="regReviewKept"></span>
                                                     </div>
                                                 </li>
                                             </ul>
@@ -432,6 +436,8 @@
                                                             </div>
                                                         </div>
                                                         <h3 class="mt-2 text-primary" id="regSpinnerText"></h3>
+                                                        <!-- The outcome, at reading size: a sentence, not a headline -->
+                                                        <p class="mt-2 mb-0" id="regResultText"></p>
                                                     </div>
                                                     <div class="d-none" id="regReferenceDisplayDiv">
                                                         <p class="mb-0">We sent a verification code to your

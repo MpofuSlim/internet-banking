@@ -68,6 +68,12 @@ public class TransactionDto extends BaseDto {
 	private String        msisdn;
 	private String        responseCode;
 	private String        responseDescription;
+	/**
+	 * DISPLAY ONLY: the outcome is not known yet (a held wallet leg or a held utility payment). Set by
+	 * the mapper from the entity predicates, so a page never re-derives it from status and codes.
+	 * Never read from a request and never stored.
+	 */
+	private boolean       held;
 	private String        rejectedReason;
 	private boolean       imttWaived;
 	private String        imttWaiverReason;

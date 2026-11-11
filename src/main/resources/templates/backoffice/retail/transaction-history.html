@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title th:text="${#authentication?.principal?.participantName + '  - RTGS Transaction History'}">
+    <title th:text="${#authentication?.principal?.participantName + '  - Transaction History'}">
         Transaction History
     </title>
 </head>
@@ -13,7 +13,7 @@
     <div class="page-header transactions-background mb-3">
         <div class="row align-items-center">
             <div class="col">
-                <h1 class="page-header-title fw-normal text-white m-lg-8">RTGS Transaction History</h1>
+                <h1 class="page-header-title fw-normal text-white m-lg-8">Transaction History</h1>
             </div>
         </div>
     </div>
@@ -24,10 +24,11 @@
                 <div class="card">
                     <!-- Header -->
                     <div class="card-header card-header-content-md-between">
-                        <div class="mb-2 mb-md-0">
-                            <form>
-                                <!-- Search -->
-                                <div class="input-group input-group-merge input-group-flush" style="max-width: 400px;">
+                        <div class="mb-2 mb-md-0 w-100">
+                            <form class="w-100">
+                                <!-- Search. w-100 up the chain lets the box reach its 400px max in the card-header
+                                     flex; without it the group collapses and clips the placeholder. -->
+                                <div class="input-group input-group-merge input-group-flush w-100" style="max-width: 400px;">
                                     <div class="input-group-prepend input-group-text">
                                         <i class="bi-search"></i>
                                     </div>

@@ -864,6 +864,25 @@ function isStillProcessingResponse(response) {
     return !isNullOrUndefined(response) && response.status === 'PROCESSING';
 }
 
+/**
+ * What the transaction detail pages call the thing just approved. Both detail pages (client and back
+ * office) serve transfers AND utility payments from one template, which sets transactionIsPayment;
+ * without this an approved tax payment is announced as "Your transfer was successful!".
+ */
+function transactionNoun() {
+    return (typeof transactionIsPayment !== 'undefined' && transactionIsPayment) ? 'payment' : 'transfer';
+}
+
+/**
+ * What a person is told when the outcome is not known yet (isStillProcessingResponse): the ONE sentence
+ * the detail pages also show as the Response Description while the row is held. Pass the noun on a page
+ * that knows it; the detail pages leave it out and read it off the transaction.
+ */
+function stillProcessingMessage(noun) {
+    return `Your ${noun || transactionNoun()} is still being processed, so there is no need to pay again. `
+        + 'Its status will be updated once it is complete. If you need help, contact the bank.';
+}
+
 function isResponseCode(response, responseCode) {
     if (isNullOrUndefined(response) || isNullOrUndefined(response.responseCode)) {
         return false;

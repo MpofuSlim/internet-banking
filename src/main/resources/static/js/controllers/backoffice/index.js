@@ -346,7 +346,7 @@ const events = {
                 const rows = page.data;
                 events.renderTransactionsCard(rows);
                 pulse.transactions = {
-                    failed: rows.filter(t => FAILED_STATES.includes(t.status)).length
+                    failed: rows.filter(events.isFailedTransaction).length
                 };
             },
             error: () => {
@@ -356,12 +356,19 @@ const events = {
         });
     },
 
+    // A transaction can reach COMPLETED with a failure code (the bank or the provider declined it): the
+    // history badges that "TRAN FAILED" (helper.js getTranDisplayBadge), so the card must not count it
+    // as completed. Batches carry no such code and keep the status-only test.
+    isFailedTransaction: (t) => FAILED_STATES.includes(t.status)
+        || (SUCCESS_STATES.includes(t.status) && t.responseCode !== '000'),
+
     renderTransactionsCard: (rows) => {
         const $card = $('#tranCard');
         const inFlight = rows.filter(t => !SUCCESS_STATES.includes(t.status)
             && !FAILED_STATES.includes(t.status) && !CLOSED_STATES.includes(t.status)).length;
-        const complete = rows.filter(t => SUCCESS_STATES.includes(t.status)).length;
-        const failed = rows.filter(t => FAILED_STATES.includes(t.status)).length;
+        const failed = rows.filter(events.isFailedTransaction).length;
+        const complete = rows.filter(t => SUCCESS_STATES.includes(t.status)).length
+            - rows.filter(t => SUCCESS_STATES.includes(t.status) && events.isFailedTransaction(t)).length;
 
         helper.countTo($card.find('.js-value'), inFlight);
         const total = Math.max(1, rows.length);

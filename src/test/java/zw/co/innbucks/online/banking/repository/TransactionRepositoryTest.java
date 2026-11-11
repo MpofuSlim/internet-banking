@@ -1029,13 +1029,21 @@ class TransactionRepositoryTest {
 	}
 
 	/**
-	 * The back-office participant's rows split two ways: its own tax payments (their own screen and
-	 * approvers) and everything else (the tellers' Transfers history). The two queries are each other's
-	 * complement, so every row must land in exactly one — including rows with null provider fields.
+	 * The back-office Transactions history is one list of two kinds of row: the participant's own tax
+	 * payments and everything else. Each kind is returned only when its flag is on, and the two kinds
+	 * are each other's complement, so every row belongs to exactly one, including rows with null
+	 * provider fields.
 	 */
 	@Nested
-	@DisplayName("back-office lists — bank tax payments are split from ordinary transfers")
+	@DisplayName("back-office history: one list, and each viewer gets only the rows they may see")
 	class BankTaxLists {
+
+		private List<String> history(String clientId, String groupId, String search,
+		                             boolean includeTransfers, boolean includeBankTax) {
+			return repository.searchBackOfficeTransactions(clientId, groupId, search,
+							includeTransfers, includeBankTax, page).getContent().stream()
+					.map(Transaction::getId).toList();
+		}
 
 		private Transaction save(ExtendedType extendedType, String provider, String product, String groupId,
 		                         TranStatus status) {
@@ -1068,27 +1076,41 @@ class TransactionRepositoryTest {
 			var noProvider = save(ExtendedType.PAYMENT, null, null, null, TranStatus.COMPLETED);
 			var transfer = save(ExtendedType.RTGS, null, null, null, TranStatus.INITIATED);
 
-			var taxes = repository.searchBankTaxPayments(CLIENT_ID, null, null, page).getContent();
-			var transfers = repository.searchBackOfficeTransfers(CLIENT_ID, null, null, page).getContent();
-
-			assertThat(taxes).extracting(Transaction::getId)
+			// Finance (tax permissions only): the tax payments and never an ordinary transfer.
+			assertThat(history(CLIENT_ID, null, null, false, true))
 					.containsExactlyInAnyOrder(tax.getId(), taxOddCase.getId());
-			assertThat(transfers).extracting(Transaction::getId)
-					.as("null provider fields must not drop a row from both lists")
+			// A teller (TRANSFER_VIEW only): everything else and never a tax payment.
+			assertThat(history(CLIENT_ID, null, null, true, false))
+					.as("null provider fields must not hide a row from everyone")
 					.containsExactlyInAnyOrder(customs.getId(), airtime.getId(), noProvider.getId(), transfer.getId());
+			// Both (or admin): every row, once.
+			assertThat(history(CLIENT_ID, null, null, true, true))
+					.containsExactlyInAnyOrder(tax.getId(), taxOddCase.getId(), customs.getId(), airtime.getId(),
+							noProvider.getId(), transfer.getId());
+			// Neither: nothing, rather than everything.
+			assertThat(history(CLIENT_ID, null, null, false, false)).isEmpty();
 		}
 
 		@Test
-		void departmentAndSearchNarrowBothLists() {
+		void departmentSearchAndParticipantNarrowEveryCombination() {
 			var finance = save(ExtendedType.PAYMENT, "ZIMRA", "DOMESTIC_TAX", "dept-finance", TranStatus.INITIATED);
-			save(ExtendedType.PAYMENT, "ZIMRA", "DOMESTIC_TAX", "dept-other", TranStatus.INITIATED);
+			var otherTax = save(ExtendedType.PAYMENT, "ZIMRA", "DOMESTIC_TAX", "dept-other", TranStatus.INITIATED);
+			var financeTransfer = save(ExtendedType.RTGS, null, null, "dept-finance", TranStatus.INITIATED);
+			save(ExtendedType.RTGS, null, null, "dept-other", TranStatus.INITIATED);
 
-			assertThat(repository.searchBankTaxPayments(CLIENT_ID, "dept-finance", null, page).getContent())
-					.extracting(Transaction::getId).containsExactly(finance.getId());
-			assertThat(repository.searchBankTaxPayments(CLIENT_ID, null, finance.getReference().toLowerCase(), page)
-					.getContent()).extracting(Transaction::getId).containsExactly(finance.getId());
-			assertThat(repository.searchBankTaxPayments(CLIENT_ID, null, "no-such-thing", page).getContent()).isEmpty();
-			assertThat(repository.searchBankTaxPayments("another-client", null, null, page).getContent()).isEmpty();
+			assertThat(history(CLIENT_ID, "dept-finance", null, false, true)).containsExactly(finance.getId());
+			assertThat(history(CLIENT_ID, "dept-finance", null, true, false)).containsExactly(financeTransfer.getId());
+			// The OR between the two kinds must not escape the department filter.
+			assertThat(history(CLIENT_ID, "dept-finance", null, true, true))
+					.containsExactlyInAnyOrder(finance.getId(), financeTransfer.getId())
+					.doesNotContain(otherTax.getId());
+			assertThat(history(CLIENT_ID, null, finance.getReference().toLowerCase(), true, true))
+					.containsExactly(finance.getId());
+			// A search never widens what the viewer may see: a teller searching a tax reference finds nothing.
+			assertThat(history(CLIENT_ID, null, finance.getReference().toLowerCase(), true, false)).isEmpty();
+			assertThat(history(CLIENT_ID, null, "no-such-thing", true, true)).isEmpty();
+			// Nor does the OR escape the participant filter.
+			assertThat(history("another-client", null, null, true, true)).isEmpty();
 		}
 
 		@Test

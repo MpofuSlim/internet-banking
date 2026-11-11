@@ -61,6 +61,7 @@ import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.AmountBasis;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeTransactionKind;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
@@ -439,6 +440,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			return false;
 		}
 		return isBankTaxPayment(transaction, participantService.get(transaction.getClientId()).orElse(null));
+	}
+
+	@Override
+	public BackOfficeTransactionKind backOfficeKindOf(Transaction transaction) {
+
+		return isBankTaxPayment(transaction) ? BackOfficeTransactionKind.BANK_TAX : BackOfficeTransactionKind.TRANSFER;
 	}
 
 	private static boolean holdsBankTaxInitiate() {
@@ -2663,16 +2670,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 	@Override
 	@Transactional(readOnly = true)
-	public Page<Transaction> getBackOfficeTransfers(String clientId, String groupId, String search, Pageable pageable) {
+	public Page<Transaction> getBackOfficeTransactions(String clientId, String groupId, String search,
+	                                                   boolean includeTransfers, boolean includeBankTax,
+	                                                   Pageable pageable) {
 
-		return repository.searchBackOfficeTransfers(clientId, groupId, likeTerm(search), pageable);
-	}
-
-	@Override
-	@Transactional(readOnly = true)
-	public Page<Transaction> getBankTaxPayments(String clientId, String groupId, String search, Pageable pageable) {
-
-		return repository.searchBankTaxPayments(clientId, groupId, likeTerm(search), pageable);
+		return repository.searchBackOfficeTransactions(clientId, groupId, likeTerm(search),
+				includeTransfers, includeBankTax, pageable);
 	}
 
 	@Override

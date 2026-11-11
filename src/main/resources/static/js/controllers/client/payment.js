@@ -213,8 +213,7 @@ const events = {
                         // No answer from the provider yet, and the account may already be debited: buying again
                         // could pay twice. The outcome is settled on the transaction itself.
                         paymentReferenceHeader.text(`Reference: ${response.reference}`);
-                        paymentResponseMessageHeader.text('Your purchase is being confirmed. Your account may already have '
-                            + 'been debited, so do not buy again. The result will appear on the transaction.');
+                        paymentResponseMessageHeader.text(stillProcessingMessage('payment'));
                         toggleElementVisibility('paymentReferenceHeader', true);
                         toggleElementVisibility('paymentErrorImageDiv');
                     } else {

@@ -1,5 +1,6 @@
-// This page serves ordinary back office transfers and the bank's own tax payments; the template says
-// which endpoints to call. The fallback keeps the page working if the template never set it.
+// This page serves every kind of back office transaction (transfers, the bank's own tax payments); the
+// template says which endpoints this transaction's kind uses. The fallback keeps the page working if the
+// template never set it.
 function apiBase() {
     return (typeof transactionApiBase !== 'undefined' && transactionApiBase)
         ? transactionApiBase : '/api/back-office/transactions';
@@ -301,17 +302,17 @@ const events = {
 
                     if (isSuccessfulResponse(response)) {
                         tranReferenceHeader.text(`Reference: ${response.reference}`);
-                        tranResponseMessageHeader.text("Your transfer was successful!")
+                        tranResponseMessageHeader.text(`Your ${transactionNoun()} was successful!`)
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else if (isResponseCode(response, '01')) {
                         tranReferenceHeader.text(response.responseDescription);
-                        tranResponseMessageHeader.text("Your transfer is partially approved")
+                        tranResponseMessageHeader.text(`Your ${transactionNoun()} is partially approved`)
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv', 'tranReferenceHeader'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else if (isStillProcessingResponse(response)) {
                         tranReferenceHeader.text(`Reference: ${response.reference}`);
-                        tranResponseMessageHeader.text("Your transfer is being processed. Do not send it again; this page will show the result.")
+                        tranResponseMessageHeader.text(stillProcessingMessage())
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranReferenceHeader'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else {

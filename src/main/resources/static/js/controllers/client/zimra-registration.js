@@ -225,11 +225,13 @@ const events = {
             }),
             success: function (response) {
                 if (response.status === 'COMPLETED') {
-                    helper.showResult(true, 'Your nominated accounts can now pay ZIMRA domestic tax');
-                    displayToaster('Registration saved', 'Your ZIMRA tax accounts are registered', 'success');
+                    helper.showResult(true, 'Accounts registered. Before you can pay tax through InnBucks, sign in to the ZIMRA portal (website) and select InnBucks as the bank for your tax payments.');
+                    displayToaster('Registration saved', 'Before you can pay, select InnBucks as your tax bank on the ZIMRA portal (website).', 'success');
                     reloadPage();
                 } else {
-                    helper.showResult(false, response.responseDescription || 'ZIMRA did not accept the registration.');
+                    // ZIMRA gave no answer: it may have taken the change, so the heading must not say it did not.
+                    helper.showResult(false, response.responseDescription || 'ZIMRA did not accept the registration.',
+                        response.outcomeUnknown === true);
                 }
             },
             error: function (xhr) {
@@ -410,7 +412,10 @@ const helper = {
 
     fillAccountRow: (rowId, valueId, ids) => {
         // Masks and currencies are the server's own values, but they are still interpolated into HTML.
-        var html = ids.map(function (id) { return escapeHtml(helper.accountLabel(id)); }).join('<br>');
+        // One block per account: each reads as its own line, on a phone and to a screen reader alike.
+        var html = ids.map(function (id) {
+            return '<span class="d-block">' + escapeHtml(helper.accountLabel(id)) + '</span>';
+        }).join('');
         $('#' + valueId).html(html);
         toggleElementVisibility(rowId, ids.length > 0);
     },
@@ -422,6 +427,7 @@ const helper = {
         manageElementClass(regSpinnerText, 'text-danger');
         manageElementClass(regSpinnerText, 'text-primary', true);
         regSpinnerText.text('');
+        $('#regResultText').text('');
         $('.code-input').val('');
         regAuthCodeInput.val('');
         actionIdHiddenInput.val('');
@@ -429,14 +435,17 @@ const helper = {
         tokenReferenceHiddenInput.val('');
     },
 
-    showResult: (success, message) => {
+    showResult: (success, message, outcomeUnknown) => {
         toggleElementsVisibility(['regReferenceDisplayDiv', 'regAuthInputDisplayDiv', 'regAuthImageDiv',
             'regAbandonBtn', 'regAuthorizeDiv', 'regSpinnerDiv']);
         toggleElementVisibility('regProcessingDisplayDiv', true);
-        regAuthHeader.text(success ? 'Registration saved' : 'Registration not saved');
-        regSpinnerText.text(message);
-        manageElementClass(regSpinnerText, 'text-primary', success);
-        manageElementClass(regSpinnerText, 'text-danger', !success);
+        regAuthHeader.text(success ? 'Registration saved'
+            : outcomeUnknown ? 'Registration not confirmed' : 'Registration not saved');
+        // The heading says what happened; the sentence under it is read, so it is set at reading size.
+        regSpinnerText.text('');
+        var resultText = $('#regResultText');
+        resultText.text(message);
+        manageElementClass(resultText, 'text-danger', !success);
         toggleElementVisibility(success ? 'regSuccessImageDiv' : 'regErrorImageDiv', true);
         if (!success) {
             toggleElementsVisibility(['regConfirmFooter', 'regRetryBtn', 'regDoneBtn'], true);

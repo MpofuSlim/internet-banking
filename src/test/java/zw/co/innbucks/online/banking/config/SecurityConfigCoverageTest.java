@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -116,48 +117,180 @@ class SecurityConfigCoverageTest {
 	@Test
 	void bankTaxSplitsTheMakerFromTheCheckerOnItsOwnPermissions() {
 		assertThat(flatSource).contains(
-				".requestMatchers(HttpMethod.POST, \"/api/back-office/bank-tax/registration/**\") "
+				".requestMatchers(HttpMethod.POST, \"/api/back-office/zimra/registration/**\") "
 						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ZIMRA_TAX_PAY_INITIATE\")");
 		assertThat(flatSource).contains(
-				".requestMatchers(HttpMethod.POST, \"/api/back-office/bank-tax/payments/initiate\", "
-						+ "\"/api/back-office/bank-tax/payments/cancel\") "
+				".requestMatchers(HttpMethod.POST, \"/api/back-office/zimra/payments/initiate\", "
+						+ "\"/api/back-office/zimra/payments/cancel\") "
 						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ZIMRA_TAX_PAY_INITIATE\")");
 		assertThat(flatSource).contains(
-				".requestMatchers(HttpMethod.POST, \"/api/back-office/bank-tax/payments/initiate/approval\", "
-						+ "\"/api/back-office/bank-tax/payments/approve\", "
-						+ "\"/api/back-office/bank-tax/payments/reject\", "
-						+ "\"/api/back-office/bank-tax/payments/resend-token\", "
-						+ "\"/api/back-office/bank-tax/payments/resendToken/alternateChannel\") "
+				".requestMatchers(HttpMethod.POST, \"/api/back-office/zimra/payments/initiate/approval\", "
+						+ "\"/api/back-office/zimra/payments/approve\", "
+						+ "\"/api/back-office/zimra/payments/reject\", "
+						+ "\"/api/back-office/zimra/payments/resend-token\", "
+						+ "\"/api/back-office/zimra/payments/resendToken/alternateChannel\") "
 						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ZIMRA_TAX_PAY_APPROVE\")");
 		assertThat(flatSource).contains(
-				".requestMatchers(HttpMethod.GET, \"/back-office/bank-tax/registration\", "
-						+ "\"/back-office/bank-tax/payments/new\") "
+				".requestMatchers(HttpMethod.GET, \"/back-office/zimra/registration\", "
+						+ "\"/back-office/zimra/domestic\") "
 						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ZIMRA_TAX_PAY_INITIATE\")");
 		assertThat(flatSource).contains(
-				".requestMatchers(HttpMethod.GET, \"/back-office/bank-tax/**\", \"/api/back-office/bank-tax/**\") "
+				".requestMatchers(HttpMethod.GET, \"/api/back-office/zimra/**\") "
 						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"ZIMRA_TAX_PAY_INITIATE\", \"ZIMRA_TAX_PAY_APPROVE\")");
 		assertThat(flatSource).contains(
-				".requestMatchers(\"/back-office/bank-tax/**\", \"/api/back-office/bank-tax/**\") "
-						+ ".hasAuthority(\"ROLE_ADMIN\")");
+				".requestMatchers(\"/api/back-office/zimra/**\") .hasAuthority(\"ROLE_ADMIN\")");
 
 		// Order: every specific rule above the read rule, the read rule above the shut-everything-else
 		// rule, and all of it above the back office backstop.
-		int read = positionOf("HttpMethod.GET, \"/back-office/bank-tax/**\"");
-		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/bank-tax/registration/**\"")).isLessThan(read);
-		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/bank-tax/payments/initiate\"")).isLessThan(read);
-		assertThat(positionOf("\"/api/back-office/bank-tax/payments/initiate/approval\"")).isLessThan(read);
-		assertThat(positionOf("HttpMethod.GET, \"/back-office/bank-tax/registration\"")).isLessThan(read);
-		int shut = positionOf(".requestMatchers(\"/back-office/bank-tax/**\"");
+		int read = positionOf("HttpMethod.GET, \"/api/back-office/zimra/**\"");
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/zimra/registration/**\"")).isLessThan(read);
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/zimra/payments/initiate\"")).isLessThan(read);
+		assertThat(positionOf("\"/api/back-office/zimra/payments/initiate/approval\"")).isLessThan(read);
+		int shut = positionOf(".requestMatchers(\"/api/back-office/zimra/**\")");
 		assertThat(read).isLessThan(shut);
 		assertThat(shut).isLessThan(positionOf("\"/back-office/**\", \"/api/back-office/**\""));
 
-		// Outside the trees the front-counter ZIMRA permissions open.
-		assertThat(source).doesNotContain("/back-office/zimra/bank-tax", "/api/back-office/utility/bank-tax");
-		// And the front-counter permissions open nothing here.
-		int from = positionOf("HttpMethod.POST, \"/api/back-office/bank-tax/registration/**\"");
+		// ⚠️ The two pages share the front counter's prefix: beneath "/back-office/zimra/**" (ZIMRA_VIEW,
+		// which tellers hold) a teller would open the bank's tax pages. They must be matched first.
+		int frontCounter = positionOf("HttpMethod.GET, \"/back-office/zimra/**\"");
+		assertThat(positionOf("HttpMethod.GET, \"/back-office/zimra/registration\"")).isLessThan(frontCounter);
+		assertThat(shut).isLessThan(frontCounter);
+		// The catch-all closes the API tree only: a view pattern here would shut tin-verification and customs.
+		assertThat(source).doesNotContain(".requestMatchers(\"/back-office/zimra/**\"");
+		assertThat(source).doesNotContain("bank-tax");
+
+		// The front-counter permissions open nothing of the bank's tax.
+		int from = positionOf("HttpMethod.POST, \"/api/back-office/zimra/registration/**\"");
 		int to = source.indexOf(".hasAuthority(\"ROLE_ADMIN\")", shut);
 		assertThat(source.substring(from, to))
 				.doesNotContain("\"ZIMRA_VIEW\"", "\"ZIMRA_PROCESS\"", "TRANSFER_");
+	}
+
+	// ----- who a request is answered for, read off the rules in order (first match wins) -----
+
+	private record Rule(String method, List<String> patterns, List<String> authorities) {
+	}
+
+	/** Every {@code requestMatchers(...).hasAuthority/hasAnyAuthority(...)} rule, in source order. */
+	private static List<Rule> authorityRules() {
+		var rules = new java.util.ArrayList<Rule>();
+		var matcher = java.util.regex.Pattern.compile(
+				"\\.requestMatchers\\(([^)]*)\\) \\.has(?:Any)?Authority\\(([^)]*)\\)").matcher(flatSource);
+		while (matcher.find()) {
+			String head = matcher.group(1);
+			var method = java.util.regex.Pattern.compile("HttpMethod\\.(\\w+)").matcher(head);
+			rules.add(new Rule(method.find() ? method.group(1) : null, quoted(head), quoted(matcher.group(2))));
+		}
+		return rules;
+	}
+
+	private static List<String> quoted(String text) {
+		var values = new java.util.ArrayList<String>();
+		var matcher = java.util.regex.Pattern.compile("\"([^\"]*)\"").matcher(text);
+		while (matcher.find()) {
+			values.add(matcher.group(1));
+		}
+		return values;
+	}
+
+	/** The authorities the FIRST rule matching this request asks for: what Spring Security will apply. */
+	private static List<String> authoritiesFor(String method, String path) {
+		var paths = new org.springframework.util.AntPathMatcher();
+		return authorityRules().stream()
+				.filter(rule -> rule.method() == null || rule.method().equals(method))
+				.filter(rule -> rule.patterns().stream().anyMatch(pattern -> paths.match(pattern, path)))
+				.findFirst()
+				.map(Rule::authorities)
+				.orElseThrow(() -> new AssertionError("no authority rule matches " + method + " " + path));
+	}
+
+	/**
+	 * The bank's tax pages live beside the front counter's ZIMRA pages, so this asks the question the
+	 * move could get wrong: what does a ZIMRA_VIEW-only user (a teller) reach? Still their own two
+	 * pages and their own API; none of the bank's tax, page or API.
+	 */
+	@Test
+	void aFrontCounterZimraUserKeepsTheirPagesAndReachesNothingOfTheBanksTax() {
+		assertThat(authoritiesFor("GET", "/back-office/zimra/tin-verification")).contains("ZIMRA_VIEW");
+		assertThat(authoritiesFor("GET", "/back-office/zimra/customs")).contains("ZIMRA_VIEW");
+		assertThat(authoritiesFor("POST", "/api/back-office/utility/inquiry")).contains("ZIMRA_PROCESS");
+
+		for (String page : List.of("/back-office/zimra/registration", "/back-office/zimra/domestic")) {
+			assertThat(authoritiesFor("GET", page)).as(page)
+					.containsExactly("ROLE_ADMIN", "ZIMRA_TAX_PAY_INITIATE");
+		}
+		for (String[] request : new String[][]{
+				{"POST", "/api/back-office/zimra/registration"},
+				{"POST", "/api/back-office/zimra/registration/verify-tin"},
+				{"POST", "/api/back-office/zimra/registration/approve"},
+				{"POST", "/api/back-office/zimra/payments/initiate"},
+				{"POST", "/api/back-office/zimra/payments/cancel"},
+				{"POST", "/api/back-office/zimra/payments/approve"},
+				{"POST", "/api/back-office/zimra/payments/reject"},
+				{"GET", "/api/back-office/zimra/payments/some-id/report"},
+				{"PUT", "/api/back-office/zimra/payments/some-id"},
+				{"DELETE", "/api/back-office/zimra/registration/some-id"}}) {
+			assertThat(authoritiesFor(request[0], request[1])).as(request[0] + " " + request[1])
+					.doesNotContain("ZIMRA_VIEW", "ZIMRA_PROCESS", "TRANSFER_VIEW", "TRANSFER_INITIATE", "TRANSFER_APPROVE");
+		}
+		// The maker and the checker stay apart, and an undefined verb is an administrator's only.
+		assertThat(authoritiesFor("POST", "/api/back-office/zimra/payments/initiate"))
+				.containsExactly("ROLE_ADMIN", "ZIMRA_TAX_PAY_INITIATE");
+		assertThat(authoritiesFor("POST", "/api/back-office/zimra/payments/approve"))
+				.containsExactly("ROLE_ADMIN", "ZIMRA_TAX_PAY_APPROVE");
+		assertThat(authoritiesFor("PUT", "/api/back-office/zimra/payments/some-id")).containsExactly("ROLE_ADMIN");
+	}
+
+	/**
+	 * Every kind of back-office transaction shares ONE history and ONE detail page, so those reads open
+	 * to the union of the kinds' view permissions: the history page, a detail page (one segment, nothing
+	 * deeper) and the paginated read. Nothing else under the transfer tree: a transfer's confirmation
+	 * and every POST stay on the transfer permissions. The per-row kind check behind the door is the
+	 * controllers' (BackOfficeTransactionControllerTest, BackOfficeTransactionApiControllerTest).
+	 */
+	@Test
+	void everyKindsViewPermissionOpensTheSharedHistoryAndDetailAndNothingElseOfTheTransferTree() {
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.GET, \"/back-office/transactions\", \"/back-office/transactions/*\", "
+						+ "\"/api/back-office/transactions/paginated\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"TRANSFER_VIEW\", \"ZIMRA_TAX_PAY_INITIATE\", "
+						+ "\"ZIMRA_TAX_PAY_APPROVE\")");
+
+		// The rule must name EVERY kind's view permissions and no others: a kind added to the map without
+		// its permission here could never open its own rows, and a stray one opens the door for nothing.
+		int door = positionOf("HttpMethod.GET, \"/back-office/transactions\", ");
+		String rule = source.substring(door, source.indexOf(")", source.indexOf(".hasAnyAuthority(", door)));
+		var named = new java.util.TreeSet<String>();
+		var matcher = java.util.regex.Pattern.compile("\"([A-Z_]+)\"").matcher(rule.substring(rule.indexOf(".hasAnyAuthority(")));
+		while (matcher.find()) {
+			named.add(matcher.group(1));
+		}
+		var expected = new java.util.TreeSet<String>();
+		expected.add("ROLE_ADMIN");
+		for (var kind : zw.co.innbucks.online.banking.domain.enums.BackOfficeTransactionKind.values()) {
+			kind.getViewPermissions().forEach(permission -> expected.add(permission.name()));
+		}
+		assertThat(named).isEqualTo(expected);
+
+		// The detail pattern is one segment wide, so the queues sharing the prefix must be matched first.
+		assertThat(positionOf("HttpMethod.GET, \"/back-office/transactions/rtgs/**\"")).isLessThan(door);
+		assertThat(positionOf("HttpMethod.GET, \"/back-office/transactions/telegraphic-transfer/**\"")).isLessThan(door);
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.GET, \"/back-office/transactions/**\", "
+						+ "\"/api/back-office/transactions/**\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"TRANSFER_VIEW\")");
+
+		// Above the wildcard, or the wildcard answers first and finance are refused their own history.
+		int history = positionOf("HttpMethod.GET, \"/back-office/transactions\", ");
+		int wildcard = positionOf("HttpMethod.GET, \"/back-office/transactions/**\"");
+		assertThat(history).isLessThan(wildcard);
+		// Below the queues that share the prefix: they keep their own permissions.
+		assertThat(positionOf("\"/back-office/transactions/wallet-outcomes/**\"")).isLessThan(history);
+
+		// From the wildcard down to the batch rules is the rest of the transfer tree: no tax permission.
+		int to = source.indexOf("// ---- batch payments ----", wildcard);
+		assertThat(to).isGreaterThan(wildcard);
+		assertThat(source.substring(wildcard, to)).doesNotContain("ZIMRA_TAX_PAY");
 	}
 
 	/** Finance look an account up before nominating it: the inquiry rule gains that one authority and no other. */

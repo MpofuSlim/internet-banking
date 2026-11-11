@@ -554,7 +554,12 @@ bank's tax accounts, capture its tax payments) and **`ZIMRA_TAX_PAY_APPROVE`** (
 Finance staff hold them through a custom role, per person, and never both. They are separate from
 `ZIMRA_VIEW` / `ZIMRA_PROCESS` (front-counter lookups, held by tellers) and from `TRANSFER_*`: a bank tax
 payment is queued as `Action.BANK_TAX_PAYMENT`, so the transfer pair reaches neither half of it. Three
-layers enforce this and each is tested: the URL rules (`/back-office/bank-tax/**`), the services
+layers enforce this and each is tested: the URL rules (`/back-office/zimra/registration`, `/back-office/zimra/domestic` and `/api/back-office/zimra/**`, matched ABOVE the front counter's `/back-office/zimra/**` rule; the tax pair also opens
+the shared Transactions history, its paginated read and the one detail page `/back-office/transactions/{id}`,
+and nothing else of the transfer tree — the read returns a viewer only the kinds of row their permissions
+cover, and the detail page answers not-found for any other kind. `BackOfficeTransactionKind` holds each
+kind's view / initiate / approve permissions and is THE place a new back-office transaction type is added),
+the services
 (`ZimraRegistrationServiceImpl.eligibilityRefusal`, `TransactionServiceImpl.initiate` / `cancelTransaction`)
 and the approval engine. ⚠️ Nothing in the system proves an account belongs to the bank: the finance user
 who registers an account sees the holder name core banking returns and confirms it alone. The control is

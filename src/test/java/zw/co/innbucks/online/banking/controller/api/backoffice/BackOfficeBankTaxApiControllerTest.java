@@ -61,7 +61,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class BackOfficeBankTaxApiControllerTest {
 
 	private static final String ACTION_ID = "1b7c3d2e-0f1a-4b2c-8d3e-5f6a7b8c9d0e";
-	private static final String BASE      = "/api/back-office/bank-tax";
+	private static final String BASE      = "/api/back-office/zimra";
 
 	@Mock private ZimraRegistrationService       registrationService;
 	@Mock private ZimraRegistrationRequestMapper registrationMapper;
@@ -276,36 +276,6 @@ class BackOfficeBankTaxApiControllerTest {
 				.andExpect(status().isOk());
 		verify(authorizationService).resendActionToken(any(), eq(false));
 		verify(authorizationService).resendActionToken(any(), eq(true));
-	}
-
-	@Test
-	void theListIsTheBankTaxListScopedToTheViewersDepartment() throws Exception {
-		MockSecurityContext.setUserWithPermissions(SystemPermission.ZIMRA_TAX_PAY_APPROVE).setGroupId("dept-finance");
-		when(transactionService.getBankTaxPayments(eq(TestFixtures.PARTICIPANT_ID), eq("dept-finance"), eq("ZM"), any()))
-				.thenReturn(new PageImpl<>(List.of()));
-		when(transactionMapper.mapFromDomainList(any())).thenReturn(List.of());
-
-		mockMvc.perform(get(BASE + "/payments/paginated").param("draw", "1").param("start", "0")
-						.param("length", "10").param("search", "ZM"))
-				.andExpect(status().isOk()).andExpect(jsonPath("$.recordsTotal").value(0));
-
-		verify(transactionService, never()).getBackOfficeTransfers(any(), any(), any(), any());
-	}
-
-	@Test
-	void openPaymentsLeaveOutAnotherDepartments() throws Exception {
-		MockSecurityContext.setUserWithPermissions(SystemPermission.ZIMRA_TAX_PAY_INITIATE).setGroupId("dept-finance");
-		var mine = Transaction.builder().groupId("dept-finance").build();
-		var theirs = Transaction.builder().groupId("dept-treasury").build();
-		when(transactionService.getOpenBankTaxPayments(TestFixtures.PARTICIPANT_ID)).thenReturn(List.of(mine, theirs));
-		when(transactionMapper.mapFromDomainList(any())).thenReturn(List.of());
-
-		mockMvc.perform(get(BASE + "/payments/open")).andExpect(status().isOk());
-
-		@SuppressWarnings("unchecked")
-		ArgumentCaptor<List<Transaction>> shown = ArgumentCaptor.forClass(List.class);
-		verify(transactionMapper).mapFromDomainList(shown.capture());
-		assertThat(shown.getValue()).containsExactly(mine);
 	}
 
 	@Test

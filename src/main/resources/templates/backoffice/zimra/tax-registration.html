@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title>Bank ZIMRA Tax Accounts</title>
+    <title>ZIMRA Tax Accounts</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -11,7 +11,7 @@
     <div class="page-header transfer-background mb-3">
         <div class="row align-items-center">
             <div class="col">
-                <h1 class="page-header-title fw-normal text-white m-lg-8">Bank ZIMRA Tax Accounts</h1>
+                <h1 class="page-header-title fw-normal text-white m-lg-8">ZIMRA Tax Accounts</h1>
             </div>
         </div>
     </div>
@@ -60,7 +60,11 @@
                                 </li>
                             </ul>
                             <p class="form-text mt-3 mb-0">
-                                The bank's domestic tax can only be paid from the nominated accounts, to this TIN.
+                                Domestic tax can only be paid from the nominated accounts, to this TIN.
+                            </p>
+                            <!-- The same quiet note as the payment pages: a ZIMRA-side step this system cannot do. -->
+                            <p class="form-text mt-1 mb-0">
+                                InnBucks must be selected as your tax bank on the ZIMRA portal (website).
                             </p>
                         </div>
                     </div>
@@ -76,7 +80,7 @@
                             <p class="text-muted small mb-3">
                                 Register the bank's TIN and nominate the accounts that will pay the bank's domestic tax.
                             </p>
-                            <button type="button" class="btn btn-primary start-registration-btn">
+                            <button type="button" class="btn btn-sm btn-soft-primary start-registration-btn">
                                 <i class="bi-plus-circle me-1"></i> Register with ZIMRA
                             </button>
                         </div>
@@ -94,7 +98,7 @@
                           "endSelector": "#regSaveBtn",
                           "isValidate": true
                         }' id="registrationForm" novalidate>
-                    <div class="w-md-75 mx-md-auto">
+                    <div class="mx-md-auto">
                         <ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
                             id="regStepFormProgress">
                             <li class="step-item">
@@ -343,6 +347,7 @@
                                                                 <option value="">Select branch...</option>
                                                                 <option th:each="b : ${accountBranches}"
                                                                         th:value="${b.code}"
+                                                                        th:data-name="${b.name}"
                                                                         th:text="${b.code + ' — ' + b.name}"></option>
                                                             </select>
                                                         </div>
@@ -422,19 +427,19 @@
                                                 <li class="list-group-item text-dark d-none" id="regReviewAddedRow">
                                                     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
                                                         <span>Accounts added</span>
-                                                        <span class="text-end" id="regReviewAdded"></span>
+                                                        <span id="regReviewAdded"></span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark d-none" id="regReviewRemovedRow">
                                                     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
                                                         <span>Accounts removed</span>
-                                                        <span class="text-end text-danger" id="regReviewRemoved"></span>
+                                                        <span class="text-danger" id="regReviewRemoved"></span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark d-none" id="regReviewKeptRow">
                                                     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
                                                         <span>Accounts kept</span>
-                                                        <span class="text-end" id="regReviewKept"></span>
+                                                        <span id="regReviewKept"></span>
                                                     </div>
                                                 </li>
                                             </ul>
@@ -504,6 +509,8 @@
                                                             </div>
                                                         </div>
                                                         <h3 class="mt-2 text-primary" id="regSpinnerText"></h3>
+                                                        <!-- The outcome, at reading size: a sentence, not a headline -->
+                                                        <p class="mt-2 mb-0" id="regResultText"></p>
                                                     </div>
                                                     <div class="d-none" id="regReferenceDisplayDiv">
                                                         <p class="mb-0">We sent a verification code to your
@@ -547,7 +554,7 @@
                                             <button class="btn btn-ghost-secondary d-none" id="regRetryBtn" type="button">
                                                 <i class="bi-chevron-left"></i> Back to review
                                             </button>
-                                            <a class="btn btn-soft-primary d-none" id="regDoneBtn" th:href="@{/back-office/bank-tax/registration}">
+                                            <a class="btn btn-soft-primary d-none" id="regDoneBtn" th:href="@{/back-office/zimra/registration}">
                                                 Back to tax accounts
                                             </a>
                                             <div class="ms-auto d-none" id="regAuthorizeDiv">

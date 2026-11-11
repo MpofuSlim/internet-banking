@@ -64,8 +64,8 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	 * A ZIMRA domestic-tax payment: the JPQL twin of TransactionServiceImpl.featureGate's answer
 	 * ZIMRA_DOMESTIC_TAX (a PAYMENT, by a named provider that is not a mobile network, for the domestic
 	 * tax product). Run against the back-office participant's rows it is "the bank's own tax payment".
-	 * Every term is null-proofed so the whole predicate is TRUE or FALSE, never NULL: the Transfers
-	 * history uses its negation, and a NULL there would drop the row from BOTH lists.
+	 * Every term is null-proofed so the whole predicate is TRUE or FALSE, never NULL: the history
+	 * uses its negation for "an ordinary transfer", and a NULL there would hide the row from everyone.
 	 */
 	String BANK_TAX_PAYMENT = "(t.extendedType IS NOT NULL AND t.extendedType = 'PAYMENT' "
 			+ "AND t.provider IS NOT NULL AND TRIM(t.provider) <> '' "
@@ -83,19 +83,21 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			+ "OR LOWER(t.beneficiaryName) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%')) ESCAPE '\\' "
 			+ "OR LOWER(t.beneficiaryBankName) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%')) ESCAPE '\\') ";
 
-	/** The back-office Transfers history: everything the participant captured EXCEPT its own tax payments. */
-	@Query("SELECT t FROM Transaction t WHERE " + BACK_OFFICE_LIST_FILTER + "AND NOT " + BANK_TAX_PAYMENT)
-	Page<Transaction> searchBackOfficeTransfers(@Param("clientId") String clientId,
-	                                            @Param("groupId") String groupId,
-	                                            @Param("search") String search,
-	                                            Pageable pageable);
-
-	/** The bank's own tax payments only. */
-	@Query("SELECT t FROM Transaction t WHERE " + BACK_OFFICE_LIST_FILTER + "AND " + BANK_TAX_PAYMENT)
-	Page<Transaction> searchBankTaxPayments(@Param("clientId") String clientId,
-	                                        @Param("groupId") String groupId,
-	                                        @Param("search") String search,
-	                                        Pageable pageable);
+	/**
+	 * The back-office Transactions history: ONE list holding the participant's ordinary transfers and its
+	 * own tax payments, each kind returned only when the viewer may see it. The two halves are each
+	 * other's complement, so with both flags on every row appears once, and with both off none does.
+	 * The OR is parenthesised: loose, it would escape the participant and department filter.
+	 */
+	@Query("SELECT t FROM Transaction t WHERE " + BACK_OFFICE_LIST_FILTER
+			+ "AND ((:includeTransfers = true AND NOT " + BANK_TAX_PAYMENT + ") "
+			+ "OR (:includeBankTax = true AND " + BANK_TAX_PAYMENT + "))")
+	Page<Transaction> searchBackOfficeTransactions(@Param("clientId") String clientId,
+	                                               @Param("groupId") String groupId,
+	                                               @Param("search") String search,
+	                                               @Param("includeTransfers") boolean includeTransfers,
+	                                               @Param("includeBankTax") boolean includeBankTax,
+	                                               Pageable pageable);
 
 	/** Bank tax payments not yet settled: awaiting approval, or dispatched with no final answer. */
 	@Query("SELECT t FROM Transaction t WHERE t.clientId = :clientId AND t.batchId IS NULL AND " + BANK_TAX_PAYMENT

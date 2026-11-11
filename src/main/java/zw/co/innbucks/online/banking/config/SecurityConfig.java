@@ -250,6 +250,17 @@ public class SecurityConfig {
 						// ---- back office initiated transfers ----
 						.requestMatchers("/back-office/transfer/**")
 							.hasAnyAuthority("ROLE_ADMIN", "TRANSFER_INITIATE")
+						// ONE history and ONE detail page for every kind of back-office transaction
+						// (BackOfficeTransactionKind), so these three reads open to the UNION of the kinds'
+						// view permissions. That is only the door: the list returns each viewer the kinds
+						// they may see, and the detail page answers not-found for a row of any other kind.
+						// "/*" is one segment, so it reaches a detail page and nothing deeper; the queues
+						// that share the prefix (rtgs, wallet-outcomes, telegraphic-transfer) are matched
+						// above. A transfer's confirmation and every POST stay on the transfer permissions
+						// below; a bank tax payment's are under /api/back-office/zimra/payments.
+						.requestMatchers(HttpMethod.GET, "/back-office/transactions", "/back-office/transactions/*",
+								"/api/back-office/transactions/paginated")
+							.hasAnyAuthority("ROLE_ADMIN", "TRANSFER_VIEW", "ZIMRA_TAX_PAY_INITIATE", "ZIMRA_TAX_PAY_APPROVE")
 						.requestMatchers(HttpMethod.GET, "/back-office/transactions/**", "/api/back-office/transactions/**")
 							.hasAnyAuthority("ROLE_ADMIN", "TRANSFER_VIEW")
 						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/initiate", "/api/back-office/transactions/cancel")
@@ -274,7 +285,38 @@ public class SecurityConfig {
 								"/api/back-office/batch/resendToken/alternateChannel")
 							.hasAnyAuthority("ROLE_ADMIN", "BATCH_INITIATE", "BATCH_APPROVE")
 
-						// ---- ZIMRA (utility inquiry/register serve the ZIMRA flows) ----
+						// ---- the bank's own ZIMRA tax (register the bank's accounts, pay the bank's tax),
+						// at the addresses the client side uses: /back-office/zimra/registration and
+						// /back-office/zimra/domestic, API under /api/back-office/zimra/**.
+						// ⚠️ These rules MUST stay ABOVE the front-counter rule below. The two pages share
+						// its prefix, and "/back-office/zimra/**" answers to ZIMRA_VIEW, which tellers hold:
+						// beneath it, a teller opens the bank's tax pages. Exact paths only, so the
+						// front-counter pages (tin-verification, customs) still fall through to ZIMRA_VIEW.
+						// The API tree is this feature's alone (the front counter's API is
+						// /api/back-office/utility/**), so it is closed whole: POSTs per verb, GETs to either
+						// half of the pair, and anything else to an administrator only. The services re-check
+						// the capture and the cancel, and the approval engine every decision; these rules are
+						// the first gate, not the only one. ----
+						.requestMatchers(HttpMethod.POST, "/api/back-office/zimra/registration/**")
+							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_TAX_PAY_INITIATE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/zimra/payments/initiate",
+								"/api/back-office/zimra/payments/cancel")
+							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_TAX_PAY_INITIATE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/zimra/payments/initiate/approval",
+								"/api/back-office/zimra/payments/approve", "/api/back-office/zimra/payments/reject",
+								"/api/back-office/zimra/payments/resend-token",
+								"/api/back-office/zimra/payments/resendToken/alternateChannel")
+							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_TAX_PAY_APPROVE")
+						.requestMatchers(HttpMethod.GET, "/back-office/zimra/registration", "/back-office/zimra/domestic")
+							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_TAX_PAY_INITIATE")
+						.requestMatchers(HttpMethod.GET, "/api/back-office/zimra/**")
+							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_TAX_PAY_INITIATE", "ZIMRA_TAX_PAY_APPROVE")
+						// Anything else under the API tree (a verb nobody defined) is shut, rather than
+						// falling to the backstop where any back-office view holder would reach it.
+						.requestMatchers("/api/back-office/zimra/**")
+							.hasAuthority("ROLE_ADMIN")
+
+						// ---- ZIMRA front counter (utility inquiry serves the ZIMRA lookups) ----
 						.requestMatchers(HttpMethod.GET, "/back-office/zimra/**")
 							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_VIEW")
 						.requestMatchers("/api/back-office/utility/standing-orders/run-now")
@@ -285,32 +327,6 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_MANAGE")
 						.requestMatchers("/api/back-office/utility/**")
 							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_PROCESS")
-
-						// ---- the bank's own ZIMRA tax (register the bank's accounts, pay the bank's tax).
-						// Deliberately its own tree: under /back-office/zimra/** it would open to ZIMRA_VIEW
-						// and under /api/back-office/utility/** to ZIMRA_PROCESS, both held by the front
-						// counter. The services re-check the capture and the cancel, and the approval
-						// engine every decision; these rules are the first gate, not the only one.
-						// Order matters: the POST rules and the two capture pages sit above the read rule. ----
-						.requestMatchers(HttpMethod.POST, "/api/back-office/bank-tax/registration/**")
-							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_TAX_PAY_INITIATE")
-						.requestMatchers(HttpMethod.POST, "/api/back-office/bank-tax/payments/initiate",
-								"/api/back-office/bank-tax/payments/cancel")
-							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_TAX_PAY_INITIATE")
-						.requestMatchers(HttpMethod.POST, "/api/back-office/bank-tax/payments/initiate/approval",
-								"/api/back-office/bank-tax/payments/approve", "/api/back-office/bank-tax/payments/reject",
-								"/api/back-office/bank-tax/payments/resend-token",
-								"/api/back-office/bank-tax/payments/resendToken/alternateChannel")
-							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_TAX_PAY_APPROVE")
-						.requestMatchers(HttpMethod.GET, "/back-office/bank-tax/registration",
-								"/back-office/bank-tax/payments/new")
-							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_TAX_PAY_INITIATE")
-						.requestMatchers(HttpMethod.GET, "/back-office/bank-tax/**", "/api/back-office/bank-tax/**")
-							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_TAX_PAY_INITIATE", "ZIMRA_TAX_PAY_APPROVE")
-						// Anything else under the tree (a verb nobody defined) is shut, rather than falling
-						// to the backstop where any back-office view holder would reach it.
-						.requestMatchers("/back-office/bank-tax/**", "/api/back-office/bank-tax/**")
-							.hasAuthority("ROLE_ADMIN")
 
 						// ---- corporates: per-tab pages (specific tabs before the bare corporate landing) ----
 						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/transactions")

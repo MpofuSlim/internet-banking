@@ -17,6 +17,7 @@ import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeTransactionKind;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.util.HeldWalletState;
 import zw.co.innbucks.online.banking.util.WalletLegVerdict;
@@ -105,14 +106,13 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	Optional<Transaction> getClientTransaction(String clientId, String transactionId);
 
 	/**
-	 * The back-office Transfers history: the participant's transactions WITHOUT the bank's own tax
-	 * payments, which have their own screen and their own approvers. {@code groupId} and {@code search}
+	 * The back-office Transactions history. One list, two kinds of row, and the caller says which the
+	 * viewer may see: {@code includeTransfers} for ordinary back-office transfers, {@code includeBankTax}
+	 * for the bank's own tax payments. Neither means an empty page. {@code groupId} and {@code search}
 	 * are optional.
 	 */
-	Page<Transaction> getBackOfficeTransfers(String clientId, String groupId, String search, Pageable pageable);
-
-	/** The bank's own ZIMRA tax payments, and nothing else. {@code groupId} and {@code search} are optional. */
-	Page<Transaction> getBankTaxPayments(String clientId, String groupId, String search, Pageable pageable);
+	Page<Transaction> getBackOfficeTransactions(String clientId, String groupId, String search,
+	                                            boolean includeTransfers, boolean includeBankTax, Pageable pageable);
 
 	/** Bank tax payments still awaiting a decision or an outcome: what "do not capture again" lists. */
 	List<Transaction> getOpenBankTaxPayments(String clientId);
@@ -122,6 +122,13 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	 * One rule for every surface that must tell such a payment from an ordinary back-office transfer.
 	 */
 	boolean isBankTaxPayment(Transaction transaction);
+
+	/**
+	 * Which kind of back-office transaction this is: THE one place a row is told apart, read by the
+	 * history, the detail page and anything else that must choose a kind's permissions or endpoints.
+	 * A new kind adds its predicate here, ahead of the {@code TRANSFER} fallback.
+	 */
+	BackOfficeTransactionKind backOfficeKindOf(Transaction transaction);
 
 	/** Loads the TT form data onto the transaction's transient telegraphicTransferRequest field
 	 *  (no-op for non-TELEGRAPHIC or already-attached). Call on detail paths — details views,

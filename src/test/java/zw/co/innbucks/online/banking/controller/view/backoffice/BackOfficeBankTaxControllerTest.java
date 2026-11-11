@@ -7,13 +7,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.core.dto.enums.Currency;
-import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
-import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
@@ -88,50 +86,5 @@ class BackOfficeBankTaxControllerTest {
 
 		assertThat(page.getViewName()).isEqualTo("backoffice/zimra/tax-payment");
 		assertThat(page.getModel()).containsEntry("canRegister", true);
-	}
-
-	@Test
-	void theListPageSaysWhetherTheViewerMayCapture() {
-		MockSecurityContext.setUserWithPermissions(SystemPermission.ZIMRA_TAX_PAY_APPROVE);
-
-		var page = controller.payments();
-
-		assertThat(page.getViewName()).isEqualTo("backoffice/zimra/tax-payments");
-		assertThat(page.getModel()).containsEntry("canCapture", false);
-	}
-
-	@Test
-	void theDetailPageIsTheTransferDetailPagePointedAtThisTree() {
-		MockSecurityContext.setUserWithPermissions(SystemPermission.ZIMRA_TAX_PAY_APPROVE);
-		var payment = new Transaction();
-		when(transactionService.getClientTransaction(TestFixtures.PARTICIPANT_ID, "tx-tax")).thenReturn(Optional.of(payment));
-		when(transactionService.isBankTaxPayment(payment)).thenReturn(true);
-		when(transactionMapper.mapFromDomain(payment)).thenReturn(new TransactionDto());
-
-		var page = controller.paymentDetails("tx-tax");
-
-		assertThat(page.getViewName()).isEqualTo("backoffice/retail/transaction-details");
-		assertThat(page.getModel()).containsEntry("apiBase", "/api/back-office/bank-tax/payments")
-				.containsEntry("listUrl", "/back-office/bank-tax/payments")
-				.containsEntry("canDecide", true)
-				.containsEntry("canCancel", false);
-	}
-
-	@Test
-	void anOrdinaryTransferAndAnotherDepartmentsPaymentAreSentBackToTheList() {
-		var transfer = new Transaction();
-		when(transactionService.getClientTransaction(TestFixtures.PARTICIPANT_ID, "tx-transfer")).thenReturn(Optional.of(transfer));
-		when(transactionService.isBankTaxPayment(transfer)).thenReturn(false);
-
-		assertThat(controller.paymentDetails("tx-transfer").getViewName())
-				.isEqualTo("redirect:/back-office/bank-tax/payments");
-
-		MockSecurityContext.setUserWithPermissions(SystemPermission.ZIMRA_TAX_PAY_INITIATE).setGroupId("dept-finance");
-		var theirs = Transaction.builder().groupId("dept-treasury").build();
-		when(transactionService.getClientTransaction(TestFixtures.PARTICIPANT_ID, "tx-theirs")).thenReturn(Optional.of(theirs));
-		when(transactionService.isBankTaxPayment(theirs)).thenReturn(true);
-
-		assertThat(controller.paymentDetails("tx-theirs").getViewName())
-				.isEqualTo("redirect:/back-office/bank-tax/payments");
 	}
 }

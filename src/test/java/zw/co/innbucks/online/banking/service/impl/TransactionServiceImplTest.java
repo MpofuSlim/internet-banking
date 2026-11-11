@@ -4361,5 +4361,22 @@ class TransactionServiceImplTest {
 			assertThat(zw.co.innbucks.online.banking.util.UtilityPaymentOutcome.isHeld(tx)).isTrue();
 			assertThat(service.isBankTaxPayment(tx)).isTrue();
 		}
+
+		/** The one resolver the history and the detail page read: the bank's tax, or an ordinary transfer. */
+		@Test
+		void theKindResolverTellsTheBanksTaxFromEveryOtherBackOfficeTransaction() {
+			var kind = zw.co.innbucks.online.banking.domain.enums.BackOfficeTransactionKind.class;
+
+			assertThat(service.backOfficeKindOf(bankTax()))
+					.isEqualTo(zw.co.innbucks.online.banking.domain.enums.BackOfficeTransactionKind.BANK_TAX);
+			assertThat(service.backOfficeKindOf(TestFixtures.transferTransaction()))
+					.isEqualTo(zw.co.innbucks.online.banking.domain.enums.BackOfficeTransactionKind.TRANSFER);
+
+			// The owner decides, not the shape of the row: the same payment owned by a corporate is not the bank's tax.
+			bank.setParticipantType(zw.co.innbucks.online.banking.domain.enums.ParticipantType.CORPORATE);
+			assertThat(service.backOfficeKindOf(bankTax()))
+					.isEqualTo(zw.co.innbucks.online.banking.domain.enums.BackOfficeTransactionKind.TRANSFER);
+			assertThat(kind.getEnumConstants()).hasSize(2);
+		}
 	}
 }

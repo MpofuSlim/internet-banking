@@ -45,7 +45,8 @@ const events = {
             {
                 data: "id",
                 render: function (data) {
-                    return "<a class='btn btn-white btn-sm' href='/back-office/transactions/" + data + "'><i class='bi-eye'></i> View</a>";
+                    // One detail page for every kind of row; the server picks its buttons from the row's kind.
+                    return "<a class='btn btn-white btn-sm' href='/back-office/transactions/" + encodeURIComponent(data) + "'><i class='bi-eye'></i> View</a>";
                 }
             }
         ];

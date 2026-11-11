@@ -74,7 +74,7 @@ Roles are **data** — a custom role granting the same permissions gets the same
 `AUDIT_EXPORT`, `INVOICE_DISCOUNTING_LIMITS_MANAGE`, and the bank's own tax pair `ZIMRA_TAX_PAY_INITIATE`
 (register the bank's ZIMRA tax accounts + capture its tax payments) / `ZIMRA_TAX_PAY_APPROVE` (approve or
 reject them). The pair is for named finance staff: never both to one person. Neither ends in `_VIEW`, so
-the Auditor does not see the Bank ZIMRA Tax screens, and `ZIMRA_VIEW` / `ZIMRA_PROCESS` (front-counter
+the Auditor does not see the bank's ZIMRA tax screens (Payments menu) or its tax payments, and `ZIMRA_VIEW` / `ZIMRA_PROCESS` (front-counter
 lookups, held by tellers) open none of them.
 
 "Every back-office `_VIEW`" = `CORPORATES_VIEW`, `CORPORATE_ACCOUNTS_VIEW`, `CORPORATE_TRANSACTIONS_VIEW`,
@@ -119,7 +119,7 @@ reading the trail on screen and walking out with a copy of it are different deci
 | Corporates | `/back-office/clients/corporates` | `CORPORATES_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | Client Approvals | `/back-office/onboarding/approvals` | any of `ONBOARDING_VIEW`, `ONBOARDING_APPROVE`, `CLIENT_MAINTAIN_APPROVE`, `ONBOARDING_INITIATE`, `CLIENT_MAINTAIN_INITIATE` — capturers see it too: a maker needs somewhere to see what became of their own captures |   |   |   |   |   |   | ✓ | ✓ | ✓ |
 | Transfers → RTGS Transfer | `/back-office/transfer/rtgs` | `TRANSFER_INITIATE` | ✓ | ✓ | ✓ | ✓ |   |   |   |   |   |
-| Transactions | `/back-office/transactions` | `TRANSFER_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
+| Transactions | `/back-office/transactions` | `TRANSFER_VIEW` (transfers) **or** `ZIMRA_TAX_PAY_INITIATE` / `ZIMRA_TAX_PAY_APPROVE` (the bank's own tax payments — per person, no seeded role). One history and one detail page (`/back-office/transactions/{id}`) for every kind in `BackOfficeTransactionKind`; each viewer is returned only their own kinds of row, and a row of another kind opens as not-found | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | Unconfirmed Payments | `/back-office/transactions/wallet-outcomes` | `WALLET_OUTCOME_PROCESS` (one permission reads AND settles; also gates the dashboard's danger chip) |   |   |   | ✓ |   |   |   |   |   |
 | Batch Payments | `/back-office/batch-payments` | `BATCH_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | RTGS > Review Queue | `/back-office/transactions/rtgs` | `RTGS_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
@@ -127,9 +127,8 @@ reading the trail on screen and walking out with a copy of it are different deci
 | RTGS > STP Messages | `/back-office/stp/messages` | `STP_MESSAGES_VIEW` |   |   | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | Telegraphic Transfers | `/back-office/transactions/telegraphic-transfer` | `TELEGRAPHIC_TRANSFER_VIEW` |   |   |   |   | ✓ | ✓ | ✓ | ✓ | ✓ |
 | ZIMRA TIN Verification | `/back-office/zimra/tin-verification` | `ZIMRA_VIEW` | ✓ | ✓ |   |   |   |   | ✓ | ✓ | ✓ |
-| Bank ZIMRA Tax → Tax Payments | `/back-office/bank-tax/payments` (+ `/{id}`) | `ZIMRA_TAX_PAY_INITIATE` **or** `ZIMRA_TAX_PAY_APPROVE` (no seeded role — per person) |   |   |   |   |   |   |   |   |   |
-| Bank ZIMRA Tax → Pay Tax | `/back-office/bank-tax/payments/new` | `ZIMRA_TAX_PAY_INITIATE` |   |   |   |   |   |   |   |   |   |
-| Bank ZIMRA Tax → Tax Accounts | `/back-office/bank-tax/registration` | `ZIMRA_TAX_PAY_INITIATE` |   |   |   |   |   |   |   |   |   |
+| Payments → ZIMRA Domestic Tax | `/back-office/zimra/domestic` | `ZIMRA_TAX_PAY_INITIATE` (no seeded role — per person) |   |   |   |   |   |   |   |   |   |
+| Payments → ZIMRA Tax Accounts | `/back-office/zimra/registration` | `ZIMRA_TAX_PAY_INITIATE` |   |   |   |   |   |   |   |   |   |
 | Exchange Rates | `/exchange-rates` | *(none — any authenticated user)* | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Admin** (section heading) | — | any of `USERS_VIEW`, `ROLES_VIEW`, `DEPARTMENTS_VIEW`, `SYSTEM_SETTINGS_VIEW`, `AUDIT_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
 | Users | `/admin/users` | `USERS_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
@@ -228,7 +227,8 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 16 | POST | `/api/back-office/transactions/telegraphic-transfer/*/reject` | `TELEGRAPHIC_TRANSFER_PROCESS` **or** `TELEGRAPHIC_TRANSFER_APPROVE` |
 | 17 | any | `/api/back-office/transactions/telegraphic-transfer/**` | `TELEGRAPHIC_TRANSFER_PROCESS` (process / request-info / resume / notes) |
 | 18 | any | `/back-office/transfer/**` | `TRANSFER_INITIATE` |
-| 19 | GET | `/back-office/transactions/**`, `/api/back-office/transactions/**` | `TRANSFER_VIEW` |
+| 18h | GET | `/back-office/transactions`, `/back-office/transactions/*` (one segment: a detail page), `/api/back-office/transactions/paginated` | The UNION of every `BackOfficeTransactionKind`'s view permissions — today `TRANSFER_VIEW` **or** `ZIMRA_TAX_PAY_INITIATE` **or** `ZIMRA_TAX_PAY_APPROVE`. Only the door: the list returns each viewer their own kinds, and the detail page answers not-found for a row of a kind the viewer may not see. Must precede rule 19 and follow the rtgs / wallet-outcomes / telegraphic-transfer rules; `SecurityConfigCoverageTest` pins the text, the order, and that the rule names exactly the kinds' union. **Adding a back-office transaction type = one `BackOfficeTransactionKind` constant, plus its view permission here** |
+| 19 | GET | `/back-office/transactions/**`, `/api/back-office/transactions/**` | `TRANSFER_VIEW` — what is left after 18h: a transfer's confirmation download |
 | 20 | POST | `/api/back-office/transactions/initiate`, `.../cancel` | `TRANSFER_INITIATE` |
 | 21 | POST | `/api/back-office/transactions/initiate/approval`, `.../approve`, `.../reject` | `TRANSFER_APPROVE` |
 | 22 | POST | `/api/back-office/transactions/resend-token`, `.../resendToken/alternateChannel` | `TRANSFER_INITIATE` **or** `TRANSFER_APPROVE` (resends serve both 2FA flows) |
@@ -239,12 +239,12 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 27 | GET | `/back-office/zimra/**` | `ZIMRA_VIEW` |
 | 28 | any | `/api/back-office/utility/standing-orders/run-now` | `SYSTEM_SETTINGS_MANAGE` (QA/ops back door — also 404s unless `serviceConfig.qaStandingOrderRunNowEnabled`, which is **off** by default) |
 | 29 | any | `/api/back-office/utility/**` | `ZIMRA_PROCESS` |
-| 29a | POST | `/api/back-office/bank-tax/registration/**` | `ZIMRA_TAX_PAY_INITIATE` — the bank's own ZIMRA registration. Deliberately its own tree: under `/back-office/zimra/**` or `/api/back-office/utility/**` it would open to the front-counter ZIMRA permissions. The service re-checks the permission itself |
-| 29b | POST | `/api/back-office/bank-tax/payments/initiate`, `/payments/cancel` | `ZIMRA_TAX_PAY_INITIATE` (re-checked in `TransactionServiceImpl.initiate` / `cancelTransaction`) |
-| 29c | POST | `/api/back-office/bank-tax/payments/initiate/approval`, `/approve`, `/reject`, `/resend-token`, `/resendToken/alternateChannel` | `ZIMRA_TAX_PAY_APPROVE` (the engine re-checks it per action: `Action.BANK_TAX_PAYMENT`) |
-| 29d | GET | `/back-office/bank-tax/registration`, `/back-office/bank-tax/payments/new` | `ZIMRA_TAX_PAY_INITIATE` |
-| 29e | GET | `/back-office/bank-tax/**`, `/api/back-office/bank-tax/**` | `ZIMRA_TAX_PAY_INITIATE` **or** `ZIMRA_TAX_PAY_APPROVE` |
-| 29f | any | `/back-office/bank-tax/**`, `/api/back-office/bank-tax/**` | `ROLE_ADMIN` only — anything else under the tree is shut instead of falling to the backstop. Rules 29a–29f are pinned as whole rule text, and in this order, by `SecurityConfigCoverageTest` |
+| 29a | POST | `/api/back-office/zimra/registration/**` | `ZIMRA_TAX_PAY_INITIATE` — the bank's own ZIMRA registration. Its own API tree, apart from the front counter's `/api/back-office/utility/**` (`ZIMRA_PROCESS`). The service re-checks the permission itself |
+| 29b | POST | `/api/back-office/zimra/payments/initiate`, `/payments/cancel` | `ZIMRA_TAX_PAY_INITIATE` (re-checked in `TransactionServiceImpl.initiate` / `cancelTransaction`) |
+| 29c | POST | `/api/back-office/zimra/payments/initiate/approval`, `/approve`, `/reject`, `/resend-token`, `/resendToken/alternateChannel` | `ZIMRA_TAX_PAY_APPROVE` (the engine re-checks it per action: `Action.BANK_TAX_PAYMENT`) |
+| 29d | GET | `/back-office/zimra/registration`, `/back-office/zimra/domestic` | `ZIMRA_TAX_PAY_INITIATE` |
+| 29e | GET | `/api/back-office/zimra/**` | `ZIMRA_TAX_PAY_INITIATE` **or** `ZIMRA_TAX_PAY_APPROVE` |
+| 29f | any | `/api/back-office/zimra/**` | `ROLE_ADMIN` only — anything else under the API tree is shut instead of falling to the backstop. The API tree only: a view pattern would shut the front counter's tin-verification and customs pages. ⚠️ Rules 29a–29f sit ABOVE rule 27 in `SecurityConfig` (numbered here by feature, not position): the two pages in 29d share rule 27's prefix, and beneath it a `ZIMRA_VIEW` holder would open them. `SecurityConfigCoverageTest` pins the rule text, the order, and what a `ZIMRA_VIEW`-only user is answered for each address |
 | 30 | GET | `/back-office/clients/corporates/*/transactions` | `CORPORATE_TRANSACTIONS_VIEW` |
 | 31 | GET | `/back-office/clients/corporates/*/authorizations` | `CORPORATE_AUTHORIZATIONS_VIEW` |
 | 32 | GET | `/back-office/clients/corporates/*/approval-tiers` | `APPROVAL_TIERS_VIEW` |

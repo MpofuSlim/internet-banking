@@ -137,6 +137,12 @@
                                                     <span class="invalid-feedback"
                                                           th:text="${identifierFeedback ?: 'Please enter ' + identifierLabel}"></span>
                                                     <small class="form-text" th:text="${identifierHelperText}"></small>
+                                                    <!-- ZIMRA accepts the payment only once the taxpayer has chosen InnBucks as its bank on
+                                                         ZIMRA's own portal, a step this system cannot see or do. A quiet helper line, not a
+                                                         banner: it is shown on every payment and must not train people to skip it. -->
+                                                    <small class="form-text d-block mt-1" th:if="${providerProduct == 'DOMESTIC_TAX'}">
+                                                        InnBucks must be selected as your tax bank on the ZIMRA portal (website).
+                                                    </small>
                                                 </div>
                                             </div>
                                         </div>

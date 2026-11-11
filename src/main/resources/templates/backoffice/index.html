@@ -81,7 +81,7 @@
 
             <!-- Recent transactions — same gate as the Transactions sidebar item -->
             <div class="col-sm-6 col-lg-3 dash-reveal" style="--dash-delay: 3"
-                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TRANSFER_VIEW')">
+                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TRANSFER_VIEW', 'ZIMRA_TAX_PAY_INITIATE', 'ZIMRA_TAX_PAY_APPROVE')">
                 <div class="card card-hover-shadow h-100 dash-section" id="tranCard">
                     <div class="card-body">
                         <div class="d-flex align-items-center mb-1">

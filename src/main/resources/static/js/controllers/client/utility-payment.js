@@ -242,8 +242,7 @@ const events = {
                     // The provider has not confirmed it yet, and the account may already be debited: paying again
                     // could pay twice. The outcome is settled on the transaction itself.
                     paymentReferenceHeader.text('Reference: ' + response.reference);
-                    paymentResponseMessageHeader.text('Your payment is being confirmed. Your account may already have '
-                        + 'been debited, so do not pay again. The result will appear on the transaction.');
+                    paymentResponseMessageHeader.text(stillProcessingMessage('payment'));
                     toggleElementVisibility('paymentReferenceHeader', true);
                     toggleElementVisibility('paymentErrorImageDiv');
                 } else {
@@ -320,7 +319,8 @@ const helper = {
             var selectedAccount = helper.getSelectedAccount();
             $('#summarySourceAccount').text(selectedAccount ? selectedAccount.mask : '');
             $('#summaryCurrency').text(selectedAccount ? selectedAccount.currency : '');
-            $('#summaryAmount').text(formatAmount(amountInput.val()));
+            // '' = no symbol: #summaryCurrency beside it already renders the code (was "USD $2.50")
+            $('#summaryAmount').text(formatAmount(amountInput.val(), ''));
         } else {
             // Reset inquiry-derived fields while inquiry is in flight
             $('#summaryCurrency').text('');
@@ -345,7 +345,7 @@ const helper = {
 
         if (paymentConfig.amountLocked) {
             $('#summaryCurrency').text(data.CURRENCY_CODE || '');
-            $('#summaryAmount').text(formatAmount(data.BILL_AMOUNT || '0'));
+            $('#summaryAmount').text(formatAmount(data.BILL_AMOUNT || '0', ''));
             helper.filterAccountsByCurrency(data.CURRENCY_CODE || '');
             toggleElementVisibility('fixedSourceAccountDiv', true);
         }

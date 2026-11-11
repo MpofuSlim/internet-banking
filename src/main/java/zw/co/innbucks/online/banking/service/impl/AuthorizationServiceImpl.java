@@ -769,7 +769,19 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	// maker≠checker and 2FA. Team-scoped approval is a planned follow-up feature.
 	private static boolean hasBackOfficeInitiatePermission(Action action) {
 
-		return holdsOrIsAdmin(switch (action) {
+		return holdsOrIsAdmin(backOfficeInitiatePermission(action));
+	}
+
+	private static boolean hasBackOfficeApprovePermission(Action action) {
+
+		return holdsOrIsAdmin(backOfficeApprovePermission(action));
+	}
+
+	// The two maps, apart from the "does the caller hold it" question, so a test can pin that the
+	// screens' own map (BackOfficeTransactionKind) names the same permission the engine enforces.
+	static SystemPermission backOfficeInitiatePermission(Action action) {
+
+		return switch (action) {
 			case TRANSACTION -> SystemPermission.TRANSFER_INITIATE;
 			case BATCH_PAYMENT -> SystemPermission.BATCH_INITIATE;
 			case STP_MESSAGE_RESUBMIT -> SystemPermission.STP_MESSAGE_RESUBMIT_INITIATE;
@@ -779,12 +791,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case CLIENT_MAINTENANCE -> SystemPermission.CLIENT_MAINTAIN_INITIATE;
 			case ZIMRA_REGISTRATION, BANK_TAX_PAYMENT -> SystemPermission.ZIMRA_TAX_PAY_INITIATE;
 			default -> null;
-		});
+		};
 	}
 
-	private static boolean hasBackOfficeApprovePermission(Action action) {
+	static SystemPermission backOfficeApprovePermission(Action action) {
 
-		return holdsOrIsAdmin(switch (action) {
+		return switch (action) {
 			case TRANSACTION -> SystemPermission.TRANSFER_APPROVE;
 			case BATCH_PAYMENT -> SystemPermission.BATCH_APPROVE;
 			case STP_MESSAGE_RESUBMIT -> SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE;
@@ -797,7 +809,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case ZIMRA_REGISTRATION -> SystemPermission.ZIMRA_TAX_PAY_INITIATE;
 			case BANK_TAX_PAYMENT -> SystemPermission.ZIMRA_TAX_PAY_APPROVE;
 			default -> null;
-		});
+		};
 	}
 
 	/**

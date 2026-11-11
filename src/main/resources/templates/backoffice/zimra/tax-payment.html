@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title>Pay Bank ZIMRA Tax</title>
+    <title>ZIMRA Domestic Tax</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -11,7 +11,7 @@
     <div class="page-header transfer-background mb-3">
         <div class="row align-items-center">
             <div class="col">
-                <h1 class="page-header-title fw-normal text-white m-lg-8">Pay Bank ZIMRA Tax</h1>
+                <h1 class="page-header-title fw-normal text-white m-lg-8">ZIMRA Domestic Tax</h1>
             </div>
         </div>
     </div>
@@ -31,22 +31,13 @@
                         Register the bank's TIN and nominate the accounts that will pay its domestic tax first.
                     </p>
                     <a class="btn btn-sm btn-soft-primary" th:if="${canRegister}"
-                       th:href="@{/back-office/bank-tax/registration}">
-                        <i class="bi-pencil-square me-1"></i> Register tax accounts
+                       th:href="@{/back-office/zimra/registration}">
+                        <i class="bi-pencil-square me-1"></i> Register ZIMRA tax accounts
                     </a>
                 </div>
             </div>
 
             <th:block th:if="${tin != null and !#lists.isEmpty(registeredAccounts)}">
-
-                <!-- Payments not yet settled: shown before the form so nobody captures one twice -->
-                <div class="alert alert-soft-warning d-none" id="openPaymentsAlert" role="alert">
-                    <h5 class="alert-heading text-dark mb-1">Tax payments still in progress</h5>
-                    <p class="mb-2 text-dark">
-                        These are waiting for approval or for ZIMRA's answer. Do not capture the same payment again.
-                    </p>
-                    <ul class="list-unstyled mb-0" id="openPaymentsList"></ul>
-                </div>
 
                 <form class="js-step-form js-validate" data-hs-step-form-options='{
                           "progressSelector": "#taxStepFormProgress",
@@ -90,16 +81,6 @@
                                         </div>
                                         <div class="card-body">
                                             <div class="row mb-4">
-                                                <label for="taxTinInput"
-                                                       class="col-sm-3 offset-sm-1 col-form-label form-label">TIN</label>
-                                                <div class="col-sm-6">
-                                                    <!-- Read-only: tax is only ever paid to the bank's registered TIN -->
-                                                    <input type="text" class="form-control" id="taxTinInput" readonly
-                                                           th:value="${tin}" aria-label="The bank's registered TIN">
-                                                    <small class="form-text" th:text="${taxpayerName}"></small>
-                                                </div>
-                                            </div>
-                                            <div class="row mb-4">
                                                 <label for="taxSourceAccountInput"
                                                        class="col-sm-3 offset-sm-1 col-form-label form-label">
                                                     Source Account
@@ -119,13 +100,27 @@
                                                 </div>
                                             </div>
                                             <div class="row mb-4">
+                                                <label for="taxTinInput"
+                                                       class="col-sm-3 offset-sm-1 col-form-label form-label">TIN Number</label>
+                                                <div class="col-sm-6">
+                                                    <!-- Read-only: tax is only ever paid to the bank's registered TIN -->
+                                                    <input type="text" class="form-control" id="taxTinInput" readonly
+                                                           th:value="${tin}">
+                                                    <small class="form-text">Tax Identification Number assigned by ZIMRA</small>
+                                                    <!-- Same quiet helper line as the client's domestic-tax page. -->
+                                                    <small class="form-text d-block mt-1">
+                                                        InnBucks must be selected as your tax bank on the ZIMRA portal (website).
+                                                    </small>
+                                                </div>
+                                            </div>
+                                            <div class="row mb-4">
                                                 <label for="taxAmountInput"
                                                        class="col-sm-3 offset-sm-1 col-form-label form-label">Amount</label>
                                                 <div class="col-sm-6">
                                                     <div class="js-form-message">
                                                         <input type="number" class="form-control" id="taxAmountInput"
                                                                min="0.01" step="0.01" required inputmode="decimal"
-                                                               placeholder="0.00" aria-label="Amount">
+                                                               placeholder="Amount (e.g 100.00)">
                                                         <span class="invalid-feedback">Please enter an amount greater than zero</span>
                                                     </div>
                                                 </div>
@@ -133,7 +128,7 @@
                                         </div>
                                     </div>
                                     <div class="d-flex align-items-center">
-                                        <a class="btn btn-ghost-secondary" th:href="@{/back-office/bank-tax/payments}">
+                                        <a class="btn btn-ghost-secondary" th:href="@{/back-office/transactions}">
                                             <i class="bi-chevron-left"></i> Cancel
                                         </a>
                                         <div class="ms-auto">
@@ -152,6 +147,8 @@
                                             <h4 class="card-header-title">Payment Summary</h4>
                                         </div>
                                         <div class="card-body">
+                                            <!-- Rows, names and the Amount row's weight mirror the client's Payment
+                                                 Summary (client/utility-payment.html). -->
                                             <ul class="list-group mb-4">
                                                 <li class="list-group-item text-dark">
                                                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -161,30 +158,30 @@
                                                 </li>
                                                 <li class="list-group-item text-dark">
                                                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-                                                        <span>TIN</span>
-                                                        <span class="fw-semibold" th:text="${tin}"></span>
-                                                    </div>
-                                                </li>
-                                                <li class="list-group-item text-dark">
-                                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-                                                        <span>Taxpayer name</span>
-                                                        <span class="fw-semibold text-break" th:text="${taxpayerName ?: '- - -'}"></span>
-                                                    </div>
-                                                </li>
-                                                <li class="list-group-item text-dark">
-                                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                                                         <span>Source Account</span>
-                                                        <span class="text-break text-end" id="taxSummaryAccount"></span>
+                                                        <span class="text-break" id="taxSummaryAccount"></span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark">
                                                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-                                                        <span>Amount</span>
-                                                        <span class="fw-semibold" id="taxSummaryAmount"></span>
+                                                        <span>TIN Number</span>
+                                                        <span th:text="${tin}"></span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark">
+                                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                                        <span>Taxpayer Name</span>
+                                                        <span class="text-break" th:text="${taxpayerName ?: '- - -'}"></span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item list-group-item-light text-dark">
+                                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                                        <strong>Amount</strong>
+                                                        <strong id="taxSummaryAmount"></strong>
                                                     </div>
                                                 </li>
                                             </ul>
-                                            <p class="form-text">
+                                            <p class="form-text mb-3">
                                                 The payment is sent to ZIMRA only after a second person approves it.
                                             </p>
                                             <div class="js-form-message form-check form-switch mb-0">
@@ -202,7 +199,7 @@
                                     <div class="d-flex align-items-center">
                                         <button class="btn btn-ghost-secondary" id="taxBackBtn" data-hs-step-form-prev-options='{
                                                     "targetSelector": "#taxDetailsStep"}' type="button">
-                                            <i class="bi-chevron-left"></i> Back
+                                            <i class="bi-chevron-left"></i> Return to Payment Details
                                         </button>
                                         <div class="ms-auto">
                                             <button class="btn btn-primary" id="taxSubmitBtn" type="button">
@@ -237,17 +234,19 @@
                                     <span class="visually-hidden">Loading...</span>
                                 </div>
                             </div>
-                            <h1 class="display-5" id="taxResultHeader">Processing Request</h1>
-                            <h3 class="mt-2 text-primary" id="taxResultText"></h3>
+                            <!-- As on the client payment page: the outcome as a heading, its detail at reading
+                                 size, and the way on to the transaction inside the card. -->
+                            <h3 id="taxResultHeader">Processing Request</h3>
+                            <p class="mb-3" id="taxResultText"></p>
+                            <a class="btn btn-soft-primary d-none" id="taxViewBtn" href="javascript:;">
+                                View Transaction Details
+                            </a>
                         </div>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2 confirm-actions d-none" id="taxResultFooter">
                         <button class="btn btn-ghost-secondary d-none" id="taxRetryBtn" type="button">
                             <i class="bi-chevron-left"></i> Back to payment
                         </button>
-                        <a class="btn btn-soft-primary d-none ms-auto" id="taxViewBtn" href="javascript:;">
-                            View payment
-                        </a>
                     </div>
                 </div>
             </th:block>
