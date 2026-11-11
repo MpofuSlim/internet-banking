@@ -1126,6 +1126,24 @@ html.theme-dark .btn-soft-warning {
     border-color: transparent !important;
 }
 
+/* Keyboard focus ring on EVERY button (WCAG 2.4.7 / 1.4.11). The theme zeroes its button focus
+   ring (`--bs-btn-focus-box-shadow: 0 0 0 0`, then `.btn:focus{box-shadow:none}`), so no button
+   family — primary, white, soft, ghost — shows a keyboard user where focus is; the soft fill-on-
+   focus is the same as hover, and a ghost button's only cue is a ~10% tint.
+   One colour for all: solid theme primary (#377dff) clears 3:1 on white and on the dark cards; the
+   per-variant hues (success, warning, info) do not. The two light variants sit only on the navy
+   auth panels, so they get white. `.btn.btn` (0,3,0) out-ranks the theme's
+   `.btn:focus-visible{outline:0}` (0,2,0) without !important. Outline, never border: it takes no
+   layout space, so nothing shifts. :focus-visible, so a mouse click leaves no ring. */
+.btn.btn:focus-visible {
+    outline: 2px solid #377dff;
+    outline-offset: 2px;
+}
+.btn.btn-light:focus-visible,
+.btn.btn-ghost-light:focus-visible {
+    outline-color: #fff;
+}
+
 /* Plain `text-warning` outside a badge (icons, inline labels) — keep it legible too. */
 .text-warning {
     color: #b5480a !important;
