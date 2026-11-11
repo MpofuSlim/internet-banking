@@ -184,7 +184,7 @@ service-config:
 
 ```yaml
 service-config:
-  wallet-outcome-enquiry-enabled: false            # ships OFF: the wallet platform's enquiry is not released yet
+  wallet-outcome-enquiry-enabled: false            # ships OFF; switch on per env once veengu-integration 1.3.8+ (consent enquiry) is on every node
   wallet-outcome-enquiry-interval-seconds: 60      # ask a held line at most once per this
   wallet-outcome-enquiry-max-attempts: 45          # 45 x 60s ~ 45 min; a wallet consent lives ~30 min
 ```

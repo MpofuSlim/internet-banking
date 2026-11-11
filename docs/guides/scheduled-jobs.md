@@ -443,8 +443,9 @@ service-config:
 **Purpose:**
 Settles bank-to-wallet and wallet-to-bank lines **held** because the wallet platform answered `009`
 ("still being processed") or our call timed out: the line sits `PROCESSING` with response code `009`
-(`WalletLegOutcome.isHeld`) and the money may have moved. **Ships OFF** — the wallet platform's side of
-the enquiry is not released yet; while it is off, held lines wait for back office, who settle every one
+(`WalletLegOutcome.isHeld`) and the money may have moved. **Ships OFF** — switch it on per environment
+only once veengu-integration 1.3.8+ (the consent enquiry it reads; in production since 2026-11-10) is on
+every node there; while it is off, held lines wait for back office, who settle every one
 the job does not (all of them while it is off) on **Unconfirmed Payments**
 (`/back-office/transactions/wallet-outcomes`, `WALLET_OUTCOME_PROCESS`).
 

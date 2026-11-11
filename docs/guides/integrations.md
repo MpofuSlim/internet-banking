@@ -189,7 +189,9 @@ whose call timed out after it may have left, is held `PROCESSING` + `009` for th
 (Unconfirmed Payments); so is a wallet-to-bank whose bank credit timed out after the wallet was debited.
 ⚠️ **Prerequisite:** veengu-integration must already answer `009` for "still being processed" and no longer
 use `009` for missing configuration. Before that build its in-progress answer is `002`, which this build does
-not hold (it finishes as an ordinary answer), and a missing-configuration `009` WOULD be held.
+not hold (it finishes as an ordinary answer), and a missing-configuration `009` WOULD be held. Met by
+veengu-integration 1.3.7 (`009` in progress, `025` only for no record); the consent enquiry the held-line job
+reads (`originalUpstreamReference`, outer `000`/`006`/`009`, `upstreamReference` proving the line) is 1.3.8.
 
 
 
