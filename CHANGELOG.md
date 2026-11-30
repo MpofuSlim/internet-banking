@@ -79,6 +79,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Before, there was no visible sign of which button was selected, so you could not tell whether pressing Enter would continue, approve or cancel
   - This applies to every button on every screen, in light and dark mode. Clicking with the mouse looks the same as before
   - On the sign-in pages, the buttons show a white outline instead
+- Bank-to-wallet transfers: where an environment had not been given its reversal response codes, the background job that returns the bank debit of a failed transfer stopped with an error on every such transfer and returned nothing. It now runs, and when no codes are set the system log says so at start-up in plain words, because without them nothing is returned automatically
+  - Existing environments: nothing to do where the three reversal settings are already in place. A new environment must list the wallet's "definitely failed" codes under service-config.reverse-debit-only-response-codes
+- Bank-to-wallet transfers: when the bank debit of a failed transfer is returned, the transfer's own record is now marked as reversed. Until now only the separate reversal entry said so, and the transfer itself still read as not reversed to anyone looking it up. Nothing changes on screen
+  - Existing environments: transfers returned before this upgrade keep the old marking; their reversal entries remain the record
+- RTGS and ZIPIT: a payment that names a bank which is not on the list for that payment type is now refused when it is submitted, with a message saying the bank is not available. The transfer screens only ever offered listed banks, but a request made outside them was accepted — the customer was debited, and for an RTGS the instruction to the other bank went out without that bank's SWIFT code
+  - A payment that names no bank at all is refused the same way, and so is a ZIPIT to a bank that only takes RTGS
+  - Existing environments: nothing to do
 
 ## [1.3.2] - 2026-10-01
 

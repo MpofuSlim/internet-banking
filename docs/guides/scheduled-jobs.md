@@ -330,6 +330,10 @@ app:
 ⚠️ The code reads `${app.jobschedule.saf-transactions:30000}`. The sane-looking
 `app.job.schedule.saf-transactions` is **inert** — set it and the job silently keeps its 30s default.
 
+⚠️ `service-config.reverse-debit-only-response-codes` defaults to **empty**, and with it empty this job
+creates no reversal for anything. Start-up logs an ERROR when that is the case — see
+[configuration.md](configuration.md).
+
 
 
 
@@ -350,7 +354,9 @@ Processes pending SAF (Store-and-Forward) reversal transactions.
    reversal is posted at most once per cycle
 3. If attempts remain: increment the counter, stamp `lastAttempt`, then by SAF type:
    - `DEBIT_REVERSAL` — post the reversal to BankersRealm **only when the original was
-     `BANK_TO_WALLET`**; other extended types are not reversed here
+     `BANK_TO_WALLET`**; other extended types are not reversed here. When the bank approves it, the
+     original transaction is marked `debitReversed` — by id, on its own (`markDebitReversed`); the job
+     never re-saves the transaction, because the copy it holds may be stale
    - `BULK_DEBIT_REVERSAL` — set `ABORTED` ("Bulk debit reversals are disabled"); manual intervention
 4. If max attempts exceeded: `ABORTED`
 5. Persist **durably** (`put()`, not the lossy async update) — a lost write would leave a claimed row
@@ -363,7 +369,11 @@ if (maxReversalAttempts > safTransaction.getAttempts()) {
         case DEBIT_REVERSAL -> {
             var reversal = getReversalReversal(originalTran);
             if (ExtendedType.BANK_TO_WALLET == originalTran.getExtendedType()) {
-                mapSafResponse(bankersRealmClient.postTransaction(reversal), safTransaction, serviceConfig);
+                var reversalResponse = bankersRealmClient.postTransaction(reversal);
+                mapSafResponse(reversalResponse, safTransaction, serviceConfig);
+                if (TransactionUtil.isSuccessful(reversalResponse)) {
+                    recordDebitGivenBack(originalTran);   // debit_reversed = true, written by id
+                }
             }
         }
         case BULK_DEBIT_REVERSAL -> safTransaction.setStatus(TranStatus.ABORTED);   // disabled

@@ -46,7 +46,9 @@ public abstract class TransactionMapper extends BaseMapper<TransactionDto, Trans
 			}
 
 			// RTGS and ZIPIT both carry a beneficiary bank (bin) — resolve its swift code so detail views
-			// render consistently. Each validates against its own eligibility list.
+			// render consistently. Each validates against its own eligibility list. A bin that matches no
+			// bank is left as it came here and REFUSED by TransactionServiceImpl.initiate
+			// (validateBeneficiaryBank) — this mapper only enriches, it does not decide.
 			if (ExtendedType.RTGS == transaction.getExtendedType()
 					|| ExtendedType.ZIPIT == transaction.getExtendedType()) {
 				var tranType = ExtendedType.ZIPIT == transaction.getExtendedType()

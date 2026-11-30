@@ -164,6 +164,22 @@ public class TransactionProcessor {
 				});
 	}
 
+	/**
+	 * A failed wallet credit only has its bank debit given back when the wallet's answer is listed in
+	 * service-config.reverse-debit-only-response-codes — an unlisted answer is left alone on purpose,
+	 * because after an ambiguous one the credit may still have happened. So an environment that lists
+	 * nothing strands the debit of EVERY bank-to-wallet transfer whose credit fails, quietly, one
+	 * transfer at a time. Say so once, where whoever is bringing the environment up will see it.
+	 */
+	@PostConstruct
+	void warnWhenNoDebitWillBeGivenBack() {
+		if (CollectionUtils.isEmpty(serviceConfig.getReverseDebitOnlyResponseCodes())) {
+			log.error("service-config.reverse-debit-only-response-codes is empty: a bank-to-wallet transfer whose "
+					+ "wallet credit fails will NOT have its bank debit given back automatically. List the wallet "
+					+ "response codes that mean the credit definitely failed.");
+		}
+	}
+
 	@PreDestroy
 	void shutdownExecutor() {
 		batchExecutor.shutdown();
@@ -703,6 +719,9 @@ public class TransactionProcessor {
 							if (ExtendedType.BANK_TO_WALLET == originalTran.getExtendedType()) {
 								var reversalResponse = bankersRealmClient.postTransaction(reversal);
 								mapSafResponse(reversalResponse, safTransaction, serviceConfig);
+								if (TransactionUtil.isSuccessful(reversalResponse)) {
+									recordDebitGivenBack(originalTran);
+								}
 							}
 						}
 						case BULK_DEBIT_REVERSAL -> {
@@ -727,8 +746,9 @@ public class TransactionProcessor {
 				// Durable write (not the lossy updateAsync): a lost async write would leave a claimed
 				// row stuck in PROCESSING and never re-polled. put() persists the resolved status —
 				// terminal (COMPLETED/ABORTED) or back to PENDING to retry next cycle.
-				// The ORIGINAL transaction is deliberately not re-saved: nothing above changes it, and
-				// the copy hanging off the SAF is a snapshot from whenever the SAF page was loaded.
+				// The ORIGINAL transaction is deliberately not re-saved: the copy hanging off the SAF is a
+				// snapshot from whenever the SAF page was loaded. The one thing a reversal changes on it —
+				// that its debit was given back — is written on its own (recordDebitGivenBack).
 				safTransactionService.put(safTransaction);
 			}
 		});
@@ -1195,6 +1215,21 @@ public class TransactionProcessor {
 		transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 
 		return false;
+	}
+
+	/**
+	 * Marks the payment itself as having had its debit given back. On its own and by id, never by
+	 * saving the copy in hand (see TransactionRepository.markDebitReversed). A failure here must not
+	 * disturb the reversal's own record: the bank HAS given the money back, so the reversal is complete
+	 * whatever happens to this note about it.
+	 */
+	private void recordDebitGivenBack(Transaction originalTran) {
+		try {
+			transactionService.markDebitReversed(originalTran.getId());
+		} catch (Exception e) {
+			log.error("The debit of {} was given back, but the transaction could not be marked as reversed",
+					originalTran.getReference(), e);
+		}
 	}
 
 	public static TransactionDto getReversalReversal(Transaction originalTran) {

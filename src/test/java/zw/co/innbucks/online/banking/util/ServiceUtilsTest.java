@@ -5,14 +5,19 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.SafType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.StpMessageActionType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Role;
+import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.StpMessageActionRequest;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
@@ -306,6 +311,57 @@ class ServiceUtilsTest {
 		}
 	}
 
+	@Nested
+	@DisplayName("mapSafResponse() — what the bank said about a give-back")
+	class MapSafResponse {
+
+		private SafTransaction pendingReversal() {
+			return SafTransaction.builder().type(SafType.DEBIT_REVERSAL).status(TranStatus.PENDING)
+					.transaction(TestFixtures.transferTransaction()).build();
+		}
+
+		private TransactionDto answer(String code, String description) {
+			return TransactionDto.builder().responseCode(code).responseDescription(description)
+					.upstreamReference("BR-REV-1").build();
+		}
+
+		// With no final codes configured the list used to be null, and this threw. The caller's catch
+		// then wrote "Error processing request" over what the bank had actually said.
+		@Test
+		void aRefusalKeepsTheBanksOwnAnswerAndWaitsForTheNextTryWhenNoFinalCodesAreConfigured() {
+			SafTransaction saf = pendingReversal();
+
+			ServiceUtils.mapSafResponse(answer("096", "System error"), saf, new ServiceConfig());
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(saf.getResponseCode()).isEqualTo("096");
+			assertThat(saf.getResponseDescription()).isEqualTo("System error");
+			assertThat(saf.getTransaction().isDebitReversed()).isFalse();
+		}
+
+		@Test
+		void aConfiguredFinalCodeEndsTheRetryingWithoutCallingTheDebitGivenBack() {
+			ServiceConfig config = new ServiceConfig();
+			config.setReversalFinalResponseCodes(List.of("025"));
+			SafTransaction saf = pendingReversal();
+
+			ServiceUtils.mapSafResponse(answer("025", "Nothing to reverse"), saf, config);
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(saf.getTransaction().isDebitReversed()).isFalse();
+		}
+
+		@Test
+		void anApprovedGiveBackCompletesAndKeepsTheBanksReference() {
+			SafTransaction saf = pendingReversal();
+
+			ServiceUtils.mapSafResponse(answer("000", "Approved"), saf, new ServiceConfig());
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(saf.getUpstreamReference()).isEqualTo("BR-REV-1");
+			assertThat(saf.getTransaction().isDebitReversed()).isTrue();
+		}
+	}
 	@Nested
 	@DisplayName("telegraphic transfer email builders")
 	class TelegraphicTransferEmails {

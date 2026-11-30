@@ -900,9 +900,60 @@ class TransactionProcessorTest {
 
 			verify(bankersRealmClient, times(1)).postTransaction(any());
 			verify(safTransactionService, times(1)).put(saf);
-			// The original transaction is never re-saved from here: nothing in the reversal changes it,
-			// and the copy on the SAF is a snapshot from whenever the SAF page was loaded.
+			// The original transaction is never re-saved from here: the copy on the SAF is a snapshot from
+			// whenever the SAF page was loaded. Only the fact that its debit came back is written, by id.
 			verify(transactionService, never()).updateTransactionAsync(any(), any());
+			verify(transactionService).markDebitReversed(tx.getId());
+		}
+
+		// The flag used to be set on the SAF's copy of the transaction and never saved, so a payment whose
+		// debit had been given back still read as not reversed. It is only true when the bank said yes.
+		@Test
+		void aRefusedReversalDoesNotMarkTheDebitAsGivenBack() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			SafTransaction saf = SafTransaction.builder()
+					.type(SafType.DEBIT_REVERSAL).status(TranStatus.PENDING).attempts(0).transaction(tx).build();
+			saf.setId("saf-refused");
+			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(safTransactionService.getTransactions(eq(TranStatus.PENDING), anyInt())).thenReturn(List.of(saf));
+			when(safTransactionService.claimForReversal("saf-refused", TranStatus.PENDING, TranStatus.PROCESSING))
+					.thenReturn(1);
+			when(bankersRealmClient.postTransaction(any()))
+					.thenReturn(zw.co.innbucks.core.dto.TransactionDto.builder().responseCode("096").build());
+
+			processor.processPendingReversals();
+
+			verify(transactionService, never()).markDebitReversed(any());
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.PENDING);   // tried again next cycle
+			verify(safTransactionService).put(saf);
+		}
+
+		// The bank has given the money back, so the reversal is complete even if the note about it on the
+		// transaction cannot be written — a failure there must not leave the reversal looking unfinished.
+		@Test
+		void aFailureToMarkTheTransactionDoesNotUndoACompletedReversal() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			SafTransaction saf = SafTransaction.builder()
+					.type(SafType.DEBIT_REVERSAL).status(TranStatus.PENDING).attempts(0).transaction(tx).build();
+			saf.setId("saf-unmarked");
+			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(safTransactionService.getTransactions(eq(TranStatus.PENDING), anyInt())).thenReturn(List.of(saf));
+			when(safTransactionService.claimForReversal("saf-unmarked", TranStatus.PENDING, TranStatus.PROCESSING))
+					.thenReturn(1);
+			when(bankersRealmClient.postTransaction(any())).thenReturn(zw.co.innbucks.core.dto.TransactionDto.builder()
+					.responseCode("000").responseDescription("Approved").build());
+			org.mockito.Mockito.doThrow(new IllegalStateException("database away"))
+					.when(transactionService).markDebitReversed(tx.getId());
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(saf.getResponseDescription()).isEqualTo("Approved");
+			verify(safTransactionService).put(saf);
 		}
 
 		// A held line's wallet leg may have executed: its refund must not go out. The claim is handed back

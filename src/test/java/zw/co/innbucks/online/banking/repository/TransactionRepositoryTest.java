@@ -290,6 +290,30 @@ class TransactionRepositoryTest {
 	}
 
 	@Nested
+	@DisplayName("markDebitReversed()")
+	class MarkDebitReversed {
+
+		@Test
+		void marksOnlyThatTransactionAndLeavesTheRestOfItAlone() {
+			Transaction given = saveTx(TranStatus.COMPLETED);
+			Transaction other = saveTx(TranStatus.COMPLETED);
+
+			assertThat(repository.markDebitReversed(given.getId())).isEqualTo(1);
+			em.clear();
+
+			Transaction marked = em.find(Transaction.class, given.getId());
+			assertThat(marked.isDebitReversed()).isTrue();
+			assertThat(marked.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(marked.getReference()).isEqualTo(given.getReference());
+			assertThat(em.find(Transaction.class, other.getId()).isDebitReversed()).isFalse();
+		}
+
+		@Test
+		void anUnknownIdMarksNothing() {
+			assertThat(repository.markDebitReversed("no-such-transaction")).isZero();
+		}
+	}
+	@Nested
 	@DisplayName("claimForProcessing()")
 	class ClaimForProcessing {
 

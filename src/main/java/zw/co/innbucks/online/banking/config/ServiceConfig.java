@@ -58,9 +58,14 @@ public class ServiceConfig {
 	private String       bankToWalletSuspense               = "2005888155805";
 	private String       bankToWalletParticipantId          = "910730e8-8126-4f55-a6f4-1e3ba84faa8a";
 	private String       walletToBankParticipantId          = "910730e8-8126-4f55-a6f4-1e3ba84faa8a";
-	private List<String> reverseCreditResponseCodes;
-	private List<String> reverseDebitOnlyResponseCodes;
-	private List<String> reversalFinalResponseCodes;
+	// Which wallet answers to a failed bank-to-wallet credit get the bank debit given back, and which
+	// answers to that give-back end the retrying (see TransactionProcessor). Empty, never null: these
+	// had no default, so an environment that did not set them had the reversal sweep throw on every
+	// failed transfer. Empty still means NOTHING is given back automatically, because a code that is
+	// not listed is deliberately left for a person — TransactionProcessor says so at start-up.
+	private List<String> reverseCreditResponseCodes         = List.of();
+	private List<String> reverseDebitOnlyResponseCodes      = List.of();
+	private List<String> reversalFinalResponseCodes         = List.of();
 	private int          maxReversalAttempts                = 25;
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = true; // (fallback) RTGS_NOTIFICATIONS_ENABLED
