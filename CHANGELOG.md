@@ -79,6 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Before, there was no visible sign of which button was selected, so you could not tell whether pressing Enter would continue, approve or cancel
   - This applies to every button on every screen, in light and dark mode. Clicking with the mouse looks the same as before
   - On the sign-in pages, the buttons show a white outline instead
+- Bank-to-wallet transfers: where an environment had not been given its reversal response codes, the background job that returns the bank debit of a failed transfer stopped with an error on every such transfer and returned nothing. It now runs, and when no codes are set the system log says so at start-up in plain words, because without them nothing is returned automatically
+  - Existing environments: nothing to do where the three reversal settings are already in place. A new environment must list the wallet's "definitely failed" codes under service-config.reverse-debit-only-response-codes
 
 ## [1.3.2] - 2026-10-01
 

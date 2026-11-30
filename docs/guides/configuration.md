@@ -476,6 +476,14 @@ service-config:
 `reverse-credit-response-codes` is declared but its reversal path is an unimplemented TODO — see
 [scheduled-jobs.md](scheduled-jobs.md).
 
+⚠️ **All three lists default to EMPTY, and empty means nothing is given back.** A failed wallet credit
+only has its bank debit reversed when the wallet's answer is in `reverse-debit-only-response-codes`; an
+answer that is not listed is deliberately left for a person, because after an ambiguous one the credit
+may still have happened. An environment that sets no list therefore reverses nothing — the application
+logs an ERROR at start-up saying exactly that. (They used to have no default at all: the reversal sweep
+threw a `NullPointerException` on every failed transfer instead.) List only the codes that mean the
+credit **definitely** did not happen.
+
 **Location:** `ServiceConfig.java`
 
 

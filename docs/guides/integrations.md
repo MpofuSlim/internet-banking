@@ -644,9 +644,9 @@ public void sendEmail(String[] destinations, String subject, String message) {
 // ServiceConfig.java
 private int maxReversalAttempts = 25;
 private int reversalWindowHours = 1;
-private List<String> reverseCreditResponseCodes;      // configured, but NOT implemented (todo)
-private List<String> reverseDebitOnlyResponseCodes;   // the only list actually acted on
-private List<String> reversalFinalResponseCodes;      // final status codes
+private List<String> reverseCreditResponseCodes    = List.of();   // configured, but NOT implemented (todo)
+private List<String> reverseDebitOnlyResponseCodes = List.of();   // the only list actually acted on
+private List<String> reversalFinalResponseCodes    = List.of();   // final status codes
 ```
 
 **Location:** `ServiceConfig.java`, `SafTransactionServiceImpl.java`, `TransactionProcessor.java`

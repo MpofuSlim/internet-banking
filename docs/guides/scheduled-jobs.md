@@ -330,6 +330,10 @@ app:
 ⚠️ The code reads `${app.jobschedule.saf-transactions:30000}`. The sane-looking
 `app.job.schedule.saf-transactions` is **inert** — set it and the job silently keeps its 30s default.
 
+⚠️ `service-config.reverse-debit-only-response-codes` defaults to **empty**, and with it empty this job
+creates no reversal for anything. Start-up logs an ERROR when that is the case — see
+[configuration.md](configuration.md).
+
 
 
 

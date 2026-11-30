@@ -164,6 +164,22 @@ public class TransactionProcessor {
 				});
 	}
 
+	/**
+	 * A failed wallet credit only has its bank debit given back when the wallet's answer is listed in
+	 * service-config.reverse-debit-only-response-codes — an unlisted answer is left alone on purpose,
+	 * because after an ambiguous one the credit may still have happened. So an environment that lists
+	 * nothing strands the debit of EVERY bank-to-wallet transfer whose credit fails, quietly, one
+	 * transfer at a time. Say so once, where whoever is bringing the environment up will see it.
+	 */
+	@PostConstruct
+	void warnWhenNoDebitWillBeGivenBack() {
+		if (CollectionUtils.isEmpty(serviceConfig.getReverseDebitOnlyResponseCodes())) {
+			log.error("service-config.reverse-debit-only-response-codes is empty: a bank-to-wallet transfer whose "
+					+ "wallet credit fails will NOT have its bank debit given back automatically. List the wallet "
+					+ "response codes that mean the credit definitely failed.");
+		}
+	}
+
 	@PreDestroy
 	void shutdownExecutor() {
 		batchExecutor.shutdown();
