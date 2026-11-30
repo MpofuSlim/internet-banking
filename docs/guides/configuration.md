@@ -229,7 +229,9 @@ aborted for back office rather than sent.
 ⚠️ **List only answers the bank gives when it has NOT credited the account.** Never `096` or `009`: after
 either the credit may still have landed, and a refund on top of it pays the customer twice. An answer that is
 not listed is never refunded automatically. Bulk lines never are. The retries and final codes are the existing
-reversal settings (`max-reversal-attempts`, `reversal-final-response-codes`).
+reversal settings (`max-reversal-attempts`, `reversal-final-response-codes`). A reversal that ends on a final
+code is closed **without** the transaction being marked as given back, exactly as a bank-side one is: list there
+only answers after which the wallet has nothing left to give back.
 
 #### Audit trail
 

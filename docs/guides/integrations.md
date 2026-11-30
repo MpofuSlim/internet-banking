@@ -637,6 +637,10 @@ public void sendEmail(String[] destinations, String subject, String message) {
   `processWalletToBank` sent it — `WITHDRAWAL` / `WALLET_TO_BANK`, same wallet, amount and
   `walletToBankParticipantId` — with `messageType` `REVERSAL`, `reference` `rev-<our reference>`,
   `originalReference` our reference and `originalUpstreamReference` the platform's own reference for the debit.
+  That last one is whatever the platform handed back for the debit: the `upstreamReference` of its answer, which
+  for a debit first answered `009` is the consent id. It is **absent** in one case — the debit was never answered
+  at all and back office confirmed it by hand — so the platform must find the debit by `originalReference`
+  alone, and when both are given they must name the same debit.
   It must answer `000` once the wallet is credited back, and must be **safe to repeat**: a reversal whose answer
   was lost is sent again under the same `rev-` reference (up to `max-reversal-attempts`), and a second one must
   not credit the wallet twice. Until a wallet platform build does this, leave the switch off.
