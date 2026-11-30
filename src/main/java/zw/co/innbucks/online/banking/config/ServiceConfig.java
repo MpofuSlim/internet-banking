@@ -92,6 +92,17 @@ public class ServiceConfig {
 	// whatever it has not become by then it will not become, and asking for two days as ZIPIT does is pointless.
 	private int          walletOutcomeEnquiryIntervalSeconds = 60;
 	private int          walletOutcomeEnquiryMaxAttempts    = 45;
+	// Giving a wallet-to-bank's WALLET debit back once its bank credit is known not to have happened
+	// (TransactionServiceImpl.refundsWalletDebit, TransactionProcessor.reverseWalletDebit). Ships OFF: it posts a
+	// REVERSAL of the withdrawal to the wallet platform, and that platform has to support one first. While it is
+	// off nothing changes — the refund stays back office's to make by hand. Switched off again later, anything
+	// already queued is aborted for back office rather than sent.
+	private boolean      walletDebitReversalEnabled         = false;
+	// Which answers FROM THE BANK to that credit mean "definitely not credited", and so refund the wallet. Empty
+	// means none. An answer that is not listed is left for a person on purpose: after an ambiguous one (096, a
+	// 009 of the bank's own) the credit may still have landed, and a refund on top of it pays the customer twice.
+	// Back office's own "the bank account was not credited" carries no code and is not subject to this list.
+	private List<String> reverseWalletDebitResponseCodes    = List.of();
 	// Held utility-payment enquiry (TransactionProcessor.reconcileHeldUtilityPayments). Ships ON. The
 	// utility-aggregator build that answers 025/009 — and 000 only for a payment the provider accepted — MUST be
 	// live first: a retired "004" is read as "ask again", but an older aggregator answers 000 for a payment some

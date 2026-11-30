@@ -629,8 +629,17 @@ public void sendEmail(String[] destinations, String subject, String message) {
 
 **Scope — narrower than it looks:**
 
-- **Individual `BANK_TO_WALLET` debits only.** `DEBIT_REVERSAL` posts to BankersRealm **only** when the
-  original transaction's extended type is `BANK_TO_WALLET`.
+- **Individual debits only, by direction.** A `DEBIT_REVERSAL` posts to BankersRealm when the original is a
+  `BANK_TO_WALLET` (its bank debit), and to the **wallet platform** when it is a `WALLET_TO_BANK` (its wallet
+  debit). No other extended type is reversed.
+- **The wallet-side reversal ships OFF** (`service-config.wallet-debit-reversal-enabled`). ⚠️ **Prerequisite:**
+  veengu-integration must accept a `REVERSAL` of a wallet debit. What is sent is the withdrawal leg as
+  `processWalletToBank` sent it — `WITHDRAWAL` / `WALLET_TO_BANK`, same wallet, amount and
+  `walletToBankParticipantId` — with `messageType` `REVERSAL`, `reference` `rev-<our reference>`,
+  `originalReference` our reference and `originalUpstreamReference` the platform's own reference for the debit.
+  It must answer `000` once the wallet is credited back, and must be **safe to repeat**: a reversal whose answer
+  was lost is sent again under the same `rev-` reference (up to `max-reversal-attempts`), and a second one must
+  not credit the wallet twice. Until a wallet platform build does this, leave the switch off.
 - ⛔ **Bulk-debit reversals are DISABLED.** A `BULK_DEBIT_REVERSAL` entry is created **already
   `ABORTED`**, and the job that would have posted the bulk credit has its `@Scheduled` **commented out**.
   Reversing a basket debit unwinds the whole basket, so a child that fails after it strands its funds in

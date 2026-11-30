@@ -353,10 +353,14 @@ Processes pending SAF (Store-and-Forward) reversal transactions.
 2. **CLAIM** each row (`PENDING` → `PROCESSING`); a node that loses the claim skips, so an upstream
    reversal is posted at most once per cycle
 3. If attempts remain: increment the counter, stamp `lastAttempt`, then by SAF type:
-   - `DEBIT_REVERSAL` — post the reversal to BankersRealm **only when the original was
-     `BANK_TO_WALLET`**; other extended types are not reversed here. When the bank approves it, the
-     original transaction is marked `debitReversed` — by id, on its own (`markDebitReversed`); the job
-     never re-saves the transaction, because the copy it holds may be stale
+   - `DEBIT_REVERSAL` — post the reversal to BankersRealm when the original was `BANK_TO_WALLET`, and to
+     the **wallet platform** when it was `WALLET_TO_BANK` (`reverseWalletDebit`, the withdrawal marked
+     `REVERSAL`); other extended types are not reversed here. When the upstream approves it, the original
+     transaction is marked `debitReversed` — by id, on its own (`markDebitReversed`); the job never
+     re-saves the transaction, because the copy it holds may be stale
+   - ⛔ A `WALLET_TO_BANK` row found while `wallet-debit-reversal-enabled` is **off** (the switch was turned
+     off after it was queued) is set `ABORTED` ("Wallet debit reversals are switched off") and logged at
+     ERROR: nothing is sent, and the refund is back office's
    - `BULK_DEBIT_REVERSAL` — set `ABORTED` ("Bulk debit reversals are disabled"); manual intervention
 4. If max attempts exceeded: `ABORTED`
 5. Persist **durably** (`put()`, not the lossy async update) — a lost write would leave a claimed row
@@ -1128,7 +1132,7 @@ Provides management with a high-level view of transaction volumes and values acr
 | **Batch Reporter** | 3s | 4.5s | Update batch status |
 | **Pending Bulk Debit** | 4.5s | 6s | One debit per basket, into the batch type's suspense |
 | **Failed Transactions (SAF)** | 30s | 30s | Create reversal entries |
-| **Pending Reversals** | 70s | 45s | Post individual `BANK_TO_WALLET` debit reversals |
+| **Pending Reversals** | 70s | 45s | Post individual debit reversals: a `BANK_TO_WALLET`'s to the bank, a `WALLET_TO_BANK`'s to the wallet platform (ships OFF) |
 | **ZIPIT Reconciliation** | 60s | 30s | ENQUIRY sends left `PROCESSING`; park after 1440 attempts |
 | **Held Wallet Outcome** | 60s | 40s | ⛔ **Ships OFF** (`wallet-outcome-enquiry-enabled`). ENQUIRY wallet lines held on `009` by consent id; settle paid/declined; stop after 45 attempts (~45 min) |
 | **~~Bulk Debit Reversals~~** | ⛔ **DISABLED — `@Scheduled` commented out; never runs** | — | Bulk reversals are disabled everywhere; manual intervention |

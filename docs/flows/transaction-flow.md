@@ -806,7 +806,15 @@ private TransactionDto processWalletToBank(TransactionDto dto, Optional<Transact
 
         transaction.setCreditResponseCode(creditResponse.getResponseCode());
         transaction.setCreditReference(creditResponse.getUpstreamReference());
-        return creditResponse;   //todo maybe credit failure should trigger a reversal
+        if (!isSuccessful(creditResponse)) {
+            // refundsWalletDebit: switched on, not a bulk line, and the bank's answer is a listed one
+            if (refundsWalletDebit(transaction, creditResponse.getResponseCode())) {
+                queueWalletDebitRefund(transaction);      // DEBIT_REVERSAL, PENDING
+            } else {
+                walletRefundIsBackOffices(transaction, …); // ERROR log: owed a manual refund
+            }
+        }
+        return creditResponse;
 
     } finally {
         put(transaction);  // Always save transaction state
@@ -817,8 +825,33 @@ private TransactionDto processWalletToBank(TransactionDto dto, Optional<Transact
 **Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java`
 (`processWalletToBank`)
 
-**Known gap:** the outstanding "credit failure should trigger a reversal" TODO lives **here**, in
-`processWalletToBank` — not in the bank-to-wallet path.
+**The wallet debit's give-back.** A wallet-to-bank whose wallet was debited and whose bank credit did not
+happen used to end there — failed, the wallet still debited, the refund back office's to make by hand, and
+after an outright refusal by the bank nothing even said one was owed. It now queues a `DEBIT_REVERSAL` that
+`processPendingReversals` posts to the **wallet platform**, in all three places that outcome is established:
+
+| Where the failed credit is established | Refunded automatically when |
+|---|---|
+| Dispatch (`processWalletToBank`): the bank answers the credit with a refusal | the bank's answer is listed in `reverse-wallet-debit-response-codes` |
+| The credit resumed after a confirmed wallet debit (`creditHeldWalletToBank`): the bank refuses it | the bank's answer is listed |
+| Back office's "the bank account was not credited" on a claimed credit (`settleClaimedBankCredit`) | always — an officer attested it, there is no bank answer to weigh |
+
+All three are decided in ONE place, `refundsWalletDebit`, and all three need
+`service-config.wallet-debit-reversal-enabled`, which **ships OFF**: the wallet platform has to accept a
+`REVERSAL` of the withdrawal first (see [integrations.md](../guides/integrations.md)). Off, nothing changes
+except that the dispatch case now logs the refund owed at ERROR, as the other two always did.
+
+- ⚠️ **List only answers that mean "definitely not credited".** An unlisted answer refunds nothing, on
+  purpose: after an ambiguous one (`096`, a `009` of the bank's own) the credit may still have landed, and a
+  refund on top of it pays the customer twice. The list ships empty.
+- ⛔ **A bulk line is never refunded automatically** — its reference is the whole basket's, so a reversal by
+  reference cannot name one line. It stays back office's, as a bulk bank debit does.
+- The dispatch case queues its row **as the refusal is known**, not through `getFailedTransactions`: that
+  sweep looks back two hours from when a transfer was *captured*, and one approved later than that is never
+  found. The other two write the row in the **same transaction** as the outcome, as
+  `settleHeldBankToWallet` does.
+- The transfer still ends `COMPLETED` with the failing code. The refund is a separate movement; when the wallet
+  platform approves it the transaction is marked `debitReversed`.
 
 #### Held wallet legs — an unknown outcome is neither paid nor failed
 
@@ -833,7 +866,7 @@ standing-order retry all skip it, and it keeps its batch open. It ends one of th
 |---|---|---|---|
 | `WALLET_CREDIT_UNCONFIRMED` (bank-to-wallet) | did the wallet credit land? | `COMPLETED 000` | `COMPLETED 006` + the bank debit's reversal row in the same transaction (a bulk line's is `ABORTED`, refunded by hand) |
 | `WALLET_DEBIT_UNCONFIRMED` (wallet-to-bank, credit code null) | did the wallet debit land? | claim the bank credit (credit code `009`), send it ONCE; its answer settles the line | `COMPLETED 006`, nothing moved |
-| `BANK_CREDIT_UNCONFIRMED` (wallet-to-bank, credit code `009`) | did the bank credit land? | `COMPLETED 000` (the bank is not called) | `COMPLETED 006` — the wallet was debited, the customer is owed a manual refund |
+| `BANK_CREDIT_UNCONFIRMED` (wallet-to-bank, credit code `009`) | did the bank credit land? | `COMPLETED 000` (the bank is not called) | `COMPLETED 006`, and the wallet debit's reversal row in the same transaction when the give-back is switched on; otherwise (and for a bulk line) the customer is owed a manual refund |
 
 The verdict comes from the enquiry job (ships OFF; only lines carrying the wallet's consent id, and never the
 third state) or from back office on **Unconfirmed Payments** (`/back-office/transactions/wallet-outcomes`,
@@ -1391,11 +1424,13 @@ routed by `wallet-to-bank-participant-id`, not a transfer into a suspense accoun
    - Risk: HIGH - requires manual intervention; recon must be shown failed children (which is why
      `getProcessedTransactions` includes ERROR as well as COMPLETED)
 
-2. **Missing Wallet-to-Bank Reversal Logic**
-   - Location: `TransactionServiceImpl.processWalletToBank`
-   - Issue: a failed **credit** leg after a successful wallet debit should trigger a debit reversal (TODO)
-   - Impact: failed credit legs leave the system inconsistent
-   - Risk: HIGH - financial discrepancies
+2. **Wallet-to-Bank Reversal ships OFF**
+   - Location: `TransactionServiceImpl.refundsWalletDebit`, `TransactionProcessor.reverseWalletDebit`
+   - A failed **credit** leg after a successful wallet debit now queues the wallet debit's reversal — but only
+     once `wallet-debit-reversal-enabled` is on and the bank's "not credited" answers are listed
+   - Impact while it is off, for an unlisted bank answer, and for every bulk line: the wallet stays debited
+     and back office refunds by hand (logged at ERROR; the hand settle's audit record carries `owedManualRefund`)
+   - Risk: HIGH until it is switched on - financial discrepancies
 
 3. **Batch Processing Date Not Set**
    - Location: `TransactionServiceImpl.syncBatchApproval`

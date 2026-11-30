@@ -35,7 +35,12 @@ const SETTLE_WORDING = {
         paid: {label: 'The bank account was credited', effect: 'The transfer will be marked successful.'},
         declined: {
             label: 'The bank account was not credited',
-            effect: 'The transfer will be marked failed. The wallet was debited, so the customer is owed a refund, which must be made by hand.'
+            // The server says whether this line's wallet debit is given back automatically (the switch is
+            // on and it is not a batch line). Telling an officer "by hand" about a refund that is already
+            // on its way is how a customer gets refunded twice.
+            effect: (row) => row.walletRefundAutomatic
+                ? 'The transfer will be marked failed and the wallet debit will be refunded automatically.'
+                : 'The transfer will be marked failed. The wallet was debited, so the customer is owed a refund, which must be made by hand.'
         }
     },
     UTILITY_PAYMENT_UNCONFIRMED: {
@@ -237,8 +242,9 @@ const events = {
                 } else if (!isNullOrUndefined(response) && settleData.verdict === 'PAID'
                     && response.responseCode !== '000') {
                     // A confirmed wallet debit whose resumed bank credit the bank declined: settled, but not paid.
-                    displayToaster('Bank credit declined',
-                        'The bank declined the credit. The wallet was debited, so the customer is owed a refund, '
+                    displayToaster('Bank credit declined', response.walletRefundAutomatic
+                        ? 'The bank declined the credit. The wallet debit will be refunded automatically.'
+                        : 'The bank declined the credit. The wallet was debited, so the customer is owed a refund, '
                         + 'which must be made by hand.', 'warning');
                 } else {
                     displayToaster('Payment settled', 'The payment has been settled', 'success');

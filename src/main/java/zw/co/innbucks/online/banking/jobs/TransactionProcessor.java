@@ -20,6 +20,7 @@ import zw.co.innbucks.core.dto.profile.BankDto;
 import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
+import zw.co.innbucks.core.rest.client.VeenguClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
@@ -107,6 +108,7 @@ public class TransactionProcessor {
 
 	protected final BackOfficeStpHolidayService holidayService;
 	protected final SystemSettingService systemSettingService;
+	protected final VeenguClient          walletClient;
 
 	/** Every audit record about a batch names it the same way (see BatchServiceImpl). */
 	private static final String AUDIT_RESOURCE_TYPE = "Batch";
@@ -722,6 +724,8 @@ public class TransactionProcessor {
 								if (TransactionUtil.isSuccessful(reversalResponse)) {
 									recordDebitGivenBack(originalTran);
 								}
+							} else if (ExtendedType.WALLET_TO_BANK == originalTran.getExtendedType()) {
+								reverseWalletDebit(safTransaction, originalTran);
 							}
 						}
 						case BULK_DEBIT_REVERSAL -> {
@@ -1230,6 +1234,58 @@ public class TransactionProcessor {
 			log.error("The debit of {} was given back, but the transaction could not be marked as reversed",
 					originalTran.getReference(), e);
 		}
+	}
+
+	/**
+	 * Gives a wallet-to-bank's wallet debit back: its bank credit is known not to have happened (the bank
+	 * refused it with a listed answer, or back office established it), so the wallet platform is asked to
+	 * reverse the withdrawal. The mirror of the bank-to-wallet branch above, with the same retries and the
+	 * same final codes.
+	 *
+	 * <p>Nothing is sent while service-config.wallet-debit-reversal-enabled is off. A row queued before the
+	 * switch was turned off is aborted, not left pending: pending rows share one page with every other
+	 * reversal, and a refund nobody will send must be visible as back office's, not wait unseen.
+	 */
+	private void reverseWalletDebit(SafTransaction safTransaction, Transaction originalTran) {
+		if (!serviceConfig.isWalletDebitReversalEnabled()) {
+			safTransaction.setStatus(TranStatus.ABORTED);
+			safTransaction.setResponseDescription("Wallet debit reversals are switched off");
+			log.error("Wallet debit reversal for transaction {} aborted: reversals are switched off — the customer "
+					+ "is owed a manual refund", originalTran.getReference());
+			return;
+		}
+		var reversalResponse = walletClient.postTransaction(
+				getWalletDebitReversal(originalTran, serviceConfig.getWalletToBankParticipantId()));
+		mapSafResponse(reversalResponse, safTransaction, serviceConfig);
+		if (TransactionUtil.isSuccessful(reversalResponse)) {
+			recordDebitGivenBack(originalTran);
+		}
+	}
+
+	/**
+	 * The reversal of a wallet-to-bank's wallet debit, as the wallet platform is asked for it: the WITHDRAWAL leg
+	 * as processWalletToBank sent it — same wallet, amount and participant — marked REVERSAL. The original is
+	 * named twice: by our reference, and by the platform's own reference for the debit (kept in debitReference),
+	 * because a reference alone is not always one line's.
+	 */
+	public static TransactionDto getWalletDebitReversal(Transaction originalTran, String participantId) {
+
+		return TransactionDto.builder()
+				.amount(TransactionUtil.getAmountInMinorCurrency(originalTran.getAmount()))
+				.currency(originalTran.getCurrency())
+				.sourceAccount(originalTran.getSourceAccount())
+				.destinationAccount(originalTran.getBeneficiaryAccount())
+				.participantId(participantId)
+				.narration("Reversal")
+				.reference(String.format("rev-%s", originalTran.getReference()))
+				.originalReference(originalTran.getReference())
+				.originalUpstreamReference(originalTran.getDebitReference())
+				.paymentType(PaymentTypeDto.ACCOUNT)
+				.messageType(MessageType.REVERSAL)
+				.transactionType(TransactionTypeDto.WITHDRAWAL)
+				.extendedType(ExtendedTypeDto.WALLET_TO_BANK)
+				.additionalData(new HashMap<>())
+				.build();
 	}
 
 	public static TransactionDto getReversalReversal(Transaction originalTran) {

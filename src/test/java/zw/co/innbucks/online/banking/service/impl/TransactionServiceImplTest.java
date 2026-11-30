@@ -767,6 +767,119 @@ class TransactionServiceImplTest {
 
 	// A held line is neither paid nor failed: it ends PROCESSING carrying the in-progress code (that pair is
 	// the hold), sends no confirmation and writes no outcome audit record (recorded when the outcome is known).
+	// A wallet-to-bank whose wallet was debited and whose bank credit the bank then REFUSED used to end there:
+	// marked failed, the wallet still debited, nothing queued and nobody told. With the give-back switched on,
+	// a refusal the bank is trusted to mean queues the wallet debit's reversal the moment it is known.
+	@Nested
+	@DisplayName("processApprovedTransaction() — a wallet-to-bank the bank refuses gives the wallet debit back")
+	class WalletDebitGiveBack {
+
+		private Transaction walletToBank() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.WALLET_TO_BANK);
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(walletClient.postTransaction(any())).thenReturn(TransactionDto.builder()
+					.responseCode("000").upstreamReference("VG-DEBIT-1").build());
+			return tx;
+		}
+
+		private void theBankAnswers(String code) {
+			when(bankClient.postTransaction(any())).thenReturn(TransactionDto.builder()
+					.responseCode(code).responseDescription("Answered " + code).build());
+		}
+
+		private void switchedOnTrusting(String... bankAnswers) {
+			when(serviceConfig.isWalletDebitReversalEnabled()).thenReturn(true);
+			lenient().when(serviceConfig.getReverseWalletDebitResponseCodes()).thenReturn(List.of(bankAnswers));
+		}
+
+		@Test
+		void aRefusalTheBankIsTrustedToMeanQueuesTheReversalOfTheWalletDebit() {
+			Transaction tx = walletToBank();
+			switchedOnTrusting("014");
+			theBankAnswers("014");
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			// Still finished and failed, with the bank's own answer: the refund is a separate movement.
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("014");
+			var saf = ArgumentCaptor.forClass(zw.co.innbucks.online.banking.domain.model.SafTransaction.class);
+			verify(safTransactionService, org.mockito.Mockito.times(1)).post(saf.capture());
+			assertThat(saf.getValue().getType()).isEqualTo(zw.co.innbucks.online.banking.domain.enums.SafType.DEBIT_REVERSAL);
+			assertThat(saf.getValue().getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(saf.getValue().getTransaction().getId()).isEqualTo(tx.getId());
+		}
+
+		// 096 is the bank saying it does not know. The credit may have landed, and a refund on top of it
+		// would pay the customer twice — so an answer nobody listed never refunds anything.
+		@Test
+		void anAnswerThatIsNotOnTheListQueuesNothing() {
+			Transaction tx = walletToBank();
+			switchedOnTrusting("014");
+			theBankAnswers("096");
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getResponseCode()).isEqualTo("096");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void switchedOffNothingIsQueuedWhateverTheBankSays() {
+			Transaction tx = walletToBank();
+			lenient().when(serviceConfig.getReverseWalletDebitResponseCodes()).thenReturn(List.of("014"));
+			theBankAnswers("014");
+
+			service.processApprovedTransaction(tx);
+
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// A batch line's reference is the whole basket's, so a reversal by reference cannot name one line.
+		@Test
+		void aBatchLineIsLeftForBackOffice() {
+			Transaction tx = walletToBank();
+			tx.setStatus(TranStatus.BULK_DEBIT_APPROVED);
+			tx.setDebitMode(DebitMode.BULK);
+			tx.setBatchId("batch-1");
+			tx.setDebitReference("BULK-DEBIT-REF");
+			switchedOnTrusting("014");
+			theBankAnswers("014");
+
+			service.processApprovedTransaction(tx);
+
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void aPaidTransferQueuesNothing() {
+			Transaction tx = walletToBank();
+			lenient().when(serviceConfig.isWalletDebitReversalEnabled()).thenReturn(true);
+			theBankAnswers("000");
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("000");
+
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// The transfer has failed either way. If its refund cannot even be queued, that must not turn the
+		// failure into an error of its own — it falls back to back office.
+		@Test
+		void aReversalThatCannotBeQueuedLeavesTheTransferFailedAsTheBankSaid() {
+			Transaction tx = walletToBank();
+			switchedOnTrusting("014");
+			theBankAnswers("014");
+			when(safTransactionService.post(any())).thenThrow(new IllegalStateException("database away"));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("014");
+		}
+	}
 	@Nested
 	@DisplayName("processApprovedTransaction() — a wallet leg with an unknown outcome is held")
 	class WalletLegHold {
@@ -1235,6 +1348,167 @@ class TransactionServiceImplTest {
 
 			verifyNoInteractions(bankClient, safTransactionService);
 			verifyAudited(AuditAction.TRANSACTION_FAILED);
+		}
+
+		// ---- the wallet debit of a wallet-to-bank whose bank credit did not happen ----
+
+		private void giveBackSwitchedOnTrusting(String... bankAnswers) {
+			when(serviceConfig.isWalletDebitReversalEnabled()).thenReturn(true);
+			lenient().when(serviceConfig.getReverseWalletDebitResponseCodes()).thenReturn(List.of(bankAnswers));
+		}
+
+		private void verifyOneReversalWrittenWithTheOutcome(Transaction tx) {
+			var saf = ArgumentCaptor.forClass(zw.co.innbucks.online.banking.domain.model.SafTransaction.class);
+			verify(safTransactionService, org.mockito.Mockito.times(1)).post(saf.capture());
+			assertThat(saf.getValue().getType()).isEqualTo(zw.co.innbucks.online.banking.domain.enums.SafType.DEBIT_REVERSAL);
+			assertThat(saf.getValue().getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(saf.getValue().getTransaction().getId()).isEqualTo(tx.getId());
+			// The refund exists the moment the failure is visible, or neither does.
+			var inOrder = org.mockito.Mockito.inOrder(transactionManager, repository, safTransactionService);
+			inOrder.verify(transactionManager).getTransaction(any());
+			inOrder.verify(repository).settleWalletToBankCredit(any(), any(), any(), any(), any(), any());
+			inOrder.verify(safTransactionService).post(any());
+			inOrder.verify(transactionManager).commit(any());
+		}
+
+		@Test
+		void aResumedCreditTheBankRefusesWithATrustedAnswerRefundsTheWalletWithTheOutcome() {
+			Transaction tx = held(ExtendedType.WALLET_TO_BANK);
+			loads(tx, settled(tx, "051"));
+			giveBackSwitchedOnTrusting("051");
+			when(repository.claimHeldWalletToBankCredit(any(), any(), any(), any())).thenReturn(1);
+			when(bankClient.postTransaction(any())).thenReturn(answer("051", null));
+			when(repository.settleWalletToBankCredit(eq(tx.getId()), eq("051"), eq("Answered 051"), eq(null),
+					eq(CONSENT), any())).thenReturn(1);
+
+			assertThat(service.settleHeldWalletLeg(tx.getId(), WalletLegVerdict.PAID, CONSENT, null))
+					.map(Transaction::getResponseCode).contains("051");
+
+			verifyOneReversalWrittenWithTheOutcome(tx);
+		}
+
+		@Test
+		void aResumedCreditRefusedWithAnAnswerNobodyListedRefundsNothing() {
+			Transaction tx = held(ExtendedType.WALLET_TO_BANK);
+			loads(tx, settled(tx, "096"));
+			giveBackSwitchedOnTrusting("051");
+			when(repository.claimHeldWalletToBankCredit(any(), any(), any(), any())).thenReturn(1);
+			when(bankClient.postTransaction(any())).thenReturn(answer("096", null));
+			when(repository.settleWalletToBankCredit(any(), any(), any(), any(), any(), any())).thenReturn(1);
+
+			service.settleHeldWalletLeg(tx.getId(), WalletLegVerdict.PAID, CONSENT, null);
+
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// Back office looked at the bank's records: there is no bank answer to weigh, so no list applies.
+		@Test
+		void aClaimedCreditDeclinedByHandRefundsTheWalletWithTheOutcomeWhenSwitchedOn() {
+			Transaction tx = claimed(held(ExtendedType.WALLET_TO_BANK));
+			loads(tx, settled(tx, "006"));
+			giveBackSwitchedOnTrusting();
+			when(repository.settleWalletToBankCredit(eq(tx.getId()), eq("006"),
+					eq("Unexpected error occurred processing request"), any(), any(), any())).thenReturn(1);
+
+			assertThat(service.settleHeldWalletLeg(tx.getId(), WalletLegVerdict.DECLINED, null, "whatever")).isPresent();
+
+			verifyOneReversalWrittenWithTheOutcome(tx);
+			verifyNoInteractions(bankClient);
+		}
+
+		@Test
+		void aDeclineSomeoneElseAlreadySettledRefundsNothing() {
+			Transaction tx = claimed(held(ExtendedType.WALLET_TO_BANK));
+			loads(tx, tx);
+			giveBackSwitchedOnTrusting();
+			when(repository.settleWalletToBankCredit(any(), any(), any(), any(), any(), any())).thenReturn(0);
+
+			service.settleHeldWalletLeg(tx.getId(), WalletLegVerdict.DECLINED, null, null);
+
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void aClaimedBatchLineDeclinedByHandIsNeverRefundedAutomatically() {
+			Transaction tx = bulk(claimed(held(ExtendedType.WALLET_TO_BANK)));
+			loads(tx, settled(tx, "006"));
+			giveBackSwitchedOnTrusting();
+			when(repository.settleWalletToBankCredit(any(), any(), any(), any(), any(), any())).thenReturn(1);
+
+			service.settleHeldWalletLeg(tx.getId(), WalletLegVerdict.DECLINED, null, null);
+
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// The audit record is where a refund is kept. Queued or owed by hand, never both and never neither —
+		// and the screen is told, so an officer is not asked to refund by hand what is already on its way.
+		@Test
+		void aBankCreditDeclinedByHandRecordsItsRefundAsQueuedAndTellsTheScreen() {
+			Transaction tx = claimed(held(ExtendedType.WALLET_TO_BANK));
+			Transaction failed = settled(tx, "006");
+			failed.setDebitResponseCode("000");
+			loads(tx, tx, failed);
+			giveBackSwitchedOnTrusting();
+			when(repository.settleWalletToBankCredit(any(), any(), any(), any(), any(), any())).thenReturn(1);
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED,
+					"Not on the bank statement", true, HeldWalletState.BANK_CREDIT_UNCONFIRMED);
+
+			assertThat(result.isWalletRefundAutomatic()).isTrue();
+			assertThat(auditedSettle()).containsEntry("walletRefundQueued", true).doesNotContainKey("owedManualRefund");
+			verify(safTransactionService).post(any());
+		}
+
+		@Test
+		void switchedOffABankCreditDeclinedByHandIsStillOwedByHand() {
+			Transaction tx = claimed(held(ExtendedType.WALLET_TO_BANK));
+			Transaction failed = settled(tx, "006");
+			failed.setDebitResponseCode("000");
+			loads(tx, tx, failed);
+			when(repository.settleWalletToBankCredit(any(), any(), any(), any(), any(), any())).thenReturn(1);
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED,
+					"Not on the bank statement", true, HeldWalletState.BANK_CREDIT_UNCONFIRMED);
+
+			assertThat(result.isWalletRefundAutomatic()).isFalse();
+			assertThat(auditedSettle()).containsEntry("owedManualRefund", true).doesNotContainKey("walletRefundQueued");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// After a wallet debit confirmed by hand, the bank's own refusal of the resumed credit decides.
+		@Test
+		void aResumedCreditRefusedAfterAHandSettleRecordsTheQueuedRefundOnlyForATrustedAnswer() {
+			Transaction tx = held(ExtendedType.WALLET_TO_BANK);
+			Transaction declined = settled(tx, "051");
+			declined.setDebitResponseCode("000");
+			loads(tx, tx, declined);
+			giveBackSwitchedOnTrusting("051");
+			when(repository.claimHeldWalletToBankCredit(any(), any(), any(), any())).thenReturn(1);
+			when(bankClient.postTransaction(any())).thenReturn(answer("051", null));
+			when(repository.settleWalletToBankCredit(any(), any(), any(), any(), any(), any())).thenReturn(1);
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "Debited", true,
+					HeldWalletState.WALLET_DEBIT_UNCONFIRMED);
+
+			assertThat(result.getResponseCode()).isEqualTo("051");
+			assertThat(result.isWalletRefundAutomatic()).isTrue();
+			assertThat(auditedSettle()).containsEntry("walletRefundQueued", true).doesNotContainKey("owedManualRefund");
+		}
+
+		// The screen words "the bank account was not credited" from this, before the officer chooses.
+		@Test
+		void theQueueSaysWhichUncreditedWalletToBankWouldBeRefundedAutomatically() {
+			Transaction single = claimed(held(ExtendedType.WALLET_TO_BANK));
+			Transaction batchLine = bulk(claimed(held(ExtendedType.WALLET_TO_BANK)));
+			Transaction otherWay = held(ExtendedType.BANK_TO_WALLET);
+			when(serviceConfig.isWalletDebitReversalEnabled()).thenReturn(true);
+			when(repository.findHeldPayments(any())).thenReturn(
+					new org.springframework.data.domain.PageImpl<>(List.of(single, batchLine, otherWay)));
+
+			var rows = service.getHeldWalletTransfers(org.springframework.data.domain.PageRequest.of(0, 10)).getContent();
+
+			assertThat(rows).extracting(zw.co.innbucks.online.banking.domain.dto.HeldWalletTransferDto::isWalletRefundAutomatic)
+					.containsExactly(true, false, false);
 		}
 
 		@Test
