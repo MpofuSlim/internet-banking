@@ -424,6 +424,18 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	int cancelBatchTransactions(@Param("batchId") String batchId);
 
 	/**
+	 * Records on the payment itself that its debit was given back. The reversal job only ever holds a
+	 * COPY of the payment — whatever was loaded with its queue page — and must not save that copy,
+	 * which could write an old status over a newer one. So the one fact a reversal adds is written on
+	 * its own. Until this existed the flag was set on that copy and thrown away, and every payment
+	 * whose debit had been returned still read as not reversed. Returns the number of rows marked.
+	 */
+	@Modifying
+	@Transactional
+	@Query("UPDATE Transaction t SET t.debitReversed = true WHERE t.id = :id")
+	int markDebitReversed(@Param("id") String id);
+
+	/**
 	 * Atomically claims an approved batch row for dispatch: flips it to PROCESSING only while it is
 	 * still AUTH_APPROVED / BULK_DEBIT_APPROVED. Returns 1 to the single worker that wins the row and
 	 * 0 to any other node/cycle that already lost it — so two Hazelcast nodes can't both debit the

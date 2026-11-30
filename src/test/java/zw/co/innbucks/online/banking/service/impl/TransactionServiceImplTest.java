@@ -279,6 +279,21 @@ class TransactionServiceImplTest {
 	}
 
 	@Nested
+	@DisplayName("markDebitReversed()")
+	class MarkDebitReversed {
+
+		// By id, and nothing else: the caller holds only a stale copy of the transaction, so saving
+		// the entity here would be the very overwrite this method exists to avoid.
+		@Test
+		void writesOnlyTheFlagAndNeverSavesTheTransaction() {
+			service.markDebitReversed("tran-1");
+
+			verify(repository).markDebitReversed("tran-1");
+			verify(repository, never()).saveAndFlush(any(Transaction.class));
+		}
+	}
+
+	@Nested
 	@DisplayName("countPendingByBeneficiary()")
 	class BeneficiaryPending {
 

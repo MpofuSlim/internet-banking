@@ -1023,7 +1023,9 @@ public class SafTransaction extends AbstractEntity {
 
 SAF transactions are processed by scheduled jobs (see SCHEDULED_JOBS.md):
 - **Failed Transactions Processor** - Runs every 30 seconds, creates SAF reversals for failed dual-leg transactions
-- **Reversals Processor** - Runs every 70 seconds, attempts to process pending SAF reversals
+- **Reversals Processor** - Runs every 70 seconds, attempts to process pending SAF reversals. A reversal
+  the bank approves also sets `debitReversed` on the original transaction, written by id
+  (`TransactionRepository.markDebitReversed`) rather than by saving the job's copy of the transaction
 
 
 

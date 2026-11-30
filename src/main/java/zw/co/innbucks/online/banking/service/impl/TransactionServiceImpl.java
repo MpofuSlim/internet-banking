@@ -2203,6 +2203,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	public void markDebitReversed(String transactionId) {
+		repository.markDebitReversed(transactionId);
+	}
+
+	@Override
 	@Transactional(readOnly = true)
 	public List<Transaction> getFailedTransactions(LocalDateTime createdAfter) {
 

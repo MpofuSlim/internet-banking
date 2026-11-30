@@ -164,6 +164,9 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	List<Transaction> getFailedTransactions(LocalDateTime createdAfter);
 
+	/** Records on the payment that its debit was given back, touching nothing else on it. */
+	void markDebitReversed(String transactionId);
+
 	// ZIPIT reconciliation — fetch ZIPIT sends still PROCESSING past the grace window (oldest first),
 	// then settle each via ENQUIRY. Driven by the reconciliation poller.
 	List<Transaction> getProcessingZipitTransactions(LocalDateTime olderThan, int limit);

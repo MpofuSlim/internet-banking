@@ -81,6 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On the sign-in pages, the buttons show a white outline instead
 - Bank-to-wallet transfers: where an environment had not been given its reversal response codes, the background job that returns the bank debit of a failed transfer stopped with an error on every such transfer and returned nothing. It now runs, and when no codes are set the system log says so at start-up in plain words, because without them nothing is returned automatically
   - Existing environments: nothing to do where the three reversal settings are already in place. A new environment must list the wallet's "definitely failed" codes under service-config.reverse-debit-only-response-codes
+- Bank-to-wallet transfers: when the bank debit of a failed transfer is returned, the transfer's own record is now marked as reversed. Until now only the separate reversal entry said so, and the transfer itself still read as not reversed to anyone looking it up. Nothing changes on screen
+  - Existing environments: transfers returned before this upgrade keep the old marking; their reversal entries remain the record
 
 ## [1.3.2] - 2026-10-01
 

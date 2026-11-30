@@ -719,6 +719,9 @@ public class TransactionProcessor {
 							if (ExtendedType.BANK_TO_WALLET == originalTran.getExtendedType()) {
 								var reversalResponse = bankersRealmClient.postTransaction(reversal);
 								mapSafResponse(reversalResponse, safTransaction, serviceConfig);
+								if (TransactionUtil.isSuccessful(reversalResponse)) {
+									recordDebitGivenBack(originalTran);
+								}
 							}
 						}
 						case BULK_DEBIT_REVERSAL -> {
@@ -743,8 +746,9 @@ public class TransactionProcessor {
 				// Durable write (not the lossy updateAsync): a lost async write would leave a claimed
 				// row stuck in PROCESSING and never re-polled. put() persists the resolved status —
 				// terminal (COMPLETED/ABORTED) or back to PENDING to retry next cycle.
-				// The ORIGINAL transaction is deliberately not re-saved: nothing above changes it, and
-				// the copy hanging off the SAF is a snapshot from whenever the SAF page was loaded.
+				// The ORIGINAL transaction is deliberately not re-saved: the copy hanging off the SAF is a
+				// snapshot from whenever the SAF page was loaded. The one thing a reversal changes on it —
+				// that its debit was given back — is written on its own (recordDebitGivenBack).
 				safTransactionService.put(safTransaction);
 			}
 		});
@@ -1211,6 +1215,21 @@ public class TransactionProcessor {
 		transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 
 		return false;
+	}
+
+	/**
+	 * Marks the payment itself as having had its debit given back. On its own and by id, never by
+	 * saving the copy in hand (see TransactionRepository.markDebitReversed). A failure here must not
+	 * disturb the reversal's own record: the bank HAS given the money back, so the reversal is complete
+	 * whatever happens to this note about it.
+	 */
+	private void recordDebitGivenBack(Transaction originalTran) {
+		try {
+			transactionService.markDebitReversed(originalTran.getId());
+		} catch (Exception e) {
+			log.error("The debit of {} was given back, but the transaction could not be marked as reversed",
+					originalTran.getReference(), e);
+		}
 	}
 
 	public static TransactionDto getReversalReversal(Transaction originalTran) {
