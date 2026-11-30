@@ -83,6 +83,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Existing environments: nothing to do where the three reversal settings are already in place. A new environment must list the wallet's "definitely failed" codes under service-config.reverse-debit-only-response-codes
 - Bank-to-wallet transfers: when the bank debit of a failed transfer is returned, the transfer's own record is now marked as reversed. Until now only the separate reversal entry said so, and the transfer itself still read as not reversed to anyone looking it up. Nothing changes on screen
   - Existing environments: transfers returned before this upgrade keep the old marking; their reversal entries remain the record
+- RTGS and ZIPIT: a payment that names a bank which is not on the list for that payment type is now refused when it is submitted, with a message saying the bank is not available. The transfer screens only ever offered listed banks, but a request made outside them was accepted — the customer was debited, and for an RTGS the instruction to the other bank went out without that bank's SWIFT code
+  - A payment that names no bank at all is refused the same way, and so is a ZIPIT to a bank that only takes RTGS
+  - Existing environments: nothing to do
 
 ## [1.3.2] - 2026-10-01
 

@@ -400,6 +400,16 @@ public ActionResponseDto initiate(Transaction transaction) {
   one supporting document**. Payment-basis rules are covered in the
   [Telegraphic Transfer](#telegraphic-transfer-international-wire) section.
 
+`validateBeneficiaryBank()` runs straight after it, for **RTGS and ZIPIT only**:
+
+- **Receiving bank** — `beneficiaryBankId` must be the **BIN of a bank on the list for that rail**
+  (`AuthProfileService.getBanksByTranType`): the RTGS list for an RTGS, the ZIPIT list for a ZIPIT. A
+  missing BIN, an unknown one, or a bank that only takes the other rail is refused before anything is
+  saved. The transfer screens only offer listed banks, so this is the belt for a request that did not
+  come from them. `TransactionMapper` still only **enriches** (it copies the SWIFT code across when the
+  BIN matches); it used to be the only place the bank was looked at, and a BIN that matched nothing went
+  through — the customer was debited, and an RTGS notification left with no SWIFT code on it.
+
 
 
 

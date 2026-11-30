@@ -20,7 +20,9 @@ import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
+import zw.co.innbucks.core.dto.profile.BankDto;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.UtilityAggregatorClient;
 import zw.co.innbucks.core.rest.client.VeenguClient;
@@ -58,6 +60,7 @@ import zw.co.innbucks.online.banking.util.WalletLegVerdict;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AttachmentService;
+import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.ReferenceSequenceService;
@@ -130,6 +133,7 @@ class TransactionServiceImplTest {
 
 	@Mock private AuditEventPublisher auditEventPublisher;
 	@Mock private zw.co.innbucks.online.banking.service.SafTransactionService safTransactionService;
+	@Mock private AuthProfileService authProfileService;
 
 	private TransactionServiceImpl service;
 
@@ -149,7 +153,8 @@ class TransactionServiceImplTest {
 				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService,
 				telegraphicTransferRequestRepository, attachmentService, reviewService, referenceSequenceService,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
-				new TransactionTemplate(transactionManager), auditEventPublisher, safTransactionService);
+				new TransactionTemplate(transactionManager), auditEventPublisher, safTransactionService,
+				authProfileService);
 		// Gated transfer types (telegraphic, utility payments) are on for this client unless a test says
 		// otherwise — a bare mock returns false and would trip the feature gate before initiate() runs.
 		org.mockito.Mockito.lenient()
@@ -2762,6 +2767,7 @@ class TransactionServiceImplTest {
 			request.setClientId(TestFixtures.PARTICIPANT_ID);   // matches the signed-in user's participant
 			request.setExtendedType(ExtendedType.RTGS);
 			request.setSourceAccountId("acct-1");
+			request.setBeneficiaryBankId("600001");             // on the RTGS list stubbed below
 			return request;                                     // id already stamped by the fixture
 		}
 
@@ -2770,6 +2776,9 @@ class TransactionServiceImplTest {
 					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
 			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "acct-1"))
 					.thenReturn(Optional.of(TestFixtures.clientAccount("1000000001", Currency.ZWG)));
+			// An RTGS is only accepted for a bank on the RTGS list (validateBeneficiaryBank).
+			when(authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS)))
+					.thenReturn(List.of(BankDto.builder().bin("600001").name("Acacia Bank").build()));
 		}
 
 		@Test
@@ -2837,6 +2846,114 @@ class TransactionServiceImplTest {
 		}
 	}
 
+	// RTGS and ZIPIT name the receiving bank by its BIN. The screens only offer banks on the list, but a
+	// request that named any other value used to be accepted: the customer was debited, and for an RTGS a
+	// notification went out with no bank's SWIFT code on it. initiate() now refuses it before anything is saved.
+	@Nested
+	@DisplayName("initiate() — the receiving bank of an RTGS or ZIPIT")
+	class BeneficiaryBank {
+
+		private static final String ACCOUNT_ID = "acct-1";
+
+		private Transaction payment(ExtendedType rail, String bankId) {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setId(null);                                      // a brand-new payment
+			tx.setClientId(TestFixtures.PARTICIPANT_ID);
+			tx.setExtendedType(rail);
+			tx.setSourceAccountId(ACCOUNT_ID);
+			tx.setBeneficiaryBankId(bankId);
+			return tx;
+		}
+
+		private BankDto bank(String bin) {
+			return BankDto.builder().bin(bin).name("Bank " + bin).build();
+		}
+
+		@BeforeEach
+		void aClientWithALinkedBankAccount() {
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, ACCOUNT_ID))
+					.thenReturn(Optional.of(TestFixtures.clientAccount("1000000001", Currency.ZWG)));
+		}
+
+		private void assertRefused(Transaction tx, String message) {
+			assertThatThrownBy(() -> service.initiate(tx))
+					.isInstanceOf(ValidationException.class)
+					.hasMessage(message);
+			verify(repository, never()).saveAndFlush(any(Transaction.class));
+			verify(authorizationService, never()).initiateAction(any(), any(), any());
+		}
+
+		@Test
+		void anRtgsToABankThatIsNotOnTheListIsRefused() {
+			when(authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS)))
+					.thenReturn(List.of(bank("600001"), bank("600002")));
+
+			assertRefused(payment(ExtendedType.RTGS, "772f70f6-579d-38ad-95a2-bd99123c1a87"),
+					"Beneficiary bank is not available for RTGS transfers");
+		}
+
+		// Each rail has its own list: a bank that takes RTGS need not take ZIPIT.
+		@Test
+		void aZipitToABankThatOnlyTakesRtgsIsRefused() {
+			when(authProfileService.getBanksByTranType(Optional.of(BankTranType.ZIPIT)))
+					.thenReturn(List.of(bank("600001"), bank("600003")));
+
+			assertRefused(payment(ExtendedType.ZIPIT, "600002"),
+					"Beneficiary bank is not available for ZIPIT transfers");
+		}
+
+		@Test
+		void anRtgsThatNamesNoBankIsRefusedWithoutAskingForTheList() {
+			assertRefused(payment(ExtendedType.RTGS, " "), "Beneficiary bank is required for RTGS transfers");
+
+			verifyNoInteractions(authProfileService);
+		}
+
+		// If the list cannot be had, nothing can be checked against it — and the payment does not go.
+		@Test
+		void anEmptyBankListRefusesRatherThanLetsThrough() {
+			when(authProfileService.getBanksByTranType(Optional.of(BankTranType.ZIPIT))).thenReturn(List.of());
+
+			assertRefused(payment(ExtendedType.ZIPIT, "600003"),
+					"Beneficiary bank is not available for ZIPIT transfers");
+		}
+
+		@Test
+		void aZipitToABankOnTheZipitListGoesAhead() {
+			Transaction request = payment(ExtendedType.ZIPIT, "600003");
+			request.setId("draft-1");                            // re-initiating a draft keeps the stubbing small
+			Transaction draft = payment(ExtendedType.ZIPIT, "600003");
+			draft.setId("draft-1");
+			draft.setStatus(TranStatus.PENDING);
+			when(authProfileService.getBanksByTranType(Optional.of(BankTranType.ZIPIT)))
+					.thenReturn(List.of(bank("600001"), bank("600003")));
+			when(repository.findFirstByIdAndClientId("draft-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(draft));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(authorizationService.initiateActionApproval(any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.initiate(request);
+
+			verify(authorizationService).initiateAction(any(), any(), any());
+		}
+
+		// Only the two rails that name another bank are checked; an internal transfer has no bank to look up.
+		@Test
+		void anInternalTransferNeverConsultsTheBankList() {
+			Transaction request = payment(ExtendedType.INTERNAL, null);
+			request.setId("draft-2");
+			when(repository.findFirstByIdAndClientId("draft-2", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.empty());
+
+			service.initiate(request);
+
+			verifyNoInteractions(authProfileService);
+		}
+	}
 	/**
 	 * Claim/call/record: the approval path commits a PROCESSING claim BEFORE the
 	 * core-banking dispatch. A crash mid-call therefore parks the row in PROCESSING
@@ -3974,6 +4091,13 @@ class TransactionServiceImplTest {
 					zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_TAX_PAY_INITIATE);
 		}
 
+		/** An ordinary RTGS names a bank on the RTGS list, or initiate() refuses it (validateBeneficiaryBank). */
+		private void toAListedBank(Transaction rtgs) {
+			rtgs.setBeneficiaryBankId("600001");
+			when(authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS)))
+					.thenReturn(List.of(BankDto.builder().bin("600001").name("Acacia Bank").build()));
+		}
+
 		private void asTeller() {
 			MockSecurityContext.setUserWithPermissions(
 					zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_INITIATE,
@@ -4206,6 +4330,7 @@ class TransactionServiceImplTest {
 			transfer.setClientId(TestFixtures.PARTICIPANT_ID);
 			transfer.setExtendedType(ExtendedType.RTGS);
 			transfer.setSourceAccountId("4000000004");
+			toAListedBank(transfer);
 
 			service.initiate(transfer);
 
@@ -4236,6 +4361,7 @@ class TransactionServiceImplTest {
 			body.setClientId(TestFixtures.PARTICIPANT_ID);
 			body.setExtendedType(ExtendedType.RTGS);
 			body.setSourceAccountId("4000000004");
+			toAListedBank(body);
 			var draft = bankTax();
 			draft.setId(body.getId());
 			draft.setStatus(TranStatus.PENDING);

@@ -31,6 +31,7 @@ import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
@@ -88,6 +89,7 @@ import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.repository.TelegraphicTransferRequestRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AttachmentService;
+import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.ReferenceSequenceService;
@@ -199,6 +201,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final TransactionTemplate       transactionTemplate;
 	protected final AuditEventPublisher       auditEventPublisher;
 	protected final SafTransactionService     safTransactionService;
+	protected final AuthProfileService        authProfileService;
 
 	private static final String AUDIT_RESOURCE_TYPE = "Transaction";
 
@@ -660,6 +663,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		validateZipitSource(transaction, accountType);
 
 		validateTransaction(transaction, sourceAccountCurrency);
+		validateBeneficiaryBank(transaction);
 
 		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
 			mapTransferType(transaction, accountType);
@@ -1061,6 +1065,31 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 		if ("WALLET".equalsIgnoreCase(accountType)) {
 			throw new ValidationException("ZIPIT transfers are available from bank accounts only");
+		}
+	}
+
+	/**
+	 * RTGS and ZIPIT name the receiving bank by its BIN, and only a bank on the list for that rail can
+	 * be paid. The transfer screens offer nothing else, so this is the server-side belt for a request
+	 * that did not come from them, or that names a bank no longer on the list. Without it such a
+	 * payment was accepted and the customer debited with no bank behind it: the mapper simply found no
+	 * SWIFT code, and an RTGS notification then went out naming no bank at all.
+	 * @SneakyThrows mirrors validateTransaction so the checked ValidationException surfaces without a throws.
+	 */
+	@SneakyThrows
+	private void validateBeneficiaryBank(Transaction transaction) {
+		if (RTGS != transaction.getExtendedType() && ZIPIT != transaction.getExtendedType()) {
+			return;
+		}
+		var rail = ZIPIT == transaction.getExtendedType() ? BankTranType.ZIPIT : BankTranType.RTGS;
+		if (!StringUtils.hasText(transaction.getBeneficiaryBankId())) {
+			throw new ValidationException("Beneficiary bank is required for " + rail + " transfers");
+		}
+		var banks = authProfileService.getBanksByTranType(Optional.of(rail));
+		boolean onTheList = banks != null && banks.stream()
+				.anyMatch(bank -> transaction.getBeneficiaryBankId().equalsIgnoreCase(bank.getBin()));
+		if (!onTheList) {
+			throw new ValidationException("Beneficiary bank is not available for " + rail + " transfers");
 		}
 	}
 
