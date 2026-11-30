@@ -1734,8 +1734,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// One read per client on the page, not per line: a stuck bulk batch puts many lines of one client here.
 		Map<String, String> clientNames = new HashMap<>();
 		page.getContent().forEach(line -> clientNames.computeIfAbsent(line.getClientId(), this::clientName));
-		return page.map(line -> HeldWalletTransferDto.from(line, clientNames.get(line.getClientId()),
-				checkingAutomatically(line)));
+		return page.map(line -> {
+			var row = HeldWalletTransferDto.from(line, clientNames.get(line.getClientId()),
+					checkingAutomatically(line));
+			// What answering "the bank account was not credited" will do, so the screen can say it first.
+			row.setWalletRefundAutomatic(refundsWalletDebit(line, null));
+			return row;
+		});
 	}
 
 	/**
@@ -1935,19 +1940,27 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		details.put("outcomeCode", settled.getResponseCode());
 		var stillHeld = HeldWalletState.of(settled) != null;
 		details.put("stillHeld", stillHeld);
-		// No automatic wallet-side reversal exists: this record is where the refund owed is kept, never the
-		// customer-visible description.
+		// The wallet was debited and the bank credit did not happen. This record is where the refund is kept,
+		// never the customer-visible description: either its reversal is queued (the same rule the settle
+		// itself applied — the bank's own answer after a resumed credit, none for back office's verdict on a
+		// claimed one), or it is owed by hand.
+		var refundQueued = false;
 		if (!stillHeld && ExtendedType.WALLET_TO_BANK == settled.getExtendedType()
 				&& ResponseCodes.TRAN_SUCCESS.equals(settled.getDebitResponseCode())
 				&& !ResponseCodes.TRAN_SUCCESS.equals(settled.getResponseCode())) {
-			details.put("owedManualRefund", true);
+			refundQueued = refundsWalletDebit(settled,
+					HeldWalletState.BANK_CREDIT_UNCONFIRMED == state ? null : settled.getResponseCode());
+			details.put(refundQueued ? "walletRefundQueued" : "owedManualRefund", true);
 		}
 		auditEventPublisher.publishSuccess(AuditAction.WALLET_OUTCOME_SETTLED, AUDIT_RESOURCE_TYPE,
 				settled.getId(), details);
 		log.info("Held payment {} settled by hand as {} by {} ({})", settled.getId(), verdict,
 				WebUtil.getUserFullName(), state);
 
-		return HeldWalletTransferDto.from(settled, clientName(settled.getClientId()), checkingAutomatically(settled));
+		var answer = HeldWalletTransferDto.from(settled, clientName(settled.getClientId()),
+				checkingAutomatically(settled));
+		answer.setWalletRefundAutomatic(refundQueued);
+		return answer;
 	}
 
 	/**
@@ -2070,10 +2083,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		var code = creditResponse.getResponseCode();
-		if (repository.settleWalletToBankCredit(line.getId(), code, creditResponse.getResponseDescription(),
+		// A refusal on the list refunds the wallet, and the refund row commits WITH the outcome (see
+		// settleWalletToBankCredit below).
+		var refund = !ResponseCodes.TRAN_SUCCESS.equals(code) && refundsWalletDebit(line, code);
+		if (settleWalletToBankCredit(line, code, creditResponse.getResponseDescription(),
 				creditResponse.getUpstreamReference(),
-				orExisting(creditResponse.getUpstreamReference(), line.getUpstreamReference()),
-				LocalDateTime.now()) == 0) {
+				orExisting(creditResponse.getUpstreamReference(), line.getUpstreamReference()), refund) == 0) {
 			log.error("Wallet To Bank {} ({}): the bank answered the credit {} but the line was settled elsewhere "
 					+ "meanwhile — back office must reconcile it by hand", line.getId(), line.getReference(), code);
 			return repository.findById(line.getId());
@@ -2083,10 +2098,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		recordTransactionOutcome(settledLine);
 		if (ResponseCodes.TRAN_SUCCESS.equals(code)) {
 			sendTransactionConfirmation(settledLine);
-		} else {
-			// No automatic wallet-side reversal exists.
-			log.error("Wallet To Bank {} ({}): the wallet was debited but the bank declined the credit ({}) — the "
-					+ "customer is owed a manual refund", line.getId(), line.getReference(), code);
+		} else if (!refund) {
+			walletRefundIsBackOffices(line, "the bank declined the credit (" + code + ")");
 		}
 		return Optional.of(settledLine);
 	}
@@ -2101,20 +2114,86 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var text = paid
 				? (StringUtils.hasText(description) ? description : WALLET_LEG_PAID_DESCRIPTION)
 				: TRANSFER_FAILED_DESCRIPTION;
-		if (repository.settleWalletToBankCredit(line.getId(), code, text,
-				orExisting(reference, line.getCreditReference()), orExisting(reference, line.getUpstreamReference()),
-				LocalDateTime.now()) == 0) {
+		// Back office has established that the credit did not happen: no bank answer to weigh.
+		var refund = !paid && refundsWalletDebit(line, null);
+		if (settleWalletToBankCredit(line, code, text, orExisting(reference, line.getCreditReference()),
+				orExisting(reference, line.getUpstreamReference()), refund) == 0) {
 			return notHeld(line.getId());
 		}
 		var settledLine = repository.findById(line.getId()).orElseThrow();
 		recordTransactionOutcome(settledLine);
 		if (paid) {
 			sendTransactionConfirmation(settledLine);
-		} else {
-			log.error("Wallet To Bank {} ({}): the wallet was debited but the bank credit did not happen — the "
-					+ "customer is owed a manual refund", line.getId(), line.getReference());
+		} else if (!refund) {
+			walletRefundIsBackOffices(line, "the bank credit did not happen");
 		}
 		return Optional.of(settledLine);
+	}
+
+	/**
+	 * Will this wallet-to-bank's wallet debit be given back automatically, now that its bank credit is known not
+	 * to have happened? The one place that decides it, for the dispatch, the resumed credit, back office's own
+	 * verdict, the queue's wording and the audit record alike.
+	 *
+	 * <p>Only while service-config.wallet-debit-reversal-enabled is on (it ships off: the wallet platform must
+	 * accept the reversal). Never for a line funded by a batch's single debit — its reference is shared by every
+	 * line of the basket, so a reversal by reference cannot name one line — which stays back office's to refund,
+	 * as a bulk bank debit does.
+	 *
+	 * @param bankAnswer the bank's own answer to the credit, when it gave one: it must be on
+	 *                   service-config.reverse-wallet-debit-response-codes, the answers that mean "definitely not
+	 *                   credited". Null when back office established the outcome by hand, which needs no code.
+	 */
+	private boolean refundsWalletDebit(Transaction line, String bankAnswer) {
+		return serviceConfig.isWalletDebitReversalEnabled()
+				&& ExtendedType.WALLET_TO_BANK == line.getExtendedType()
+				&& DebitMode.BULK != line.getDebitMode()
+				&& (bankAnswer == null || serviceConfig.getReverseWalletDebitResponseCodes().contains(bankAnswer));
+	}
+
+	/**
+	 * Settles a wallet-to-bank's bank credit — the same guarded UPDATE as ever — and, when the wallet debit is to
+	 * be given back, writes its reversal row in the SAME transaction, as settleHeldBankToWallet does for a bank
+	 * debit: the refund exists the moment the failure is visible, or neither does. Returns the rows settled.
+	 */
+	private int settleWalletToBankCredit(Transaction line, String code, String description, String creditReference,
+										 String upstreamReference, boolean refund) {
+		if (!refund) {
+			return repository.settleWalletToBankCredit(line.getId(), code, description, creditReference,
+					upstreamReference, LocalDateTime.now());
+		}
+		Integer rows = transactionTemplate.execute(status -> {
+			int settled = repository.settleWalletToBankCredit(line.getId(), code, description, creditReference,
+					upstreamReference, LocalDateTime.now());
+			if (settled == 1) {
+				safTransactionService.post(debitReversal(line));
+			}
+			return settled;
+		});
+		return rows == null ? 0 : rows;
+	}
+
+	/**
+	 * Queues the give-back of a wallet debit at dispatch, where the outcome row is still being written and
+	 * cannot share its transaction. If the row cannot be written the refund falls back to back office, loudly:
+	 * the transfer has failed either way, and the customer must not be left waiting on a refund nobody queued.
+	 */
+	private void queueWalletDebitRefund(Transaction line) {
+		try {
+			safTransactionService.post(debitReversal(line));
+			log.info("Wallet To Bank {} ({}): the bank declined the credit — the wallet debit's reversal is queued",
+					line.getId(), line.getReference());
+		} catch (Exception e) {
+			log.error("Wallet To Bank {} ({}): the wallet debit's reversal could not be queued", line.getId(),
+					line.getReference(), e);
+			walletRefundIsBackOffices(line, "the bank declined the credit and its reversal could not be queued");
+		}
+	}
+
+	/** Nothing gives this wallet debit back automatically: say so where back office will see it. */
+	private void walletRefundIsBackOffices(Transaction line, String why) {
+		log.error("Wallet To Bank {} ({}): the wallet was debited but {} — the customer is owed a manual refund",
+				line.getId(), line.getReference(), why);
 	}
 
 	@Override
@@ -2618,7 +2697,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			persistedTransaction.setCreditResponseCode(creditResponse.getResponseCode());
 			persistedTransaction.setCreditResponseDescription(creditResponse.getResponseDescription());
 			persistedTransaction.setCreditReference(creditResponse.getUpstreamReference());
-			return creditResponse; //todo maybe credit failure should trigger a reversal
+			if (!isSuccessful(creditResponse)) {
+				// The wallet is debited and the bank has said no to the credit. Queued here, as soon as the
+				// refusal is known, not left to the failed-transactions sweep: that looks back two hours from
+				// when a transfer was CAPTURED, and one approved later than that would never be found.
+				if (refundsWalletDebit(persistedTransaction, creditResponse.getResponseCode())) {
+					queueWalletDebitRefund(persistedTransaction);
+				} else {
+					walletRefundIsBackOffices(persistedTransaction, "the bank declined the credit ("
+							+ creditResponse.getResponseCode() + ")");
+				}
+			}
+			return creditResponse;
 
 		} catch (Exception e) {
 			log.error("Error processing Wallet To Bank", e);

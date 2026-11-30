@@ -212,6 +212,25 @@ A repeated `096` (the aggregator's stored "unknown") reaches the cap after two e
 payment waits for back office on Unconfirmed Payments. Schedule key: `app.job.schedule.utility-outcome-check`
 (default 60000 ms).
 
+#### Wallet debit give-back
+
+```yaml
+service-config:
+  wallet-debit-reversal-enabled: false          # ships OFF; switch on per env once the wallet platform accepts a REVERSAL of a wallet debit
+  reverse-wallet-debit-response-codes: []       # the BANK's answers that mean "definitely not credited"; ships empty
+```
+
+A wallet-to-bank whose wallet was debited and whose bank credit did not happen has the wallet debit reversed
+at the wallet platform — when the bank refuses the credit with a listed answer, or when back office confirms on
+Unconfirmed Payments that the bank account was not credited (which needs no code). While the switch is off the
+refund is back office's to make by hand, as before. Turned off again later, a reversal already queued is
+aborted for back office rather than sent.
+
+⚠️ **List only answers the bank gives when it has NOT credited the account.** Never `096` or `009`: after
+either the credit may still have landed, and a refund on top of it pays the customer twice. An answer that is
+not listed is never refunded automatically. Bulk lines never are. The retries and final codes are the existing
+reversal settings (`max-reversal-attempts`, `reversal-final-response-codes`).
+
 #### Audit trail
 
 ```yaml

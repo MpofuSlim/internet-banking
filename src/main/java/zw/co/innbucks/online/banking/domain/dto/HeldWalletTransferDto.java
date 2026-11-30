@@ -55,6 +55,13 @@ public class HeldWalletTransferDto {
 	 * payment that the job then finds was made.
 	 */
 	private boolean         checkingAutomatically;
+	/**
+	 * On a queue row: a wallet-to-bank whose bank credit turns out not to have happened will have its wallet
+	 * debit given back automatically (service-config.wallet-debit-reversal-enabled; never a bulk line), so the
+	 * screen can say which it is before the officer chooses. On the answer to a settle: a refund IS on its way.
+	 * False means the refund is a person's to make.
+	 */
+	private boolean         walletRefundAutomatic;
 
 	public static HeldWalletTransferDto from(Transaction line, String clientName, boolean checkingAutomatically) {
 		var state = HeldWalletState.of(line);

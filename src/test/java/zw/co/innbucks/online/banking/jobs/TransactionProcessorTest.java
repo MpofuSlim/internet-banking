@@ -25,6 +25,7 @@ import zw.co.innbucks.core.dto.profile.BankDto;
 import zw.co.innbucks.core.dto.trustlink.BusinessDayStatusDto;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
+import zw.co.innbucks.core.rest.client.VeenguClient;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
@@ -101,6 +102,7 @@ class TransactionProcessorTest {
 	@Mock private AuditEventPublisher auditEventPublisher;
 	@Mock private BackOfficeStpHolidayService holidayService;
 	@Mock private SystemSettingService systemSettingService;
+	@Mock private VeenguClient walletClient;
 
 	private TransactionProcessor processor;
 
@@ -109,7 +111,7 @@ class TransactionProcessorTest {
 		processor = new TransactionProcessor(batchService, serviceConfig, trustlinkClient, transactionService,
 				authProfileService, bankersRealmClient, safTransactionService, participantService,
 				backOfficeRtgsService, notificationService, hazelcastInstance, auditEventPublisher,
-				holidayService, systemSettingService);
+				holidayService, systemSettingService, walletClient);
 
 		// Skip @PostConstruct — wire a direct-execution pool for deterministic tests
 		ExecutorService direct = Executors.newSingleThreadExecutor();
@@ -906,6 +908,86 @@ class TransactionProcessorTest {
 			verify(transactionService).markDebitReversed(tx.getId());
 		}
 
+		// ---- a wallet-to-bank's wallet debit, given back by the wallet platform ----
+
+		private SafTransaction walletDebitReversal(String id) {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.WALLET_TO_BANK);
+			tx.setStatus(TranStatus.COMPLETED);
+			tx.setResponseCode("014");
+			tx.setReference("OB-W2B-1");
+			tx.setSourceAccount("2001000002");
+			tx.setDebitResponseCode("000");
+			tx.setDebitReference("VG-DEBIT-1");
+			SafTransaction saf = SafTransaction.builder()
+					.type(SafType.DEBIT_REVERSAL).status(TranStatus.PENDING).attempts(0).transaction(tx).build();
+			saf.setId(id);
+			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(safTransactionService.getTransactions(eq(TranStatus.PENDING), anyInt())).thenReturn(List.of(saf));
+			when(safTransactionService.claimForReversal(id, TranStatus.PENDING, TranStatus.PROCESSING)).thenReturn(1);
+			return saf;
+		}
+
+		@Test
+		void aWalletToBankReversalAsksTheWalletPlatformForTheWithdrawalBackAndNeverTheBank() {
+			SafTransaction saf = walletDebitReversal("saf-wallet");
+			Transaction tx = saf.getTransaction();
+			when(serviceConfig.isWalletDebitReversalEnabled()).thenReturn(true);
+			when(serviceConfig.getWalletToBankParticipantId()).thenReturn("participant-w2b");
+			when(walletClient.postTransaction(any())).thenReturn(zw.co.innbucks.core.dto.TransactionDto.builder()
+					.responseCode("000").responseDescription("Approved").upstreamReference("VG-REV-1").build());
+
+			processor.processPendingReversals();
+
+			var sent = ArgumentCaptor.forClass(zw.co.innbucks.core.dto.TransactionDto.class);
+			verify(walletClient, times(1)).postTransaction(sent.capture());
+			var reversal = sent.getValue();
+			// The withdrawal leg as it was sent, marked REVERSAL, and named by both references.
+			assertThat(reversal.getMessageType()).isEqualTo(zw.co.innbucks.core.dto.enums.MessageType.REVERSAL);
+			assertThat(reversal.getTransactionType()).isEqualTo(zw.co.innbucks.core.dto.enums.TransactionTypeDto.WITHDRAWAL);
+			assertThat(reversal.getExtendedType()).isEqualTo(zw.co.innbucks.core.dto.enums.ExtendedTypeDto.WALLET_TO_BANK);
+			assertThat(reversal.getSourceAccount()).isEqualTo("2001000002");
+			assertThat(reversal.getParticipantId()).isEqualTo("participant-w2b");
+			assertThat(reversal.getReference()).isEqualTo("rev-OB-W2B-1");
+			assertThat(reversal.getOriginalReference()).isEqualTo("OB-W2B-1");
+			assertThat(reversal.getOriginalUpstreamReference()).isEqualTo("VG-DEBIT-1");
+			assertThat(reversal.getAmount()).isEqualByComparingTo("10000");   // minor units, as every leg is sent
+			verifyNoInteractions(bankersRealmClient);
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(saf.getUpstreamReference()).isEqualTo("VG-REV-1");
+			verify(transactionService).markDebitReversed(tx.getId());
+			verify(safTransactionService).put(saf);
+		}
+
+		// The kill switch stops SENDS, not only new rows: one queued before it was turned off is handed to
+		// back office, visibly, instead of waiting where nobody looks.
+		@Test
+		void aWalletToBankReversalIsAbortedAndNothingIsSentWhileSwitchedOff() {
+			SafTransaction saf = walletDebitReversal("saf-off");
+
+			processor.processPendingReversals();
+
+			verifyNoInteractions(walletClient, bankersRealmClient);
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription()).isEqualTo("Wallet debit reversals are switched off");
+			verify(transactionService, never()).markDebitReversed(any());
+			verify(safTransactionService).put(saf);
+		}
+
+		@Test
+		void aWalletReversalTheWalletPlatformRefusesIsTriedAgainAndMarksNothing() {
+			SafTransaction saf = walletDebitReversal("saf-refused-wallet");
+			when(serviceConfig.isWalletDebitReversalEnabled()).thenReturn(true);
+			when(walletClient.postTransaction(any())).thenReturn(zw.co.innbucks.core.dto.TransactionDto.builder()
+					.responseCode("096").responseDescription("System error").build());
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(saf.getAttempts()).isEqualTo(1);
+			verify(transactionService, never()).markDebitReversed(any());
+		}
 		// The flag used to be set on the SAF's copy of the transaction and never saved, so a payment whose
 		// debit had been given back still read as not reversed. It is only true when the bank said yes.
 		@Test

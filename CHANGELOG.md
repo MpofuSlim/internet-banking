@@ -62,6 +62,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Online banking now waits up to 90 seconds, instead of 60, for an answer from the wallet platform and from core banking
   - Both can take longer than a minute on a busy day; giving up first left the payment with no answer at all
   - A transfer between a bank account and a wallet can now take up to three minutes. The server's shutdown grace period should be longer than that, or a restart during a deployment can interrupt one halfway
+- A transfer from a wallet to a bank account whose bank credit does not happen can now have the wallet debit returned automatically
+  - Before, such a transfer was marked failed and the wallet stayed debited until back office refunded the customer by hand. When the bank refused the credit outright, nothing told back office that a refund was owed
+  - The wallet debit is now returned when the bank refuses the credit with an answer it is known to give only when it has not credited the account, or when back office confirms on the Unconfirmed Payments screen that the bank account was not credited
+  - The transfer is still shown as failed. The refund is a separate movement that normally follows within two minutes
+  - A refusal that is not on the list of trusted answers is not refunded automatically, because the bank may still have credited the account. Back office refunds those by hand, and the system log now records the refund owed at the moment the bank refuses
+  - A transfer paid from a batch's single debit is never refunded automatically
+  - On the Unconfirmed Payments screen, the choice "The bank account was not credited" now says whether the wallet debit will be refunded automatically or must be refunded by hand, before you confirm
+  - Ships switched off, so nothing changes until it is turned on. Requires a wallet platform release that accepts a reversal of a wallet debit. Existing environments: once that release is live, set service-config.wallet-debit-reversal-enabled and list the bank's "not credited" answers under service-config.reverse-wallet-debit-response-codes
 
 ### Fixed
 - The Failed Payments file for a batch no longer lists payments that are still being processed

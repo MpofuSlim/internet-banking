@@ -20,4 +20,14 @@ class ServiceConfigTest {
 		assertThat(config.getReversalFinalResponseCodes()).isNotNull().isEmpty();
 	}
 
+	// Giving a wallet debit back posts a reversal to the wallet platform, which has to support one first.
+	// So it ships off, and with no bank answer trusted to mean "definitely not credited".
+	@Test
+	void theWalletGiveBackShipsOffAndTrustsNoBankAnswerUntilToldTo() {
+		ServiceConfig config = new ServiceConfig();
+
+		assertThat(config.isWalletDebitReversalEnabled()).isFalse();
+		assertThat(config.getReverseWalletDebitResponseCodes()).isNotNull().isEmpty();
+	}
+
 }
