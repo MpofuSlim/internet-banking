@@ -1265,8 +1265,10 @@ public class TransactionProcessor {
 	/**
 	 * The reversal of a wallet-to-bank's wallet debit, as the wallet platform is asked for it: the WITHDRAWAL leg
 	 * as processWalletToBank sent it — same wallet, amount and participant — marked REVERSAL. The original is
-	 * named twice: by our reference, and by the platform's own reference for the debit (kept in debitReference),
-	 * because a reference alone is not always one line's.
+	 * named twice: by our reference, and by the platform's own reference for the debit (kept in debitReference:
+	 * the debit answer's upstreamReference, or the consent id of a debit first answered "still being processed").
+	 * The second is null when the debit was never answered and back office confirmed it by hand; the platform
+	 * must then find the debit by our reference alone, which is one line's because bulk lines are never reversed.
 	 */
 	public static TransactionDto getWalletDebitReversal(Transaction originalTran, String participantId) {
 
