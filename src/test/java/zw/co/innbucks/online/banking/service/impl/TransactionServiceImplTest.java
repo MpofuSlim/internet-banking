@@ -14,6 +14,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.audit.AuditSanitizer;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.core.dto.TransactionDto;
@@ -1455,7 +1456,10 @@ class TransactionServiceImplTest {
 					"Not on the bank statement", true, HeldWalletState.BANK_CREDIT_UNCONFIRMED);
 
 			assertThat(result.isWalletRefundAutomatic()).isTrue();
-			assertThat(auditedSettle()).containsEntry("walletRefundQueued", true).doesNotContainKey("owedManualRefund");
+			assertThat(auditedSettle()).containsEntry("refundQueued", true).doesNotContainKey("owedManualRefund");
+			// As the audit trail STORES it: a detail whose name looks like an account or a credential is masked,
+			// and a masked "true" reads "****" — which would leave the record saying nothing.
+			assertThat(AuditSanitizer.sanitize(auditedSettle())).containsEntry("refundQueued", true);
 			verify(safTransactionService).post(any());
 		}
 
@@ -1471,7 +1475,8 @@ class TransactionServiceImplTest {
 					"Not on the bank statement", true, HeldWalletState.BANK_CREDIT_UNCONFIRMED);
 
 			assertThat(result.isWalletRefundAutomatic()).isFalse();
-			assertThat(auditedSettle()).containsEntry("owedManualRefund", true).doesNotContainKey("walletRefundQueued");
+			assertThat(auditedSettle()).containsEntry("owedManualRefund", true).doesNotContainKey("refundQueued");
+			assertThat(AuditSanitizer.sanitize(auditedSettle())).containsEntry("owedManualRefund", true);
 			verifyNoInteractions(safTransactionService);
 		}
 
@@ -1492,7 +1497,7 @@ class TransactionServiceImplTest {
 
 			assertThat(result.getResponseCode()).isEqualTo("051");
 			assertThat(result.isWalletRefundAutomatic()).isTrue();
-			assertThat(auditedSettle()).containsEntry("walletRefundQueued", true).doesNotContainKey("owedManualRefund");
+			assertThat(auditedSettle()).containsEntry("refundQueued", true).doesNotContainKey("owedManualRefund");
 		}
 
 		// The screen words "the bank account was not credited" from this, before the officer chooses.

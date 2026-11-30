@@ -1429,7 +1429,8 @@ routed by `wallet-to-bank-participant-id`, not a transfer into a suspense accoun
    - A failed **credit** leg after a successful wallet debit now queues the wallet debit's reversal — but only
      once `wallet-debit-reversal-enabled` is on and the bank's "not credited" answers are listed
    - Impact while it is off, for an unlisted bank answer, and for every bulk line: the wallet stays debited
-     and back office refunds by hand (logged at ERROR; the hand settle's audit record carries `owedManualRefund`)
+     and back office refunds by hand (logged at ERROR; the hand settle's audit record carries `owedManualRefund`,
+     or `refundQueued` when the reversal was queued instead)
    - Risk: HIGH until it is switched on - financial discrepancies
 
 3. **Batch Processing Date Not Set**

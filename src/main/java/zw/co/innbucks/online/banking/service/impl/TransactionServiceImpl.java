@@ -1950,7 +1950,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				&& !ResponseCodes.TRAN_SUCCESS.equals(settled.getResponseCode())) {
 			refundQueued = refundsWalletDebit(settled,
 					HeldWalletState.BANK_CREDIT_UNCONFIRMED == state ? null : settled.getResponseCode());
-			details.put(refundQueued ? "walletRefundQueued" : "owedManualRefund", true);
+			// Neither name may contain a fragment AuditSanitizer masks ("wallet", "account", "pin" …): the
+			// value would be stored as "****", and this record has to say plainly which of the two it was.
+			details.put(refundQueued ? "refundQueued" : "owedManualRefund", true);
 		}
 		auditEventPublisher.publishSuccess(AuditAction.WALLET_OUTCOME_SETTLED, AUDIT_RESOURCE_TYPE,
 				settled.getId(), details);
