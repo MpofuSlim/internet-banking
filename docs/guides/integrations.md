@@ -187,6 +187,9 @@ than zimswitch. See [scheduled-jobs.md](scheduled-jobs.md).
 **Held wallet legs.** A bank ↔ wallet transfer whose wallet leg answers `009` ("still being processed"), or
 whose call timed out after it may have left, is held `PROCESSING` + `009` for the enquiry job or back office
 (Unconfirmed Payments); so is a wallet-to-bank whose bank credit timed out after the wallet was debited.
+A request to **bankers-realm** that may have left and was never answered is held the same way — an internal,
+own-account or RTGS transfer, and a bank-to-wallet's bank debit (`unanswered-transfer-hold-enabled`, on by
+default) — but always for back office: the bank is **never enquired**, and a request is never sent twice.
 ⚠️ **Prerequisite:** veengu-integration must already answer `009` for "still being processed" and no longer
 use `009` for missing configuration. Before that build its in-progress answer is `002`, which this build does
 not hold (it finishes as an ordinary answer), and a missing-configuration `009` WOULD be held. Met by

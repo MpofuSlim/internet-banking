@@ -1,11 +1,28 @@
 /**
  * Back Office Unconfirmed Payments — the queue of bank<->wallet transfers held because one leg has no known
- * outcome and of utility payments the provider never confirmed, and the settle modal that closes each one. The
- * server says which state a row is in (row.state); this file only words it.
+ * outcome, of utility payments the provider never confirmed and of transfers the bank or the wallet platform
+ * was sent and never answered, and the settle modal that closes each one. The server says which state a row is
+ * in (row.state); this file only words it.
  */
+
+// A transfer sent as one request and confirmed by hand is recorded as any successful one is; for an RTGS that
+// includes telling the receiving bank.
+const transferPaidEffect = (row) => row.extendedType === 'RTGS'
+    ? 'The transfer will be marked successful and the receiving bank will be notified, as for any RTGS payment.'
+    : 'The transfer will be marked successful.';
 
 // What the officer checks, and what each answer does, per held state. Keys are HeldWalletState names.
 const SETTLE_WORDING = {
+    BANK_DEBIT_UNCONFIRMED: {
+        source: 'the bank\'s records',
+        guidance: 'The bank debit was sent, but the bank never answered, so the wallet has not been credited. '
+            + 'Check the bank\'s records for this debit — it will not be sent again.',
+        paid: {label: 'The bank account was debited', effect: 'The wallet credit will be sent now, once.'},
+        declined: {
+            label: 'The bank account was not debited',
+            effect: 'The transfer will be marked failed. Nothing moved, so there is nothing to refund.'
+        }
+    },
     WALLET_CREDIT_UNCONFIRMED: {
         source: 'the wallet platform',
         guidance: 'The bank account was debited, but the wallet platform never confirmed crediting the wallet. '
@@ -43,6 +60,26 @@ const SETTLE_WORDING = {
                 : 'The transfer will be marked failed. The wallet was debited, so the customer is owed a refund, which must be made by hand.'
         }
     },
+    BANK_TRANSFER_UNCONFIRMED: {
+        source: 'the bank\'s records',
+        guidance: 'The transfer was sent to the bank, but the bank never answered, so it may or may not have gone '
+            + 'through. Check the bank\'s records for this transfer — it will not be sent again.',
+        paid: {label: 'The bank carried out the transfer', effect: transferPaidEffect},
+        declined: {
+            label: 'The bank did not carry out the transfer',
+            effect: 'The transfer will be marked failed. Nothing moved, so there is nothing to refund.'
+        }
+    },
+    WALLET_TRANSFER_UNCONFIRMED: {
+        source: 'the wallet platform',
+        guidance: 'The transfer was sent to the wallet platform, which never answered, so it may or may not have '
+            + 'gone through. Check the wallet platform for this transfer — it will not be sent again.',
+        paid: {label: 'The wallet platform carried out the transfer', effect: transferPaidEffect},
+        declined: {
+            label: 'The wallet platform did not carry out the transfer',
+            effect: 'The transfer will be marked failed. Nothing moved, so there is nothing to refund.'
+        }
+    },
     UTILITY_PAYMENT_UNCONFIRMED: {
         source: 'the provider\'s records',
         guidance: 'The provider never confirmed this payment, and the customer\'s account may already have been '
@@ -58,7 +95,10 @@ const SETTLE_WORDING = {
 
 // Humanised transfer types; anything else falls back to the enum with its underscores replaced. A utility
 // payment is named by its provider, as the customer's receipt names it.
-const TYPE_LABELS = {BANK_TO_WALLET: 'Bank to wallet', WALLET_TO_BANK: 'Wallet to bank'};
+const TYPE_LABELS = {
+    BANK_TO_WALLET: 'Bank to wallet', WALLET_TO_BANK: 'Wallet to bank',
+    INTERNAL: 'Internal transfer', OWN_ACCOUNT: 'Own account transfer', RTGS: 'RTGS'
+};
 const typeLabel = (row) => {
     const provider = (row.provider || '').toUpperCase();
     if (provider === 'ZIMRA') {
@@ -233,12 +273,29 @@ const events = {
             data: JSON.stringify(settleData),
             success: function (response) {
                 settleModal.modal('hide');
-                // A confirmed wallet debit sends the bank credit at once; when the bank does not answer, the
-                // transfer stays in the queue, now awaiting the bank.
-                if (!isNullOrUndefined(response) && !isNullOrUndefined(response.state)) {
+                // A confirmed first leg sends the second at once, so the answer here can be about that second
+                // leg: which one depends on what the officer was asked.
+                const bankDebitConfirmed = settleData.expectedState === 'BANK_DEBIT_UNCONFIRMED';
+                if (!isNullOrUndefined(response) && !isNullOrUndefined(response.state) && bankDebitConfirmed) {
+                    // The wallet credit got no final answer: the transfer stays in the queue, now awaiting the wallet.
+                    displayToaster('Wallet credit not confirmed',
+                        'The bank debit is recorded and the wallet credit was sent, but the wallet platform did not '
+                        + 'confirm it. ' + (response.checkingAutomatically
+                            ? 'It is now being checked automatically.'
+                            : 'Check the wallet platform and settle the transfer again.'), 'warning');
+                } else if (!isNullOrUndefined(response) && !isNullOrUndefined(response.state)) {
+                    // A confirmed wallet debit sends the bank credit at once; when the bank does not answer, the
+                    // transfer stays in the queue, now awaiting the bank.
                     displayToaster('Bank credit not confirmed',
                         'The wallet debit is recorded and the bank credit was sent, but the bank did not answer. '
                         + 'Check the bank\'s records and settle the transfer again.', 'warning');
+                } else if (!isNullOrUndefined(response) && settleData.verdict === 'PAID'
+                    && response.responseCode !== '000' && bankDebitConfirmed) {
+                    // A confirmed bank debit whose wallet credit the wallet platform declined: settled, but not paid.
+                    displayToaster('Wallet credit declined', response.bankRefundAutomatic
+                        ? 'The wallet platform declined the credit. The bank debit will be refunded automatically.'
+                        : 'The wallet platform declined the credit. The bank account was debited, so the customer is '
+                        + 'owed a refund, which must be made by hand.', 'warning');
                 } else if (!isNullOrUndefined(response) && settleData.verdict === 'PAID'
                     && response.responseCode !== '000') {
                     // A confirmed wallet debit whose resumed bank credit the bank declined: settled, but not paid.

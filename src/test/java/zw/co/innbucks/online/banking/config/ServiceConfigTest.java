@@ -44,4 +44,11 @@ class ServiceConfigTest {
 		assertThat(config.getReverseWalletDebitResponseCodes().contains(null)).isFalse();
 	}
 
+	// Holding a transfer the bank never answered asks nothing new of any upstream, and not holding it tells a
+	// customer "failed" about money that may have moved. So it is on unless someone turns it off.
+	@Test
+	void aTransferTheBankNeverAnsweredIsHeldUnlessToldNotTo() {
+		assertThat(new ServiceConfig().isUnansweredTransferHoldEnabled()).isTrue();
+	}
+
 }

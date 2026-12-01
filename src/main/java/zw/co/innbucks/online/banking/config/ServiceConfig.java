@@ -95,6 +95,13 @@ public class ServiceConfig {
 	// whatever it has not become by then it will not become, and asking for two days as ZIPIT does is pointless.
 	private int          walletOutcomeEnquiryIntervalSeconds = 60;
 	private int          walletOutcomeEnquiryMaxAttempts    = 45;
+	// Holding a transfer whose request to the bank (or the wallet platform) may have left and was never answered
+	// (SingleLegOutcome — an internal, own-account or RTGS transfer; and a bank-to-wallet's bank debit), instead
+	// of calling it failed about money that may have moved. Ships ON: nothing new is asked of any upstream, and
+	// a held transfer waits on Unconfirmed Payments for back office to settle against the bank's own records.
+	// This is a kill switch, not a feature flag: turned off, such a transfer is marked failed at once, as it was
+	// before, and whatever is already held stays held until someone settles it.
+	private boolean      unansweredTransferHoldEnabled      = true;
 	// Giving a wallet-to-bank's WALLET debit back once its bank credit is known not to have happened
 	// (TransactionServiceImpl.refundsWalletDebit, TransactionProcessor.reverseWalletDebit). Ships OFF: it posts a
 	// REVERSAL of the withdrawal to the wallet platform, and that platform has to support one first. While it is

@@ -233,6 +233,22 @@ reversal settings (`max-reversal-attempts`, `reversal-final-response-codes`). A 
 code is closed **without** the transaction being marked as given back, exactly as a bank-side one is: list there
 only answers after which the wallet has nothing left to give back.
 
+#### Holding a transfer the bank never answered
+
+```yaml
+service-config:
+  unanswered-transfer-hold-enabled: true        # ships ON; the kill switch for holding unanswered transfers
+```
+
+An internal, own-account or RTGS transfer — and a bank-to-wallet's bank debit — whose request may have left and
+was never answered is held `PROCESSING` + `009` for back office (Unconfirmed Payments) instead of being marked
+failed about money that may have moved. Nothing new is asked of any upstream, and nothing is enquired
+automatically: each such transfer is one row for a person to settle against the bank's records.
+
+Set it to `false` only to stop that queue filling during a prolonged spell of bank timeouts. New unanswered
+transfers are then marked failed at once, as they were before this existed — with the old risk that some of
+them were in fact paid — and whatever is already held stays held until someone settles it.
+
 #### Audit trail
 
 ```yaml

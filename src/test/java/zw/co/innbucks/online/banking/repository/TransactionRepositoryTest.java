@@ -14,6 +14,7 @@ import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
@@ -626,6 +627,28 @@ class TransactionRepositoryTest {
 			assertThat(em.find(Transaction.class, stuck.getId()).getStatus()).isEqualTo(TranStatus.COMPLETED);
 			assertThat(em.find(Transaction.class, stuckDefinitive.getId()).getStatus()).isEqualTo(TranStatus.COMPLETED);
 		}
+
+		// The same trap for a payout the BANK was sent and never answered (SingleLegOutcome): it looks like a
+		// lost terminal write, but nobody knows whether the bank paid it. Settling it COMPLETED would list it
+		// in the Failed Payments file, and a re-upload would pay the beneficiary a second time.
+		@Test
+		void neverSettlesATransferHeldAwaitingTheBank() {
+			String batchId = "batch-settle-held-transfer";
+			LocalDateTime now = LocalDateTime.now();
+			Transaction heldInternal = saveHeldChild(batchId, ExtendedType.INTERNAL, "009");
+			Transaction heldRtgs = saveHeldChild(batchId, ExtendedType.RTGS, "009");
+			Transaction heldOwnAccount = saveHeldChild(batchId, ExtendedType.OWN_ACCOUNT, "009");
+			// an answer whose terminal write was lost is still settled, as ever
+			Transaction stuck = saveChild(batchId, TranStatus.PROCESSING, "004", now, ExtendedType.INTERNAL);
+
+			assertThat(repository.settleAnsweredProcessingChildren(batchId)).isEqualTo(1);
+			em.clear();
+
+			assertThat(em.find(Transaction.class, heldInternal.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(em.find(Transaction.class, heldRtgs.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(em.find(Transaction.class, heldOwnAccount.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(em.find(Transaction.class, stuck.getId()).getStatus()).isEqualTo(TranStatus.COMPLETED);
+		}
 	}
 
 	@Nested
@@ -876,6 +899,119 @@ class TransactionRepositoryTest {
 			assertThat(settled.getDebitReference()).isEqualTo("consent-x");
 			assertThat(repository.settleWalletToBankCredit(t.getId(), "006", "d", "r", "r", now)).isZero();
 		}
+
+		// A bank-to-wallet whose BANK DEBIT was sent and never answered: our own in-progress mark on the debit,
+		// and a wallet credit that has not been sent. It is given a consent here on purpose — it never has one —
+		// so that only the mark keeps the wallet's side of the machinery off it.
+		private Transaction awaitingItsBankDebit() {
+			Transaction t = held(ExtendedType.BANK_TO_WALLET);
+			em.getEntityManager().createQuery("update Transaction t set t.debitResponseCode = '009', "
+							+ "t.debitResponseDescription = 'Bank debit in progress' where t.id = :id")
+					.setParameter("id", t.getId()).executeUpdate();
+			em.clear();
+			return em.find(Transaction.class, t.getId());
+		}
+
+		// A wallet verdict applied to it would call a transfer paid that never credited anyone, or refund a debit
+		// nobody has confirmed. The queue still lists it: back office is who answers.
+		@Test
+		void aLineAwaitingItsBankDebitIsNeverEnquiredNorSettledOnAWalletVerdict() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			Transaction t = age(awaitingItsBankDebit(), now.minusMinutes(5), 0);
+
+			assertThat(repository.findHeldWalletLinesToEnquire(now.minusSeconds(60), MAX,
+					org.springframework.data.domain.PageRequest.of(0, 50))).isEmpty();
+			assertThat(repository.claimHeldWalletLineForEnquiry(t.getId(), now.minusSeconds(60), MAX, now)).isZero();
+			assertThat(repository.settleHeldBankToWallet(t.getId(), "000", "d", "r", now)).isZero();
+			assertThat(repository.settleHeldBankToWallet(t.getId(), "006", "d", "r", now)).isZero();
+
+			assertThat(zw.co.innbucks.online.banking.util.HeldWalletState.of(reload(t)))
+					.isEqualTo(zw.co.innbucks.online.banking.util.HeldWalletState.BANK_DEBIT_UNCONFIRMED);
+			assertThat(repository.findHeldPayments(org.springframework.data.domain.PageRequest.of(0, 10)).getContent())
+					.extracting(Transaction::getId).containsExactly(t.getId());
+			assertThat(repository.countHeldPayments()).isEqualTo(1);
+		}
+
+		@Test
+		void aBankDebitThatNeverHappenedSettlesOnlyALineAwaitingItsBankDebit() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			Transaction t = awaitingItsBankDebit();
+			Transaction settledElsewhere = awaitingItsBankDebit();
+			em.getEntityManager().createQuery("update Transaction t set t.status = 'COMPLETED' where t.id = :id")
+					.setParameter("id", settledElsewhere.getId()).executeUpdate();
+			em.clear();
+			// debit confirmed (the wallet credit is the question), and a wallet-to-bank whose "009" is the WALLET's
+			for (Transaction other : List.of(held(ExtendedType.BANK_TO_WALLET), held(ExtendedType.WALLET_TO_BANK),
+					settledElsewhere)) {
+				assertThat(repository.settleHeldBankToWalletDebit(other.getId(), "006", "d", now))
+						.as("%s debit %s", other.getExtendedType(), other.getDebitResponseCode()).isZero();
+			}
+
+			assertThat(repository.settleHeldBankToWalletDebit(t.getId(), "006", "Failed", now)).isEqualTo(1);
+			assertThat(repository.settleHeldBankToWalletDebit(t.getId(), "006", "Failed", now))
+					.as("settled once").isZero();
+
+			Transaction settled = reload(t);
+			assertThat(settled.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(settled.getResponseCode()).isEqualTo("006");
+			assertThat(settled.getDebitResponseCode()).isEqualTo("006");
+			assertThat(settled.getResponseDescription()).isEqualTo("Failed");
+			assertThat(settled.getDebitResponseDescription()).isEqualTo("Failed");
+			assertThat(settled.getProcessed()).isEqualTo(now);
+			assertThat(settled.getUpdated()).isEqualTo(now);
+			// nothing was sent to the wallet, so nothing about a credit is written
+			assertThat(settled.getCreditResponseCode()).isNull();
+		}
+
+		// Confirming the debit replaces our mark with the bank's success, exactly once: the caller that gets 1
+		// is the only one that sends the wallet credit. The line stays held, now as any bank-to-wallet awaiting
+		// its wallet credit — which is the first moment a wallet verdict may settle it.
+		@Test
+		void claimingTheWalletCreditRecordsTheBankDebitOnceAndLeavesAnOrdinaryHeldLine() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			Transaction t = awaitingItsBankDebit();
+			Transaction debitAlreadyConfirmed = held(ExtendedType.BANK_TO_WALLET);
+
+			assertThat(repository.claimHeldBankToWalletCredit(debitAlreadyConfirmed.getId(), "Approved", now)).isZero();
+			assertThat(repository.claimHeldBankToWalletCredit(t.getId(), "Approved", now)).isEqualTo(1);
+			assertThat(repository.claimHeldBankToWalletCredit(t.getId(), "Approved", now))
+					.as("the credit is claimed once").isZero();
+
+			Transaction claimed = reload(t);
+			assertThat(claimed.getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(claimed.getResponseCode()).isEqualTo("009");
+			assertThat(claimed.getDebitResponseCode()).isEqualTo("000");
+			assertThat(claimed.getDebitResponseDescription()).isEqualTo("Approved");
+			assertThat(zw.co.innbucks.online.banking.util.HeldWalletState.of(claimed))
+					.isEqualTo(zw.co.innbucks.online.banking.util.HeldWalletState.WALLET_CREDIT_UNCONFIRMED);
+			// no longer the bank's question: it cannot be declined as "never debited" any more
+			assertThat(repository.settleHeldBankToWalletDebit(t.getId(), "006", "d", now)).isZero();
+			assertThat(repository.settleHeldBankToWallet(t.getId(), "000", "Credited", "VG-1", now)).isEqualTo(1);
+			assertThat(reload(t).getStatus()).isEqualTo(TranStatus.COMPLETED);
+		}
+
+		// The wallet may answer the credit "still being processed". Its consent id goes where a dispatch puts
+		// it, which is what the enquiry asks by — and only on a line whose debit is confirmed.
+		@Test
+		void theWalletsStillProcessingAnswerIsKeptWithItsConsentOnceTheDebitIsConfirmed() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			Transaction t = awaitingItsBankDebit();
+
+			assertThat(repository.holdBankToWalletCredit(t.getId(), "consent-9", "Still processing", now))
+					.as("not before the debit is confirmed").isZero();
+			assertThat(repository.claimHeldBankToWalletCredit(t.getId(), "Approved", now)).isEqualTo(1);
+			assertThat(repository.holdBankToWalletCredit(t.getId(), "consent-9", "Still processing", now)).isEqualTo(1);
+
+			Transaction waiting = age(reload(t), now.minusMinutes(5), 0);
+			assertThat(waiting.getStatus()).isEqualTo(TranStatus.PROCESSING);
+			assertThat(waiting.getCreditResponseCode()).isEqualTo("009");
+			assertThat(waiting.getCreditResponseDescription()).isEqualTo("Still processing");
+			assertThat(waiting.getCreditReference()).isEqualTo("consent-9");
+			assertThat(waiting.getUpstreamReference()).isEqualTo("consent-9");
+			assertThat(repository.findHeldWalletLinesToEnquire(now.minusSeconds(60), MAX,
+					org.springframework.data.domain.PageRequest.of(0, 50)))
+					.extracting(Transaction::getId).containsExactly(t.getId());
+		}
 	}
 
 	// A held utility payment (UtilityPaymentOutcome): PROCESSING + "009" on a UTILITY. The enquiry waits out a
@@ -1049,6 +1185,107 @@ class TransactionRepositoryTest {
 
 			assertThat(page.getContent()).extracting(Transaction::getId).containsExactly(utility.getId(), wallet.getId());
 			assertThat(repository.countHeldPayments()).isEqualTo(2);
+		}
+	}
+
+	// A held single-request transfer (SingleLegOutcome): PROCESSING + "009" on an internal, own-account or RTGS
+	// transfer that the dispatch has stamped processed. Nothing asks the bank about it; back office settles it.
+	@Nested
+	@DisplayName("held single-request transfers — the queue and the guarded settle write")
+	class HeldSingleLegTransfers {
+
+		private Transaction transfer(TranType tranType, ExtendedType type, TranStatus status, String code,
+		                             LocalDateTime processed) {
+			return em.persistFlushFind(Transaction.builder()
+					.type(tranType).extendedType(type).status(status).responseCode(code).processed(processed)
+					.amount(BigDecimal.ONE).currency(Currency.USD).clientId(CLIENT_ID)
+					.debitMode(DebitMode.INDIVIDUAL).sourceAccount("1111").beneficiaryAccount("2222")
+					.reference("REF-" + System.nanoTime()).build());
+		}
+
+		private Transaction held(ExtendedType type) {
+			return transfer(TranType.TRANSFER, type, TranStatus.PROCESSING, "009", LocalDateTime.now());
+		}
+
+		private List<Transaction> everythingThatIsNotAHeldTransfer() {
+			LocalDateTime now = LocalDateTime.now();
+			return List.of(
+					// still waiting on the bank: the dispatch has not come back to stamp it
+					transfer(TranType.TRANSFER, ExtendedType.INTERNAL, TranStatus.PROCESSING, "009", null),
+					// the bank's own "009" is an answer, and ends the transfer
+					transfer(TranType.TRANSFER, ExtendedType.INTERNAL, TranStatus.COMPLETED, "009", now),
+					transfer(TranType.TRANSFER, ExtendedType.RTGS, TranStatus.PROCESSING, "003", now),
+					transfer(TranType.TRANSFER, ExtendedType.OWN_ACCOUNT, TranStatus.ERROR, "006", now),
+					// the reconciliation poller's
+					transfer(TranType.TRANSFER, ExtendedType.ZIPIT, TranStatus.PROCESSING, "009", now));
+		}
+
+		@Test
+		void theBackOfficeQueueListsHeldTransfersAndNothingStillInFlight() {
+			Transaction internal = held(ExtendedType.INTERNAL);
+			Transaction ownAccount = held(ExtendedType.OWN_ACCOUNT);
+			Transaction rtgs = held(ExtendedType.RTGS);
+			everythingThatIsNotAHeldTransfer();
+
+			var page = repository.findHeldPayments(org.springframework.data.domain.PageRequest.of(0, 20));
+
+			assertThat(page.getContent()).extracting(Transaction::getId)
+					.containsExactlyInAnyOrder(internal.getId(), ownAccount.getId(), rtgs.getId());
+			assertThat(repository.countHeldPayments()).isEqualTo(3);
+			// the Java predicate and its JPQL twin agree on every row
+			assertThat(page.getContent()).allMatch(zw.co.innbucks.online.banking.util.SingleLegOutcome::isHeld);
+		}
+
+		// One queue for every kind of held payment.
+		@Test
+		void aHeldTransferIsListedBesideAHeldWalletLineAndAHeldUtilityPayment() {
+			Transaction internal = held(ExtendedType.INTERNAL);
+			Transaction wallet = transfer(TranType.TRANSFER, ExtendedType.BANK_TO_WALLET, TranStatus.PROCESSING, "009",
+					LocalDateTime.now());
+			Transaction utility = transfer(TranType.UTILITY, ExtendedType.PAYMENT, TranStatus.PROCESSING, "009",
+					LocalDateTime.now());
+
+			assertThat(repository.findHeldPayments(org.springframework.data.domain.PageRequest.of(0, 20)).getContent())
+					.extracting(Transaction::getId)
+					.containsExactlyInAnyOrder(internal.getId(), wallet.getId(), utility.getId());
+			assertThat(repository.countHeldPayments()).isEqualTo(3);
+		}
+
+		@Test
+		void settlingATransferWritesItsOutcomeOnceAndReadsBackFresh() {
+			LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+			Transaction t = held(ExtendedType.RTGS);
+			int versionBefore = t.getVersion() == null ? 0 : t.getVersion().intValue();
+
+			assertThat(repository.settleHeldSingleLeg(t.getId(), "000", "Approved or completed successfully",
+					NotificationStatus.PENDING, now)).isEqualTo(1);
+			assertThat(repository.settleHeldSingleLeg(t.getId(), "006", "Failed", NotificationStatus.NOT_REQUIRED, now))
+					.as("settled once: a second verdict lands on nothing").isZero();
+
+			Transaction settled = repository.findById(t.getId()).orElseThrow();
+			assertThat(settled.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(settled.getResponseCode()).isEqualTo("000");
+			assertThat(settled.getResponseDescription()).isEqualTo("Approved or completed successfully");
+			assertThat(settled.getNotificationStatus()).isEqualTo(NotificationStatus.PENDING);
+			assertThat(settled.getProcessed()).isEqualTo(now);
+			assertThat(settled.getUpdated()).isEqualTo(now);
+			assertThat(settled.getVersion().intValue()).isEqualTo(versionBefore + 1);
+			assertThat(repository.countHeldPayments()).isZero();
+		}
+
+		@Test
+		void aTransferSettleMissesEverythingThatIsNotAHeldTransfer() {
+			LocalDateTime now = LocalDateTime.now();
+			var others = new java.util.ArrayList<>(everythingThatIsNotAHeldTransfer());
+			// held, but another kind's to settle
+			others.add(transfer(TranType.TRANSFER, ExtendedType.BANK_TO_WALLET, TranStatus.PROCESSING, "009", now));
+			others.add(transfer(TranType.UTILITY, ExtendedType.PAYMENT, TranStatus.PROCESSING, "009", now));
+
+			for (Transaction other : others) {
+				assertThat(repository.settleHeldSingleLeg(other.getId(), "000", "d", NotificationStatus.NOT_REQUIRED, now))
+						.as("%s %s %s %s", other.getType(), other.getExtendedType(), other.getStatus(),
+								other.getResponseCode()).isZero();
+			}
 		}
 	}
 

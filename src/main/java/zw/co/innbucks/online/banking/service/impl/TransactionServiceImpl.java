@@ -105,6 +105,7 @@ import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
+import zw.co.innbucks.online.banking.util.SingleLegOutcome;
 import zw.co.innbucks.online.banking.util.UtilityPaymentOutcome;
 import zw.co.innbucks.online.banking.util.UtilityPaymentVerdict;
 import zw.co.innbucks.online.banking.util.WalletLegOutcome;
@@ -1757,7 +1758,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				&& serviceConfig.isWalletOutcomeEnquiryEnabled()
 				&& StringUtils.hasText(line.getUpstreamReference())
 				&& line.getReconciliationAttempts() < serviceConfig.getWalletOutcomeEnquiryMaxAttempts()
-				&& (ExtendedType.BANK_TO_WALLET == line.getExtendedType() || line.getCreditResponseCode() == null);
+				&& (ExtendedType.BANK_TO_WALLET == line.getExtendedType()
+						? !WalletLegOutcome.isInProgress(line.getDebitResponseCode())
+						: line.getCreditResponseCode() == null);
 	}
 
 	@Override
@@ -1924,6 +1927,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					"Settle attempted without confirming the outcome at its source", details);
 			throw new ValidationException(switch (state) {
 				case BANK_CREDIT_UNCONFIRMED -> "Check the bank's records for this credit, then confirm to settle.";
+				case BANK_DEBIT_UNCONFIRMED -> "Check the bank's records for this debit, then confirm to settle.";
+				case BANK_TRANSFER_UNCONFIRMED -> "Check the bank's records for this transfer, then confirm to settle.";
 				case UTILITY_PAYMENT_UNCONFIRMED -> "Check with the provider for this payment, then confirm to settle.";
 				default -> "Check the wallet platform for this transfer, then confirm to settle.";
 			});
@@ -1931,10 +1936,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		// No description: the line takes the house wording for its outcome. The officer's reason is internal
 		// and goes to the audit record only — the customer sees the transaction's description.
-		var settled = (HeldWalletState.UTILITY_PAYMENT_UNCONFIRMED == state
-				? settleHeldUtilityPaymentByHand(line, verdict)
-				: settleHeldWalletLeg(transactionId, verdict, null, null))
-				.orElseThrow(() -> new ValidationException(NO_LONGER_HELD));
+		var settled = (switch (state) {
+			case UTILITY_PAYMENT_UNCONFIRMED -> settleHeldUtilityPaymentByHand(line, verdict);
+			case BANK_TRANSFER_UNCONFIRMED, WALLET_TRANSFER_UNCONFIRMED -> settleHeldSingleLegByHand(line, verdict);
+			default -> settleHeldWalletLeg(transactionId, verdict, null, null);
+		}).orElseThrow(() -> new ValidationException(NO_LONGER_HELD));
 
 		// Published on the caller's thread: the officer who decided is in context here and nowhere downstream.
 		details.put("outcomeCode", settled.getResponseCode());
@@ -1954,6 +1960,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			// value would be stored as "****", and this record has to say plainly which of the two it was.
 			details.put(refundQueued ? "refundQueued" : "owedManualRefund", true);
 		}
+		// The mirror image: a bank debit confirmed here, whose wallet credit was then sent and REFUSED. The bank
+		// debit is given back by the failed-transfers rule, or it is owed by hand — recorded the same way.
+		var bankRefundQueued = false;
+		if (!stillHeld && HeldWalletState.BANK_DEBIT_UNCONFIRMED == state && WalletLegVerdict.PAID == verdict
+				&& !ResponseCodes.TRAN_SUCCESS.equals(settled.getResponseCode())) {
+			bankRefundQueued = refundsBankDebit(settled, settled.getCreditResponseCode());
+			details.put(bankRefundQueued ? "refundQueued" : "owedManualRefund", true);
+		}
 		auditEventPublisher.publishSuccess(AuditAction.WALLET_OUTCOME_SETTLED, AUDIT_RESOURCE_TYPE,
 				settled.getId(), details);
 		log.info("Held payment {} settled by hand as {} by {} ({})", settled.getId(), verdict,
@@ -1962,6 +1976,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var answer = HeldWalletTransferDto.from(settled, clientName(settled.getClientId()),
 				checkingAutomatically(settled));
 		answer.setWalletRefundAutomatic(refundQueued);
+		answer.setBankRefundAutomatic(bankRefundQueued);
 		return answer;
 	}
 
@@ -1984,6 +1999,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var paid = WalletLegVerdict.PAID == verdict;
 
 		if (ExtendedType.BANK_TO_WALLET == line.getExtendedType()) {
+			if (WalletLegOutcome.isInProgress(line.getDebitResponseCode())) {
+				// The BANK DEBIT is the open question (our mark is still on it), and the wallet has not been
+				// credited. A wallet verdict says nothing about that, so only back office answers it.
+				if (!byHand) {
+					return Optional.empty();
+				}
+				return paid ? creditHeldBankToWallet(line) : declineHeldBankToWalletDebit(line);
+			}
 			return settleHeldBankToWallet(line, paid, upstreamReference, description);
 		}
 		if (line.getCreditResponseCode() == null) {
@@ -2039,6 +2062,155 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			sendTransactionConfirmation(settledLine);
 		}
 		return Optional.of(settledLine);
+	}
+
+	/** A held bank-to-wallet whose bank debit back office has established never happened: nothing moved. */
+	private Optional<Transaction> declineHeldBankToWalletDebit(Transaction line) {
+
+		if (repository.settleHeldBankToWalletDebit(line.getId(), ResponseCodes.TRAN_PROCESSING_ERROR,
+				TRANSFER_FAILED_DESCRIPTION, LocalDateTime.now()) == 0) {
+			return notHeld(line.getId());
+		}
+		var settledLine = repository.findById(line.getId()).orElseThrow();
+		recordTransactionOutcome(settledLine);
+		return Optional.of(settledLine);
+	}
+
+	/**
+	 * The bank debit is confirmed by back office, so the wallet credit is owed. Claimed first: only the caller
+	 * whose claim lands sends it, and it is sent ONCE. From the claim on the line is an ordinary held
+	 * bank-to-wallet awaiting its wallet credit, so every way a dispatch's credit can end is handled as it is
+	 * there: paid settles it, a refusal fails it (and gives the debit back by the usual rule), "still being
+	 * processed" and no answer at all both leave it held — for the wallet enquiry or back office, never a re-send.
+	 */
+	private Optional<Transaction> creditHeldBankToWallet(Transaction line) {
+
+		if (repository.claimHeldBankToWalletCredit(line.getId(), WALLET_LEG_PAID_DESCRIPTION,
+				LocalDateTime.now()) == 0) {
+			return notHeld(line.getId());
+		}
+
+		TransactionDto creditResponse;
+		try {
+			var creditRequest = dispatchRequest(line, line.getReference());
+			creditRequest.setChannel(Channel.WEB);
+			creditResponse = Objects.requireNonNull(
+					walletClient.postTransaction(walletCreditRequest(creditRequest, line)), "no response");
+		} catch (Exception e) {
+			log.error("Bank To Wallet {} ({}): the bank debit is confirmed but the wallet credit got no answer. It "
+							+ "is NOT re-sent; the wallet credit must be confirmed against the wallet platform and the "
+							+ "line settled again", line.getId(), line.getReference(), e);
+			return repository.findById(line.getId());
+		}
+
+		var code = creditResponse.getResponseCode();
+		if (!StringUtils.hasText(code)) {
+			// A reply that says neither yes nor no is no answer: the line stays held, exactly as above.
+			log.error("Bank To Wallet {} ({}): the bank debit is confirmed but the wallet platform answered the "
+					+ "credit with no code. It is NOT re-sent; the wallet credit must be confirmed against the "
+					+ "wallet platform and the line settled again", line.getId(), line.getReference());
+			return repository.findById(line.getId());
+		}
+		if (WalletLegOutcome.isInProgress(code)) {
+			// The wallet platform's own "still being processed": its consent id is recorded where a dispatch
+			// puts it, so the enquiry can ask by it. The line stays held.
+			repository.holdBankToWalletCredit(line.getId(), creditResponse.getUpstreamReference(),
+					StringUtils.hasText(creditResponse.getResponseDescription())
+							? creditResponse.getResponseDescription() : WALLET_IN_PROGRESS_DESCRIPTION,
+					LocalDateTime.now());
+			return repository.findById(line.getId());
+		}
+		if (ResponseCodes.TRAN_SUCCESS.equals(code)) {
+			var settled = settleHeldBankToWallet(line, true, creditResponse.getUpstreamReference(),
+					creditResponse.getResponseDescription());
+			if (settled.isEmpty()) {
+				// The wallet IS credited, yet between the claim and this write someone settled the line another
+				// way (declined, it would have refunded the bank debit as well). Nothing here can undo either.
+				log.error("Bank To Wallet {} ({}): the wallet platform credited the wallet but the line was settled "
+						+ "elsewhere meanwhile — back office must reconcile it by hand", line.getId(), line.getReference());
+				return repository.findById(line.getId());
+			}
+			return settled;
+		}
+		return settleRefusedBankToWalletCredit(line, creditResponse);
+	}
+
+	/**
+	 * The wallet platform REFUSED a credit sent after the bank debit was confirmed by hand. The line ends as a
+	 * dispatch's does — COMPLETED with the wallet's own code and wording — and the bank debit is given back by
+	 * the rule the failed-transfers job applies to a dispatch (refundsBankDebit). The reversal row is written
+	 * here, WITH the outcome: that job only looks back two hours and a held line can be older.
+	 */
+	private Optional<Transaction> settleRefusedBankToWalletCredit(Transaction line, TransactionDto creditResponse) {
+
+		var code = creditResponse.getResponseCode();
+		var text = StringUtils.hasText(creditResponse.getResponseDescription())
+				? creditResponse.getResponseDescription() : TRANSFER_FAILED_DESCRIPTION;
+		var reference = orExisting(creditResponse.getUpstreamReference(), line.getUpstreamReference());
+		var refund = refundsBankDebit(line, code);
+
+		Integer settled = transactionTemplate.execute(status -> {
+			int rows = repository.settleHeldBankToWallet(line.getId(), code, text, reference, LocalDateTime.now());
+			if (rows == 1 && refund) {
+				safTransactionService.post(debitReversal(line));
+			}
+			return rows;
+		});
+		if (settled == null || settled == 0) {
+			log.error("Bank To Wallet {} ({}): the wallet platform answered the credit {} but the line was settled "
+					+ "elsewhere meanwhile — back office must reconcile it by hand", line.getId(), line.getReference(), code);
+			return repository.findById(line.getId());
+		}
+
+		var settledLine = repository.findById(line.getId()).orElseThrow();
+		recordTransactionOutcome(settledLine);
+		if (!refund) {
+			log.error("Bank To Wallet {} ({}): the bank account was debited but the wallet platform declined the "
+					+ "credit ({}), which is not an answer that is refunded automatically — the customer is owed a "
+					+ "manual refund", line.getId(), line.getReference(), code);
+		}
+		return Optional.of(settledLine);
+	}
+
+	/**
+	 * Is a bank-to-wallet's bank debit given back automatically after the wallet platform answered its credit
+	 * {@code walletAnswer}? The failed-transfers job's own rule (TransactionProcessor.processFailedTransactions):
+	 * only an answer listed in service-config.reverse-debit-only-response-codes, and never a bulk line, whose
+	 * reversal is written ABORTED for back office.
+	 */
+	private boolean refundsBankDebit(Transaction line, String walletAnswer) {
+		return walletAnswer != null
+				&& DebitMode.BULK != line.getDebitMode()
+				&& serviceConfig.getReverseDebitOnlyResponseCodes().contains(walletAnswer);
+	}
+
+	/**
+	 * A held single-request transfer (SingleLegOutcome), on back office's verdict. The upstream is never called:
+	 * the transfer was sent once, and a second send is a second payment. Paid is recorded as the dispatch records
+	 * a success, down to an RTGS's notice to the receiving bank; not paid means the request was never carried
+	 * out, so nothing moved and nothing is refunded.
+	 */
+	private Optional<Transaction> settleHeldSingleLegByHand(Transaction transfer, WalletLegVerdict verdict) {
+
+		var paid = WalletLegVerdict.PAID == verdict;
+		// Read BEFORE the write, as the dispatch reads it before the bank call: failing here leaves the
+		// transfer held, where failing after the write would leave an RTGS paid with no notice queued.
+		var notification = paid && RTGS == transfer.getExtendedType()
+				&& systemSettingService.isRtgsNotificationsEnabled()
+				? NotificationStatus.PENDING : NotificationStatus.NOT_REQUIRED;
+
+		if (repository.settleHeldSingleLeg(transfer.getId(),
+				paid ? ResponseCodes.TRAN_SUCCESS : ResponseCodes.TRAN_PROCESSING_ERROR,
+				paid ? WALLET_LEG_PAID_DESCRIPTION : TRANSFER_FAILED_DESCRIPTION, notification,
+				LocalDateTime.now()) == 0) {
+			return notHeld(transfer.getId());
+		}
+		var settled = repository.findById(transfer.getId()).orElseThrow();
+		recordTransactionOutcome(settled);
+		if (paid) {
+			sendTransactionConfirmation(settled);
+		}
+		return Optional.of(settled);
 	}
 
 	private Optional<Transaction> declineHeldWalletToBank(Transaction line, String reference, String description) {
@@ -2563,6 +2735,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					debitRequest.setDestinationAccount(null);
 					debitResponse = bankClient.postTransaction(debitRequest);
 				} catch (Exception e) {
+					// Only a request that provably never left is an ordinary failure. Anything else (a read
+					// timeout) may have debited the account, so the line is held and the wallet is NOT credited:
+					// back office confirms the debit against the bank first. The mark on the debit is our own —
+					// never the bank's "009", which is an answer — and is what says the DEBIT is the open
+					// question (HeldWalletState.BANK_DEBIT_UNCONFIRMED), not the wallet credit.
+					if (holdsUnansweredTransfers() && WalletLegOutcome.mayHaveLeft(e)) {
+						log.warn("Bank To Wallet {} held: no answer to the bank debit, which may have executed",
+								persistedTransaction.getId(), e);
+						persistedTransaction.setDebitResponseCode(WalletLegOutcome.IN_PROGRESS_CODE);
+						persistedTransaction.setDebitResponseDescription(WalletLegOutcome.BANK_DEBIT_IN_PROGRESS_DESCRIPTION);
+						return unansweredWalletLeg(transactionDto);
+					}
 					log.error("Error processing Bank To Wallet", e);
 					transactionDto.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
 					transactionDto.setResponseDescription("Error processing request");
@@ -2584,20 +2768,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			}
 
 			//process wallet credit - 2nd leg
-			var creditRequest = SerializationUtils.clone(transactionDto);
-			creditRequest.getAdditionalData().clear();
-
-			// Add IMTT waiver reason if applicable
-			if (StringUtils.hasText(persistedTransaction.getImttWaiverReason())) {
-				creditRequest.getAdditionalData().put(IMTT_WAIVER_REASON, persistedTransaction.getImttWaiverReason().trim());
-			}
-
-			// Add sender name (participant name) for reporting/support
-			participantService.get(persistedTransaction.getClientId())
-				.ifPresent(participant -> creditRequest.getAdditionalData().put(SENDER_FULL_NAME, participant.getName()));
-
-			creditRequest.setTransactionType(TransactionTypeDto.DEPOSIT);
-			creditRequest.setSourceAccount(serviceConfig.getBankToWalletSuspense());
+			var creditRequest = walletCreditRequest(transactionDto, persistedTransaction);
 			TransactionDto creditResponse;
 			try {
 				creditResponse = walletClient.postTransaction(creditRequest);
@@ -2725,6 +2896,30 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	/**
+	 * A bank-to-wallet's wallet CREDIT leg, made from the transfer's own request. One place for the dispatch
+	 * and for the credit sent after a bank debit was confirmed by hand (creditHeldBankToWallet), so the wallet
+	 * platform is asked for exactly the same thing either way.
+	 */
+	private TransactionDto walletCreditRequest(TransactionDto transactionDto, Transaction persistedTransaction) {
+
+		var creditRequest = SerializationUtils.clone(transactionDto);
+		creditRequest.getAdditionalData().clear();
+
+		// Add IMTT waiver reason if applicable
+		if (StringUtils.hasText(persistedTransaction.getImttWaiverReason())) {
+			creditRequest.getAdditionalData().put(IMTT_WAIVER_REASON, persistedTransaction.getImttWaiverReason().trim());
+		}
+
+		// Add sender name (participant name) for reporting/support
+		participantService.get(persistedTransaction.getClientId())
+			.ifPresent(participant -> creditRequest.getAdditionalData().put(SENDER_FULL_NAME, participant.getName()));
+
+		creditRequest.setTransactionType(TransactionTypeDto.DEPOSIT);
+		creditRequest.setSourceAccount(serviceConfig.getBankToWalletSuspense());
+		return creditRequest;
+	}
+
+	/**
 	 * The answer for a wallet leg that was sent and never answered (it may have executed). The leg's own
 	 * code and reference stay NULL — no answer exists, and inventing one would read as the wallet
 	 * platform's — and the dispatch is told "still being processed", the platform's own answer for the
@@ -2736,6 +2931,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	/**
+	 * Is a transfer whose request to the bank may have left and was never answered held, rather than marked
+	 * failed? service-config.unanswered-transfer-hold-enabled — on unless someone has turned it off. It decides
+	 * only what a dispatch does next: whatever is already held stays held, and stays settleable.
+	 */
+	private boolean holdsUnansweredTransfers() {
+		return serviceConfig.isUnansweredTransferHoldEnabled();
+	}
+
+	/**
 	 * Did a wallet-crossing dispatch end with its WALLET leg's outcome unknown? Only then is the line held
 	 * (left PROCESSING) instead of finished. The in-progress code alone is not enough: the same code from
 	 * a BANK leg means something else there, and a bank leg's answer must keep today's handling. Which leg answered is
@@ -2744,14 +2948,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	 * succeeded, and in a wallet-to-bank the bank credit is only sent once the wallet debit succeeded — so
 	 * an in-progress answer with no bank-credit code can only be the wallet debit's. A wallet-to-bank whose
 	 * bank credit got no answer carries our own in-progress mark on the credit (never the bank's own "009",
-	 * which is an answer) and is held too, awaiting back office.
+	 * which is an answer) and is held too, awaiting back office. So is a bank-to-wallet whose bank DEBIT got no
+	 * answer: it carries the same kind of mark on the debit, and its wallet credit has not been sent.
 	 */
 	private static boolean walletLegHeld(Transaction tran, TransactionDto response) {
 		if (!WalletLegOutcome.isInProgress(response.getResponseCode())) {
 			return false;
 		}
 		return switch (tran.getExtendedType()) {
-			case BANK_TO_WALLET -> ResponseCodes.TRAN_SUCCESS.equals(tran.getDebitResponseCode());
+			case BANK_TO_WALLET -> ResponseCodes.TRAN_SUCCESS.equals(tran.getDebitResponseCode())
+					|| (WalletLegOutcome.isInProgress(tran.getDebitResponseCode())
+							&& WalletLegOutcome.BANK_DEBIT_IN_PROGRESS_DESCRIPTION.equals(tran.getDebitResponseDescription()));
 			case WALLET_TO_BANK -> tran.getCreditResponseCode() == null
 					|| (WalletLegOutcome.isInProgress(tran.getCreditResponseCode())
 							&& WalletLegOutcome.BANK_CREDIT_IN_PROGRESS_DESCRIPTION.equals(tran.getCreditResponseDescription()));
@@ -2955,6 +3162,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		transaction.setStatus(TranStatus.PROCESSING);
 		final Transaction tran = put(transaction);
 
+		// True only while the upstream's answer is being awaited. What goes wrong before the request is handed
+		// over cannot have moved money, and what goes wrong once the answer is in is not an unanswered request.
+		boolean awaitingAnswer = false;
 		try {
 			var tranRequest = dispatchRequest(tran, outgoingReference);
 
@@ -3004,7 +3214,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			var rtgsNotificationsEnabled = RTGS == tran.getExtendedType()
 					&& systemSettingService.isRtgsNotificationsEnabled();
 
+			awaitingAnswer = true;
 			var tranResponse = processRequest(tranRequest, Optional.of(tran));
+			awaitingAnswer = false;
 
 			// ZIPIT is orchestrated by zimswitch-integration across two legs, so its response
 			// code — not a blanket COMPLETED — decides the status (see resolveZipitStatus).
@@ -3067,6 +3279,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				// The aggregator may have debited the customer and paid the provider: held for its status
 				// enquiry, never re-posted. An enquiry about a payment it never received answers 025 and
 				// fails it then.
+				tran.setStatus(TranStatus.PROCESSING);
+				tran.setResponseCode(WalletLegOutcome.IN_PROGRESS_CODE);
+				tran.setResponseDescription(WALLET_IN_PROGRESS_DESCRIPTION);
+			} else if (awaitingAnswer && holdsUnansweredTransfers() && SingleLegOutcome.appliesTo(tran)
+					&& WalletLegOutcome.mayHaveLeft(e)) {
+				// An internal, own-account or RTGS transfer is ONE request, and it may have been carried out:
+				// the bank (or the wallet platform) was handed it and never answered. Nothing here can ask what
+				// became of it, and sending it again is a second payment, so it is held for back office
+				// (SingleLegOutcome) — never called failed, which is what invites the customer, a batch
+				// re-upload or a standing-order retry to pay again.
+				log.warn("Transfer {} ({}) held: no answer to a request that may have executed", tran.getId(),
+						tran.getReference());
 				tran.setStatus(TranStatus.PROCESSING);
 				tran.setResponseCode(WalletLegOutcome.IN_PROGRESS_CODE);
 				tran.setResponseDescription(WALLET_IN_PROGRESS_DESCRIPTION);
