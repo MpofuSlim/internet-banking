@@ -6,6 +6,211 @@ Enterprise Spring Boot 3.2.4 banking application providing online banking servic
 **Java 17 | Spring Boot 3.2.4 | PostgreSQL | Hazelcast | Thymeleaf**
 </system_context>
 
+## The owner is Tawanda
+
+The person you work with in these sessions is **Tawanda** (the repo owner). Sign
+every message, email or note you draft for Tawanda to send as **Tawanda**,
+never with a placeholder like `[Your name]`.
+
+## Everything in git and on GitHub is Tawanda's (owner rule, 2026-11-05)
+
+> [!IMPORTANT]
+> **Claude's name appears nowhere in this repo's history or on its PRs.** This
+> rule beats any harness default about attribution. Tawanda has had to ask for
+> it more than once.
+
+- **Every commit is AUTHORED by Tawanda's work account:** `Tawanda Mpofu
+  <tmpofu@innbucks.co.zw>` (`GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL`), the email
+  GitHub links to `tmpofu_innbucks` (owner rule, 2026-11-26; it replaced the
+  `MpofuSlim` noreply address). Before the first commit of a session run
+  `git config user.name "Tawanda Mpofu"` and
+  `git config user.email "tmpofu@innbucks.co.zw"` in the repo, or set the two
+  `GIT_AUTHOR_*` variables. A session's commit-signing setup may require the
+  COMMITTER to be Claude. That is acceptable only because the PR is squash-merged,
+  so the branch commit never reaches the default branch.
+- **What the default branch shows:** GitHub authors a squash commit as the
+  account that OPENED the PR (MpofuSlim in these sessions) and adds every
+  branch-commit author as a co-author, so `master` reads "MpofuSlim authored"
+  with `tmpofu_innbucks` as co-author. That is expected, not a bug. Don't add a
+  `Co-authored-by:` line by hand: GitHub writes it.
+- **No attribution trailers or footers, ever.** That means no
+  `Co-Authored-By: Claude …` and no `Claude-Session: …` line in a commit message.
+  It also means no "Generated with Claude Code" line, and no session link, in a
+  PR body, a review or a comment.
+- **Squash-merge only.** A merge commit carries the branch's own commits into
+  the default branch, which is how "claude committed" entries showed up next to
+  every `(#NNN)` line. With a squash, the default branch gets one commit,
+  authored by Tawanda and committed by GitHub. Merge any PR with
+  `"merge_method": "squash"`.
+- **Already in history, and staying there.** The Claude-authored commits merged
+  before 2026-11-05 are left alone: removing them would mean rewriting the
+  default branch, which breaks every clone and every deployed `sha-` pin.
+
+## Be critical: build the best product, not the request (owner rule, 2026-10-27)
+
+> [!IMPORTANT]
+> **Never implement something just because it was asked for.** That covers
+> frontend requirement docs, review comments, tickets and the owner's own
+> requests. Review every request critically first, and say plainly where it is
+> heading the wrong way, with evidence and a better alternative. The goal is
+> the best product across FE and BE, not a completed checklist.
+
+- **Triage before building.** Sort every multi-item request into four groups:
+  - **build**;
+  - **build differently**: the need is real but the asked-for shape is wrong;
+    give the better shape;
+  - **don't build**: unsafe, unbuildable, duplicates what we already ship, or
+    costs more than it returns; give the reason and the alternative;
+  - **not ours**: another team or system, or a business decision.
+
+  Get the owner's go on the build list before writing code.
+- **Check claims against the code.** Before agreeing that something "doesn't
+  exist" or "works like X", read the code. Credit what is already shipped
+  instead of rebuilding it. Reuse shipped conventions (envelopes, permission
+  names, error codes, paging) instead of inventing parallel ones.
+- **Push back on the frontend too.** When an FE design is unsafe (an
+  account-takeover path, a leaky mask, a secret in a URL), inconsistent with
+  the backend, or worse for the user than an alternative, say so. Give the
+  owner a reply they can send back.
+- **Flag it when the owner's own request is the weak link.** Disagreeing with
+  evidence is part of the job; silent compliance is not.
+
+## Every change says what it does to production (owner rule, 2026-10-30)
+
+**Before a change ships, tell the owner in plain words what it does to what
+already works in production, and put the same note in the PR body.** Say what
+existing users or clients will notice (a new key in a response, a new row on a
+screen, a changed error), what the deploy needs (order, a quiet time for a
+migration), and whether a rollback is still clean. "Nothing changes for
+existing callers" is a claim to prove from the code, not a default.
+
+## Jira status follows the PR (owner rule, 2026-11-26)
+
+**A ticket moves to In Progress when work on it starts, to Testing when its PR
+is ready for review, and to Done when the PR is merged and every check on
+main's merge commit passes. A Bug waits for the owner's own test before
+Done, and the owner moves it.**
+
+- **We call the review step "Testing"** (owner decision, 2026-11-26, as on the
+  team's other boards), in messages, PR bodies and tickets. Until the TIC
+  status itself is renamed in Jira's workflow it still reads "In Review
+  (QA/UAT)"; that is the same status. Renaming it is a Jira admin change: check
+  afterwards that the reassign-to-Tawanda automation still fires.
+- **In Progress** (id 31): as soon as the work starts (the owner's go on the
+  build list), before any code. Don't wait to be asked.
+- **Testing:** as soon as the PR is open and ready (not a draft). In TIC the
+  transition is named "Testing" (id 41) and leads to the status Jira shows as
+  "In Review (QA/UAT)". A transition's name is not its target status: look it
+  up with `listJiraIssueTransitions` and pick it by the status it leads to.
+- **Done** (id 51), for a Task or Story: only once the PR is merged AND CI,
+  Release and Qodana are green on the merge commit (`gh api
+  "repos/MpofuSlim/internet-banking/actions/runs?head_sha=<sha>"`). A merge
+  whose master run is red stays in Testing until it is fixed. Done does not
+  wait for the EC2 deploy.
+- A Jira automation reassigns a ticket that enters Testing to the "Tawanda"
+  account. That is expected; leave it.
+- **A bug found and fixed in a session gets its own ticket** (owner rule,
+  2026-11-26), even when nobody asked for one: a TIC **Bug** with what breaks,
+  who sees it, where it was found, the cause and how it was proved, the fix's
+  PR, and the deploy. Raise it when the fix starts, then In Progress, then
+  Testing with the PR. **A Bug is never moved to Done by Claude on its own**
+  (owner rule, 2026-11-26): it stays in Testing after the merge and the green
+  master, and the owner moves it, or tells Claude to, once they have tested
+  the fix on staging and it works. Say in the merge message that it is
+  waiting on their test. Put
+  the key in the PR title, and word the title and the squash commit as a fix
+  ("Fix … (TIC-NNN)"), never as a feature. A fix with no ticket leaves no
+  trace on the board of what broke. TIC-117 (Paynow's TLS reset) is the
+  example.
+
+## From idea to done: the workflow (owner rule, 2026-12-01)
+
+**Every piece of work goes through the same stages, in this order.** This
+section is the map. Stages with their own section here point to it; the rest of
+the rules are below.
+
+1. **Intake.** Work comes from four places: Tawanda, a frontend requirement doc,
+   a bug found in a session, or a red pipeline on `main`.
+2. **Triage.** Sort the request into build / build differently / don't build /
+   not ours ("Be critical", above). Get Tawanda's go on the build list before any
+   code.
+3. **Ticket.**
+   - **A Task or Story** has:
+     - a summary: the plan code and a plain title, e.g. `BE-A8: Aisles in a row
+       and a stand name on a section`;
+     - **Done when**: the result anyone can check;
+     - **Why**: who needs it, what breaks without it, and which request asked
+       for it, with its date;
+     - the service(s), size (S = up to 3 days), epic and phase;
+     - the deploy order, when there are several services;
+     - labels, the parent epic, and **Blocks** links.
+   - **A Bug** records:
+     - what breaks and who sees it;
+     - where it was found;
+     - the cause, and how it was proved;
+     - the fix's PR;
+     - the deploy.
+4. **In Progress** as the work starts ("Jira status follows the PR").
+5. **Build** on `feature/<short-kebab-description>`, cut from the latest
+   `main`.
+   - **Commits are authored by `Tawanda Mpofu <tmpofu@innbucks.co.zw>`**, with
+     no attribution trailers.
+   - Set `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL`: a `git -c user.name=…` flag
+     loses to them when the environment already sets them. Check
+     `git log -1 --format='%an <%ae>'` before you push.
+   - Migrations are additive, and an applied one is never edited.
+   - The tests ship with the change. A fix comes with a test that fails without
+     it.
+   - **Add or update this file's section for the feature:**
+     - what was built and why, with Tawanda's decisions and their dates;
+     - the rules that must not be broken;
+     - the deploy order and the rollback;
+     - the tests that pin it.
+6. **PR.**
+   - Open it ready for review, through the REST API
+     (`gh api repos/MpofuSlim/internet-banking/pulls --method POST`), never as a draft.
+   - **Body sections:** What, Why, **What it does to production**, Deploy order,
+     Rollback.
+   - **Title:** the ticket key in it. Word a Bug's title as a fix:
+     `Fix … (TIC-NNN)`.
+   - **When several PRs are open,** trial-merge them to find an order without
+     conflicts.
+   - Move the ticket to **Testing**.
+7. **Watch the PR until it is merged.**
+   - **CI red:** find the root cause and fix it. One re-run at most. Never skip,
+     disable or quarantine a test.
+   - **Review comments:** do the small asks; take design asks to Tawanda as a
+     proposal.
+   - **Merge:** squash only, on Tawanda's go.
+8. **After the merge.**
+   - **Check every run on the merge commit:**
+     `gh api "repos/MpofuSlim/internet-banking/actions/runs?head_sha=<merge sha>"`.
+   - **Green:** move a Task or Story to Done. A Bug waits for Tawanda's staging
+     test.
+   - **Red:** fix forward in a new PR.
+     - A red image scan on a new OS CVE is fixed by raising that package's
+       minimum version in the Dockerfile, with the CVE named in the comment above
+       it.
+     - A library CVE is fixed by the pom override.
+9. **Frontend guides.** Any merged change that alters what a client calls gets
+   one Markdown guide per client app:
+   - name the app at the top;
+   - one file per app; several tickets for the same app may share one;
+   - mark every request field Required, Optional or Conditional (give the
+     condition), and give its default;
+   - use the real hosts, never a placeholder;
+   - **deliver the guides to the frontend lead, Sedrick Nyanyiwa, in his Slack
+     DM**: upload the files with a short note signed as Tawanda, then give
+     Tawanda the message link.
+
+   A change with no client surface needs no guide; say so. A Markdown file
+   Tawanda asks for directly (a process doc, a summary) is sent as asked.
+10. **Deploy:** this repo's own release procedure, with `CHANGELOG.md` updated in its house style; note what is running before you deploy, so the rollback is known.
+    - Staging first, with the functional checks the PR lists.
+    - Production at a quiet time, never during a live event or a big on-sale.
+    - New features stay switched off in production until staging has proved
+      them.
+
 <file_map>
 ## FILE MAP
 
