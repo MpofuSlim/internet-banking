@@ -214,15 +214,19 @@ the rules are below.
 ## CI: two sets of workflows, one per owner (2026-12-01)
 
 **This repo is built by different workflows depending on whose copy it is.**
-Every job carries an owner condition, so the two sets never build the same push
-twice.
+The new workflows' jobs carry `github.repository_owner != 'innbucks'`, so they
+never run beside the organisation's own CI.
 
-- **`ci.yml` runs only in the innbucks organisation's copy**
-  (`github.repository_owner == 'innbucks'`). It calls the organisation's shared
-  workflows (`innbucks/ci-workflows`, build + test, then the release back-merge),
-  which a repository outside that organisation cannot read. In MpofuSlim's copy
-  every run of it failed at startup with no jobs, so `main` read red whatever
-  the code did.
+- **`ci.yml` is the innbucks organisation's CI, kept byte-for-byte as they wrote
+  it, and is DISABLED in MpofuSlim's copy** (Actions → CI → Disable workflow; a
+  repository setting, not a file change). It calls the organisation's shared
+  workflows (`innbucks/ci-workflows`: build + test, then the release
+  back-merge), which a repository outside that organisation cannot read, so here
+  every run failed at startup with no jobs and `main` read red whatever the code
+  did. **An `if:` on its jobs does not help**: GitHub resolves a reusable
+  workflow before it evaluates any condition (tried on #2, still a startup
+  failure). Don't edit the file to fix that here; it would no longer match the
+  organisation's.
 - **`test.yml` and `qodana_code_quality.yml` run everywhere else.** They follow
   the other repos' CI (ticketing-system, InnRewards, market-place,
   innbucks-loans):

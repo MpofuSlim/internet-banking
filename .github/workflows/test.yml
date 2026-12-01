@@ -5,9 +5,9 @@ name: Test
 #
 # ci.yml calls the innbucks organisation's shared workflows
 # (innbucks/ci-workflows), which a repository outside that organisation cannot
-# read, so it only runs in the innbucks organisation's copy of this repo. This
-# workflow is the reverse: it runs everywhere EXCEPT the innbucks organisation,
-# so the two never build the same push twice.
+# read, so it is disabled in this copy (Actions settings) and kept unchanged for
+# the organisation. This workflow is the reverse: it runs everywhere EXCEPT the
+# innbucks organisation, so the two never build the same push twice.
 
 on:
   pull_request:

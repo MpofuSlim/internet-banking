@@ -19,13 +19,8 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Runs only in the innbucks organisation's copy of this repo: a repository
-# outside that organisation cannot read innbucks/ci-workflows. Everywhere else,
-# test.yml and qodana_code_quality.yml are the CI.
-
 jobs:
   ci:
-    if: github.repository_owner == 'innbucks'
     uses: innbucks/ci-workflows/.github/workflows/client-service-ci.yml@1.4.0
     with:
       java-version: '17'
