@@ -293,6 +293,97 @@ class TransactionProcessorTest {
 			verify(transactionService).getAccountDetails(eq(tx.getBeneficiaryAccount()), any());
 		}
 
+		// ---- an entry turned away AFTER its batch was debited (BulkEntryRefund) ----
+		// In a batch whose entries are only checked when they are paid, a beneficiary account that is not there
+		// fails here — after the whole batch, this entry included, has been debited into the bank's pool.
+
+		private Transaction fundedEntryOfABatchCheckedOnlyNow() {
+			Batch batch = TestFixtures.batch();
+			batch.setId("batch-late");
+			batch.setEntryValidationMode(BatchEntryValidationMode.POST_APPROVAL);
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.BULK_DEBIT_APPROVED);
+			tx.setDebitMode(DebitMode.BULK);
+			tx.setBatchId("batch-late");
+			tx.setDebitReference("BULK-DEBIT-REF");
+			tx.setSourceAccountName("Acme Corp");
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingBatchTransactions(any(Integer.class), any(), any()))
+					.thenReturn(List.of(tx));
+			when(authProfileService.getBanksByTranType(any())).thenReturn(Collections.emptyList());
+			when(transactionService.claimForProcessing(tx.getId())).thenReturn(1);
+			when(batchService.get("batch-late")).thenReturn(Optional.of(batch));
+			return tx;
+		}
+
+		private void beneficiaryIsNotThere(Transaction tx) {
+			when(transactionService.getAccountDetails(eq(tx.getBeneficiaryAccount()), any()))
+					.thenReturn(AccountInquiryResponseDto.builder().responseCode("014")
+							.responseDescription("No such account").build());
+		}
+
+		@Test
+		void anEntryTurnedAwayAfterItsBatchWasDebitedHasItsRefundQueuedBeforeItIsSaved() {
+			Transaction tx = fundedEntryOfABatchCheckedOnlyNow();
+			beneficiaryIsNotThere(tx);
+			when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+
+			processor.processPendingBatchTransactions();
+
+			assertThat(tx.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(tx.getResponseCode()).isEqualTo("014");
+			var saf = ArgumentCaptor.forClass(SafTransaction.class);
+			var order = inOrder(safTransactionService, transactionService);
+			order.verify(safTransactionService).post(saf.capture());
+			order.verify(transactionService).updateTransactionAsync(tx, TranStatus.PROCESSING);
+			assertThat(saf.getValue().getType()).isEqualTo(SafType.BULK_DEBIT_REVERSAL);
+			assertThat(saf.getValue().getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(saf.getValue().getTransaction()).isSameAs(tx);
+			verify(transactionService, never()).processApprovedTransaction(any());
+		}
+
+		@Test
+		void whileEntriesMayNotBeRefundedSuchAnEntryIsLeftAsItAlwaysWas() {
+			Transaction tx = fundedEntryOfABatchCheckedOnlyNow();
+			beneficiaryIsNotThere(tx);
+
+			processor.processPendingBatchTransactions();
+
+			assertThat(tx.getResponseCode()).isEqualTo("014");
+			verify(safTransactionService, never()).post(any());
+			verify(transactionService).updateTransactionAsync(tx, TranStatus.PROCESSING);
+		}
+
+		// An entry debited on its own was never paid for when it is turned away here: there is nothing to hand back.
+		@Test
+		void anEntryDebitedOnItsOwnOwesNothingWhenItIsTurnedAway() {
+			Transaction tx = fundedEntryOfABatchCheckedOnlyNow();
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			tx.setDebitMode(DebitMode.INDIVIDUAL);
+			tx.setDebitReference(null);
+			beneficiaryIsNotThere(tx);
+			when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+
+			processor.processPendingBatchTransactions();
+
+			verify(safTransactionService, never()).post(any());
+		}
+
+		// An unexpected error is not proof that nothing was sent — the dispatch itself may have thrown after
+		// the bank was called. Money is not handed back on that.
+		@Test
+		void anUnexpectedErrorIsNotProofThatTheEntryWasNeverSent() {
+			Transaction tx = fundedEntryOfABatchCheckedOnlyNow();
+			when(transactionService.getAccountDetails(eq(tx.getBeneficiaryAccount()), any()))
+					.thenThrow(new IllegalStateException("something broke"));
+			org.mockito.Mockito.lenient().when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+
+			processor.processPendingBatchTransactions();
+
+			assertThat(tx.getStatus()).isEqualTo(TranStatus.ERROR);
+			verify(safTransactionService, never()).post(any());
+		}
+
 		// The deadlock guard: two entries debiting the SAME account must never be in flight at once
 		// (core banking locks the account row per debit — concurrent debits deadlock its DB under
 		// load), while entries on a DIFFERENT account keep running in parallel.
@@ -681,6 +772,33 @@ class TransactionProcessorTest {
 			verify(transactionService, never()).updateTransactionAsync(any(), any());
 		}
 
+		// When entries may be refunded one by one (BulkEntryRefund), the refund is queued where the wallet's
+		// answer arrives, before that answer is saved — so this job only ever finds a declined entry with no row
+		// when that queueing failed. It must NOT queue one itself: it has no claim, and two schedulers reading
+		// the same entry would each write a row, and each row would be paid. It writes the entry off, loudly.
+		@Test
+		void aBulkEntryFoundWithNoRefundQueuedIsWrittenOffForBackOfficeAndNeverQueuedFromHere() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setDebitMode(DebitMode.BULK);
+			tx.setBatchId("batch-1");
+			tx.setDebitReference("BULK-DEBIT-REF");
+			tx.setStatus(TranStatus.COMPLETED);
+			tx.setCreditResponseCode("004");
+			when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(List.of("004"));
+			when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			when(transactionService.getFailedTransactions(any())).thenReturn(List.of(tx));
+
+			processor.processFailedTransactions();
+
+			var saf = ArgumentCaptor.forClass(SafTransaction.class);
+			verify(safTransactionService).post(saf.capture());
+			assertThat(saf.getValue().getType()).isEqualTo(SafType.BULK_DEBIT_REVERSAL);
+			assertThat(saf.getValue().getStatus()).as("never PENDING: PENDING is paid").isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getValue().getResponseDescription())
+					.isEqualTo(TransactionProcessor.BULK_ENTRY_REFUND_NOT_QUEUED);
+		}
+
 		@Test
 		void individualDebitGetsAPendingDebitReversal() {
 			Transaction tx = TestFixtures.transferTransaction();
@@ -1061,6 +1179,495 @@ class TransactionProcessorTest {
 			assertThat(saf.getStatus()).isEqualTo(TranStatus.PENDING);
 			assertThat(saf.getAttempts()).isZero();
 			assertThat(saf.getLastAttempt()).isNull();
+		}
+
+		// ---- one batch entry's money handed back (BulkEntryRefund) ----
+		// A payout of that entry's amount from the bank's bulk disbursement pool to the account the batch was
+		// debited from. Never a reversal of the batch's debit: that returns the entries that WERE paid as well.
+
+		private Batch basket() {
+			Batch batch = TestFixtures.batch();          // BULK, ZWG, debited from bank account 1000000001
+			batch.setId("batch-1");
+			batch.setType(BatchType.INTERNAL_TRANSFER);
+			batch.setDebitReference("BULK-DEBIT-REF");
+			return batch;
+		}
+
+		private Transaction unpaidEntry() {
+			Transaction entry = TestFixtures.transferTransaction();   // INTERNAL, ZWG 100, from 1000000001
+			entry.setDebitMode(DebitMode.BULK);
+			entry.setBatchId("batch-1");
+			entry.setDebitReference("BULK-DEBIT-REF");
+			entry.setStatus(TranStatus.COMPLETED);
+			entry.setResponseCode("051");
+			return entry;
+		}
+
+		private SafTransaction refundDueFor(Transaction entry) {
+			SafTransaction saf = SafTransaction.builder().type(SafType.BULK_DEBIT_REVERSAL)
+					.status(TranStatus.PENDING).attempts(0).transaction(entry).build();
+			saf.setId("saf-entry");
+			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(safTransactionService.getTransactions(eq(TranStatus.PENDING), anyInt())).thenReturn(List.of(saf));
+			when(safTransactionService.claimForReversal("saf-entry", TranStatus.PENDING, TranStatus.PROCESSING))
+					.thenReturn(1);
+			return saf;
+		}
+
+		@Mock private CPSubsystem cpSubsystem;
+		@Mock private FencedLock dispatchLock;
+
+		/** Refunds are switched on, and no dispatch run is paying out of the pool: its lock is free to take. */
+		private void entriesMayBeRefunded() {
+			when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			org.mockito.Mockito.lenient().when(hazelcastInstance.getCPSubsystem()).thenReturn(cpSubsystem);
+			org.mockito.Mockito.lenient().when(cpSubsystem.getLock(TransactionProcessor.DISPATCH_LOCK))
+					.thenReturn(dispatchLock);
+			org.mockito.Mockito.lenient().when(dispatchLock.tryLock()).thenReturn(true);
+		}
+
+		/** What the entry's own record says NOW — read again before anything is sent, whatever the row's copy says. */
+		private void onRecord(Transaction queuedFor, Transaction asItIsNow) {
+			when(transactionService.get(queuedFor.getId())).thenReturn(Optional.of(asItIsNow));
+		}
+
+		private void onRecord(Transaction entry) {
+			onRecord(entry, entry);
+		}
+
+		/** The same entry as its record reads a moment later. */
+		private Transaction laterRecordOf(Transaction entry) {
+			Transaction now = unpaidEntry();
+			now.setId(entry.getId());
+			return now;
+		}
+
+		@Test
+		void anUnpaidBatchEntryIsPaidBackOutOfThePoolToTheBatchesAccount() {
+			Transaction entry = unpaidEntry();
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+			onRecord(entry);
+			when(batchService.get("batch-1")).thenReturn(Optional.of(basket()));
+			when(bankersRealmClient.postTransaction(any())).thenReturn(zw.co.innbucks.core.dto.TransactionDto.builder()
+					.responseCode("000").responseDescription("Approved").upstreamReference("BR-REFUND-1").build());
+
+			processor.processPendingReversals();
+
+			var sent = ArgumentCaptor.forClass(zw.co.innbucks.core.dto.TransactionDto.class);
+			verify(bankersRealmClient, times(1)).postTransaction(sent.capture());
+			assertThat(sent.getValue().getMessageType()).isEqualTo(zw.co.innbucks.core.dto.enums.MessageType.REQUEST);
+			assertThat(sent.getValue().getExtendedType())
+					.isEqualTo(zw.co.innbucks.core.dto.enums.ExtendedTypeDto.BULK_DISBURSEMENT);
+			assertThat(sent.getValue().getReference()).isEqualTo("BULK-DEBIT-REF");
+			assertThat(sent.getValue().getDestinationAccount()).isEqualTo("1000000001");
+			assertThat(sent.getValue().getAmount())
+					.isEqualTo(zw.co.innbucks.core.util.TransactionUtil.getAmountInMinorCurrency(entry.getAmount()));
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(saf.getResponseCode()).isEqualTo("000");
+			assertThat(saf.getUpstreamReference()).isEqualTo("BR-REFUND-1");
+			verify(transactionService).markDebitReversed(entry.getId());
+			verify(safTransactionService).put(saf);
+		}
+
+		// Off — as it ships — nothing is sent, and the row ends exactly as it always has.
+		@Test
+		void whileEntriesMayNotBeRefundedTheRowIsAbortedAsItAlwaysWas() {
+			SafTransaction saf = refundDueFor(unpaidEntry());
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription()).isEqualTo("Bulk debit reversals are disabled");
+			verify(bankersRealmClient, never()).postTransaction(any());
+			verifyNoInteractions(batchService);
+			verify(transactionService, never()).get(any());
+		}
+
+		// An RTGS or ZIPIT basket's money is in another suspense. A payout from the bulk disbursement pool would
+		// be paid out of other batches' money.
+		@Test
+		void anEntryOfAnRtgsBatchIsStillBackOffices() {
+			Transaction entry = unpaidEntry();
+			entry.setExtendedType(ExtendedType.RTGS);
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription()).isEqualTo("Bulk debit reversals are disabled");
+			verify(bankersRealmClient, never()).postTransaction(any());
+		}
+
+		// The refund is refused, not guessed at, whenever the record does not vouch for it. The two that would
+		// pay twice: an entry that reads PAID, and one already handed back.
+		@Test
+		void anEntryThatReadsPaidIsNeverRefunded() {
+			Transaction entry = unpaidEntry();               // the copy loaded with the row: unpaid
+			Transaction now = laterRecordOf(entry);
+			now.setResponseCode("000");                      // its record, read again: paid
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+			onRecord(entry, now);
+			when(batchService.get("batch-1")).thenReturn(Optional.of(basket()));
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription())
+					.isEqualTo("Not refunded automatically: it is not on record as finished and unpaid");
+			verify(bankersRealmClient, never()).postTransaction(any());
+			verify(transactionService, never()).markDebitReversed(any());
+		}
+
+		@Test
+		void anEntryAlreadyHandedBackIsNeverRefundedAgain() {
+			Transaction entry = unpaidEntry();               // the copy loaded with the row: not handed back
+			Transaction now = laterRecordOf(entry);
+			now.setDebitReversed(true);                      // its record, read again: handed back since
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+			onRecord(entry, now);
+			when(batchService.get("batch-1")).thenReturn(Optional.of(basket()));
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription()).contains("already been handed back");
+			verify(bankersRealmClient, never()).postTransaction(any());
+		}
+
+		@Test
+		void anEntryWhoseBatchCannotBeFoundOrIsNotItsOwnIsLeftToBackOffice() {
+			Transaction entry = unpaidEntry();
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+			onRecord(entry);
+			when(batchService.get("batch-1")).thenReturn(Optional.empty());
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription()).isEqualTo("Not refunded automatically: its batch could not be found");
+			verify(bankersRealmClient, never()).postTransaction(any());
+		}
+
+		// Payouts of a batch share its reference, so the bank cannot tell a repeat from a new one. Anything
+		// short of a clear "done" therefore ENDS the refund: it is never sent a second time.
+		@Test
+		void aRefundTheBankRefusesIsNotSentAgain() {
+			Transaction entry = unpaidEntry();
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+			onRecord(entry);
+			when(batchService.get("batch-1")).thenReturn(Optional.of(basket()));
+			when(bankersRealmClient.postTransaction(any())).thenReturn(zw.co.innbucks.core.dto.TransactionDto.builder()
+					.responseCode("096").responseDescription("Outcome unknown").build());
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).as("not PENDING: PENDING is sent again next cycle").isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseCode()).isEqualTo("096");
+			assertThat(saf.getResponseDescription()).contains("096").contains("NOT sent again");
+			verify(transactionService, never()).markDebitReversed(any());
+			verify(safTransactionService).put(saf);
+		}
+
+		@Test
+		void aRefundThatGetsNoAnswerIsNotSentAgain() {
+			Transaction entry = unpaidEntry();
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+			onRecord(entry);
+			when(batchService.get("batch-1")).thenReturn(Optional.of(basket()));
+			when(bankersRealmClient.postTransaction(any())).thenThrow(new RuntimeException("Read timed out",
+					new java.net.SocketTimeoutException("Read timed out")));
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription()).contains("not answered").contains("NOT sent again");
+			verify(transactionService, never()).markDebitReversed(any());
+		}
+
+		@Test
+		void aRefundAnsweredWithNothingIsNotSentAgain() {
+			Transaction entry = unpaidEntry();
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+			onRecord(entry);
+			when(batchService.get("batch-1")).thenReturn(Optional.of(basket()));
+			when(bankersRealmClient.postTransaction(any())).thenReturn(null);
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			verify(transactionService, never()).markDebitReversed(any());
+		}
+
+		// The one failure that is tried again: the request provably never left, so nothing can have been paid.
+		@Test
+		void aRefundThatNeverLeftIsTriedAgain() {
+			Transaction entry = unpaidEntry();
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+			onRecord(entry);
+			when(batchService.get("batch-1")).thenReturn(Optional.of(basket()));
+			when(bankersRealmClient.postTransaction(any())).thenThrow(new RuntimeException("refused",
+					new java.net.ConnectException("Connection refused")));
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(saf.getAttempts()).isEqualTo(1);
+			verify(safTransactionService).put(saf);
+			verify(transactionService, never()).markDebitReversed(any());
+		}
+
+		// A refund is queued a beat BEFORE its entry's own outcome is saved. Read in between, the entry still says
+		// PROCESSING: that is "not yet", so the row waits for the next run — it is not written off.
+		@Test
+		void aRefundReadBeforeItsEntrysOutcomeIsSavedWaitsForIt() {
+			Transaction entry = unpaidEntry();
+			Transaction now = laterRecordOf(entry);
+			now.setStatus(TranStatus.PROCESSING);
+			now.setResponseCode(null);
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+			onRecord(entry, now);
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(saf.getAttempts()).as("a wait spends a try, so it cannot wait for ever").isEqualTo(1);
+			verify(bankersRealmClient, never()).postTransaction(any());
+			verifyNoInteractions(batchService);
+			verify(safTransactionService).put(saf);
+		}
+
+		@Test
+		void aRefundWhoseEntryNeverSettlesEndsForBackOfficeOnItsLastTry() {
+			Transaction entry = unpaidEntry();
+			Transaction now = laterRecordOf(entry);
+			now.setStatus(TranStatus.PROCESSING);
+			now.setResponseCode(null);
+			SafTransaction saf = refundDueFor(entry);
+			saf.setAttempts(2);                              // of 3: this run is the last
+			entriesMayBeRefunded();
+			onRecord(entry, now);
+			when(batchService.get("batch-1")).thenReturn(Optional.of(basket()));
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription())
+					.isEqualTo("Not refunded automatically: it is not on record as finished and unpaid");
+			verify(bankersRealmClient, never()).postTransaction(any());
+		}
+
+		@Test
+		void anEntryThatCannotBeReadIsLeftToBackOffice() {
+			Transaction entry = unpaidEntry();
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+			when(transactionService.get(entry.getId())).thenReturn(Optional.empty());
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription()).isEqualTo("Not refunded automatically: the entry could not be read");
+			verify(bankersRealmClient, never()).postTransaction(any());
+		}
+
+		// Nothing in the database stops a second refund row for one entry, and nothing at the bank would tell its
+		// payout from the first. So an entry with two rows is refunded by NEITHER — whichever is read first.
+		@Test
+		void anEntryWithTwoRefundsOnFileIsRefundedByNeither() {
+			Transaction entry = unpaidEntry();
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+			onRecord(entry);
+			when(safTransactionService.countFor(entry.getId(), SafType.BULK_DEBIT_REVERSAL)).thenReturn(2L);
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription()).contains("more than one refund on file");
+			verify(bankersRealmClient, never()).postTransaction(any());
+			verifyNoInteractions(batchService);
+			verify(transactionService, never()).markDebitReversed(any());
+		}
+
+		// The row is marked as sent BEFORE the request goes. So when something nobody foresaw happens during the
+		// call — not an exception the code handles, an Error — the job's own save still writes "do not send again",
+		// never the PENDING the row was loaded with (which is sent again 70 seconds later).
+		@Test
+		void aFailureNobodyForesawStillLeavesTheRowMarkedAsSent() {
+			Transaction entry = unpaidEntry();
+			SafTransaction saf = refundDueFor(entry);
+			entriesMayBeRefunded();
+			onRecord(entry);
+			when(batchService.get("batch-1")).thenReturn(Optional.of(basket()));
+			when(bankersRealmClient.postTransaction(any())).thenThrow(new StackOverflowError("simulated"));
+
+			org.assertj.core.api.Assertions.assertThatThrownBy(() -> processor.processPendingReversals())
+					.isInstanceOf(StackOverflowError.class);
+
+			assertThat(saf.getStatus()).as("not PENDING").isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription()).isEqualTo(TransactionProcessor.BULK_ENTRY_REFUND_OUTCOME_NOT_RECORDED);
+			verify(safTransactionService).put(saf);
+			verify(transactionService, never()).markDebitReversed(any());
+		}
+
+		// A refund the bank does not answer is ended for back office, never retried. So once the bank fails to
+		// answer one, no more are sent in that run: a bank that has stopped answering must not turn every queued
+		// refund into a manual one. The rest are left untouched — not claimed, no try spent — for the next run.
+		private SafTransaction[] twoRefundsDue() {
+			Transaction first = unpaidEntry();
+			Transaction second = unpaidEntry();
+			SafTransaction one = SafTransaction.builder().type(SafType.BULK_DEBIT_REVERSAL)
+					.status(TranStatus.PENDING).attempts(0).transaction(first).build();
+			one.setId("saf-1");
+			SafTransaction two = SafTransaction.builder().type(SafType.BULK_DEBIT_REVERSAL)
+					.status(TranStatus.PENDING).attempts(0).transaction(second).build();
+			two.setId("saf-2");
+			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(safTransactionService.getTransactions(eq(TranStatus.PENDING), anyInt())).thenReturn(List.of(one, two));
+			when(safTransactionService.claimForReversal("saf-1", TranStatus.PENDING, TranStatus.PROCESSING))
+					.thenReturn(1);
+			entriesMayBeRefunded();
+			onRecord(first);
+			when(batchService.get("batch-1")).thenReturn(Optional.of(basket()));
+			return new SafTransaction[]{one, two};
+		}
+
+		@Test
+		void onceTheBankDoesNotAnswerARefundNoMoreAreSentInThatRun() {
+			SafTransaction[] due = twoRefundsDue();
+			when(bankersRealmClient.postTransaction(any())).thenThrow(new RuntimeException("Read timed out",
+					new java.net.SocketTimeoutException("Read timed out")));
+
+			processor.processPendingReversals();
+
+			assertThat(due[0].getStatus()).isEqualTo(TranStatus.ABORTED);
+			verify(bankersRealmClient, times(1)).postTransaction(any());
+			verify(safTransactionService, never()).claimForReversal(eq("saf-2"), any(), any());
+			verify(safTransactionService, never()).put(due[1]);
+			assertThat(due[1].getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(due[1].getAttempts()).isZero();
+		}
+
+		@Test
+		void onceARefundCannotReachTheBankNoMoreAreTriedInThatRun() {
+			SafTransaction[] due = twoRefundsDue();
+			when(bankersRealmClient.postTransaction(any())).thenThrow(new RuntimeException("refused",
+					new java.net.ConnectException("Connection refused")));
+
+			processor.processPendingReversals();
+
+			assertThat(due[0].getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(due[0].getAttempts()).isEqualTo(1);
+			verify(bankersRealmClient, times(1)).postTransaction(any());
+			verify(safTransactionService, never()).claimForReversal(eq("saf-2"), any(), any());
+			assertThat(due[1].getAttempts()).isZero();
+		}
+
+		// A refund is a posting on the pool's row at the bank, like every payout, and two postings there at once
+		// deadlock the bank, which fails one of them. So a refund goes out under the dispatch run's own lock.
+		@Test
+		void theRefundIsSentUnderTheDispatchRunsLockWhichIsAlwaysGivenBack() {
+			Transaction entry = unpaidEntry();
+			refundDueFor(entry);
+			entriesMayBeRefunded();
+			onRecord(entry);
+			when(batchService.get("batch-1")).thenReturn(Optional.of(basket()));
+			when(bankersRealmClient.postTransaction(any())).thenThrow(new RuntimeException("Read timed out",
+					new java.net.SocketTimeoutException("Read timed out")));
+
+			processor.processPendingReversals();
+
+			InOrder order = inOrder(dispatchLock, bankersRealmClient);
+			order.verify(dispatchLock).tryLock();
+			order.verify(bankersRealmClient).postTransaction(any());
+			order.verify(dispatchLock).unlock();
+		}
+
+		// While a dispatch run holds that lock — here or on another node — nothing is sent. That can last as long
+		// as a payroll takes, so the wait costs no try: the row goes back exactly as it was, and the next one is
+		// not even claimed.
+		@Test
+		void whileADispatchRunIsPayingOutOfThePoolARefundWaitsWithoutSpendingATry() {
+			SafTransaction[] due = twoRefundsDue();
+			when(dispatchLock.tryLock()).thenReturn(false);
+
+			processor.processPendingReversals();
+
+			assertThat(due[0].getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(due[0].getAttempts()).as("no try spent").isZero();
+			verify(safTransactionService).put(due[0]);
+			verify(bankersRealmClient, never()).postTransaction(any());
+			verify(dispatchLock, never()).unlock();
+			verify(safTransactionService, never()).claimForReversal(eq("saf-2"), any(), any());
+		}
+
+		// A bank that answers — whatever it answers — does not stop the run: the next refund is sent.
+		@Test
+		void aRefundTheBankRefusesDoesNotStopTheNextOne() {
+			SafTransaction[] due = twoRefundsDue();
+			onRecord(due[1].getTransaction());
+			when(safTransactionService.claimForReversal("saf-2", TranStatus.PENDING, TranStatus.PROCESSING))
+					.thenReturn(1);
+			when(bankersRealmClient.postTransaction(any())).thenReturn(
+					zw.co.innbucks.core.dto.TransactionDto.builder().responseCode("051").build(),
+					zw.co.innbucks.core.dto.TransactionDto.builder().responseCode("000").build());
+
+			processor.processPendingReversals();
+
+			assertThat(due[0].getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(due[1].getStatus()).isEqualTo(TranStatus.COMPLETED);
+			verify(bankersRealmClient, times(2)).postTransaction(any());
+		}
+
+		// Only a refund that never once reached the bank can use up its tries. Nothing was sent, so it ends like
+		// any reversal that ran out — and says so for back office.
+		@Test
+		void aRefundThatCouldNeverBeSentEndsWhenItsTriesRunOut() {
+			Transaction entry = unpaidEntry();
+			SafTransaction saf = refundDueFor(entry);
+			saf.setAttempts(3);                              // of 3: none left
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription()).isEqualTo("Reversal aborted, max attempt limit of 3 reached");
+			verify(bankersRealmClient, never()).postTransaction(any());
+			verify(safTransactionService).put(saf);
+		}
+
+		// An entry the bank never answered is held, and may yet prove paid. Its refund — should a row for one
+		// ever exist — waits, without spending an attempt.
+		@Test
+		void anEntryStillAwaitingItsOutcomeIsNotRefunded() {
+			Transaction entry = unpaidEntry();
+			entry.setStatus(TranStatus.PROCESSING);
+			entry.setResponseCode("009");
+			entry.setProcessed(java.time.LocalDateTime.now());
+			SafTransaction saf = SafTransaction.builder().type(SafType.BULK_DEBIT_REVERSAL)
+					.status(TranStatus.PENDING).attempts(0).transaction(entry).build();
+			saf.setId("saf-entry");
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(safTransactionService.getTransactions(eq(TranStatus.PENDING), anyInt())).thenReturn(List.of(saf));
+			when(safTransactionService.claimForReversal("saf-entry", TranStatus.PENDING, TranStatus.PROCESSING))
+					.thenReturn(1);
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(saf.getAttempts()).isZero();
+			verify(bankersRealmClient, never()).postTransaction(any());
 		}
 	}
 

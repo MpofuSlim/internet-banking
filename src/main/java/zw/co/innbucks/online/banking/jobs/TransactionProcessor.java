@@ -51,6 +51,8 @@ import zw.co.innbucks.online.banking.service.SafTransactionService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
+import zw.co.innbucks.online.banking.util.BulkEntryRefund;
+import zw.co.innbucks.online.banking.util.SingleLegOutcome;
 import zw.co.innbucks.online.banking.util.WalletLegOutcome;
 
 import java.math.BigDecimal;
@@ -64,6 +66,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -112,6 +115,20 @@ public class TransactionProcessor {
 
 	/** Every audit record about a batch names it the same way (see BatchServiceImpl). */
 	private static final String AUDIT_RESOURCE_TYPE = "Batch";
+
+	/**
+	 * The dispatch run's cluster lock. Whoever holds it is the one posting to the bank's bulk disbursement pool:
+	 * a dispatch run paying entries out of it, or a batch entry's refund (refundBulkEntry) paying one back.
+	 */
+	static final String DISPATCH_LOCK = "pending-batch-transactions-poller";
+
+	/** What a batch entry's refund row says from the moment its request may have gone until its outcome is written. */
+	static final String BULK_ENTRY_REFUND_OUTCOME_NOT_RECORDED = "The refund may have been sent to the bank, and what "
+			+ "became of it was not recorded. It is NOT sent again: check the bank's records before refunding by hand";
+
+	/** What the failed-transfers job writes on the row of a batch entry whose refund should have been queued and was not. */
+	static final String BULK_ENTRY_REFUND_NOT_QUEUED = "The entry's refund was not queued when the wallet declined its "
+			+ "credit. Refund it by hand";
 
 	private ExecutorService batchExecutor;
 
@@ -197,7 +214,7 @@ public class TransactionProcessor {
 		// this poller now exists to avoid. Same pattern as the ZIPIT and SWIFT pollers; a node that
 		// misses the lock skips and retries next cycle, which costs nothing (the winner is already
 		// draining the queue, and the claims still guard any overlap).
-		FencedLock lock = hazelcastInstance.getCPSubsystem().getLock("pending-batch-transactions-poller");
+		FencedLock lock = hazelcastInstance.getCPSubsystem().getLock(DISPATCH_LOCK);
 		if (!lock.tryLock()) {
 			log.debug("Pending batch transactions poller is running on another instance — skipping this cycle");
 			return;
@@ -299,6 +316,9 @@ public class TransactionProcessor {
 	                                      List<BankDto> zipitBanks, Map<String, Batch> batchCache) {
 		boolean processed = false;
 		boolean claimed = false;
+		// The entry was turned away by one of the checks below, so nothing was sent anywhere for it. That is the
+		// one way out of here, short of a dispatch, that says for certain it was not paid.
+		boolean failedItsOwnCheck = false;
 		try {
 			// Atomically claim the row before doing any dispatch work. On a multi-node cluster two
 			// pollers can select the same approved rows; the claim flips AUTH_APPROVED/
@@ -317,6 +337,7 @@ public class TransactionProcessor {
 			if (!StringUtils.hasText(transaction.getSourceAccountName())
 					&& StringUtils.hasText(transaction.getSourceAccount())) {
 				if (!isSourceAccountValid(transaction)) {
+					failedItsOwnCheck = true;
 					return;
 				}
 			}
@@ -331,6 +352,8 @@ public class TransactionProcessor {
 						|| isBeneficiaryAccountValid(transaction)) {
 					transactionService.processApprovedTransaction(transaction);
 					processed = true;
+				} else {
+					failedItsOwnCheck = true;
 				}
 			} else {
 				//process transaction — validate the beneficiary bank against the matching eligibility list
@@ -352,8 +375,36 @@ public class TransactionProcessor {
 			// The claim left the row PROCESSING, and nothing else may have moved it since — that is
 			// the state the save requires to find, or it drops the write instead of overlaying it.
 			if (claimed && !processed) {
+				// A BULK entry was paid for when its basket was debited. Turned away here — a beneficiary account
+				// that is not there any more, in a batch whose entries are only checked now — its share is in the
+				// bank's pool with nobody to pay it to. Queued BEFORE the entry's own save, as every refund is:
+				// a refund row with no outcome yet is harmless, an outcome with no refund is money left behind.
+				if (failedItsOwnCheck) {
+					queueRefundOfAnEntryNeverSent(transaction);
+				}
 				transactionService.updateTransactionAsync(transaction, TranStatus.PROCESSING);
 			}
+		}
+	}
+
+	/**
+	 * Hands a batch entry's money back when the entry failed one of this dispatcher's own checks after its basket
+	 * was debited (BulkEntryRefund). Only an entry that is on record as finished and unpaid, and only while
+	 * service-config.bulk-entry-refund-enabled is on; an unexpected error is not this — nobody knows what was
+	 * sent before it.
+	 */
+	private void queueRefundOfAnEntryNeverSent(Transaction entry) {
+		if (!serviceConfig.isBulkEntryRefundEnabled() || !BulkEntryRefund.fundedFromTheBanksPool(entry)
+				|| !BulkEntryRefund.finishedUnpaid(entry)) {
+			return;
+		}
+		try {
+			safTransactionService.post(BulkEntryRefund.pending(entry));
+			log.info("Batch entry {} of batch {} failed before it was sent ({}) — its refund from the batch's debit "
+					+ "is queued", entry.getId(), entry.getBatchId(), entry.getResponseCode());
+		} catch (Exception e) {
+			log.error("Batch entry {} of batch {} failed before it was sent, and its refund could not be queued — "
+					+ "the customer is owed a manual refund of it", entry.getId(), entry.getBatchId(), e);
 		}
 	}
 
@@ -653,10 +704,24 @@ public class TransactionProcessor {
 				}
 				//filter responses that need only credit reversal
 				if (serviceConfig.getReverseDebitOnlyResponseCodes().contains(transaction.getCreditResponseCode())) {
+					// A bulk entry's row is written ABORTED from here whatever the refund switch says. When entries
+					// are refunded one by one (BulkEntryRefund) the refund is queued where the wallet's answer
+					// arrives (processBankToWallet) and BEFORE that answer is saved, so this job never sees a
+					// declined entry without its row — unless the row could not be written then. Queueing one
+					// from here as well is how an entry would come by two refunds: this job has no claim, and two
+					// schedulers reading the same entry would each write one.
 					var debitSaf = debitReversal(transaction);
 					if (SafType.BULK_DEBIT_REVERSAL == debitSaf.getType()) {
-						log.info("Bulk debit reversal skipped for transaction {} in batch {} - manual intervention required",
-								transaction.getReference(), transaction.getBatchId());
+						if (serviceConfig.isBulkEntryRefundEnabled() && BulkEntryRefund.fundedFromTheBanksPool(transaction)) {
+							debitSaf.setResponseDescription(BULK_ENTRY_REFUND_NOT_QUEUED);
+							log.error("Batch entry {} of batch {} ({} {}): the wallet declined its credit and no refund "
+											+ "was queued for it — the customer is owed a manual refund of it",
+									transaction.getId(), transaction.getBatchId(), transaction.getCurrency(),
+									transaction.getAmount());
+						} else {
+							log.info("Bulk debit reversal skipped for transaction {} in batch {} - manual intervention required",
+									transaction.getReference(), transaction.getBatchId());
+						}
 					}
 
 					safTransactionService.post(debitSaf);
@@ -687,7 +752,16 @@ public class TransactionProcessor {
 			log.debug("No saf transactions found for processing");
 		}
 
+		// Set once a batch entry's refund could not be put to the bank in this run: the bank did not answer, could
+		// not be reached, or a dispatch run was paying out of the pool. No more refunds are sent until the next
+		// run. A refund the bank does not answer is ended for back office, never retried, so a bank that has
+		// stopped answering would otherwise turn every queued refund into a manual one, 90 seconds at a time.
+		var noMoreRefundsThisRun = new AtomicBoolean();
+
 		safTransactions.forEach(safTransaction -> {
+			if (SafType.BULK_DEBIT_REVERSAL == safTransaction.getType() && noMoreRefundsThisRun.get()) {
+				return;   // untouched: not claimed, no try spent — it is first in line again next run
+			}
 			// Atomically claim before posting any reversal — on a multi-node cluster only the node that
 			// flips PENDING → PROCESSING proceeds; losers skip, so an upstream reversal is posted at most
 			// once per cycle (mirrors the per-transaction and bulk-debit claims). Every normal path below
@@ -703,7 +777,7 @@ public class TransactionProcessor {
 				// The original line is held awaiting its wallet outcome: the wallet leg may have executed, and a
 				// refund on top of it pays twice. Hand the claim back without spending an attempt, so the
 				// reversal still runs if the line is later settled as failed. The finally writes PENDING.
-				if (WalletLegOutcome.isHeld(originalTran)) {
+				if (WalletLegOutcome.isHeld(originalTran) || SingleLegOutcome.isHeld(originalTran)) {
 					log.warn("Reversal {} deferred: transaction {} is awaiting its wallet outcome",
 							safTransaction.getId(), originalTran.getReference());
 					safTransaction.setStatus(TranStatus.PENDING);
@@ -729,11 +803,9 @@ public class TransactionProcessor {
 							}
 						}
 						case BULK_DEBIT_REVERSAL -> {
-							// Bulk debit reversals are disabled
-							safTransaction.setStatus(TranStatus.ABORTED);
-							safTransaction.setResponseDescription("Bulk debit reversals are disabled");
-							log.info("Bulk debit reversal aborted for transaction {} - manual intervention required",
-									originalTran.getReference());
+							if (!refundBulkEntry(safTransaction, originalTran)) {
+								noMoreRefundsThisRun.set(true);
+							}
 						}
 						default -> safTransaction.setResponseDescription("Invalid saf type: " + safTransaction.getType());
 					}
@@ -741,6 +813,13 @@ public class TransactionProcessor {
 					safTransaction.setStatus(TranStatus.ABORTED);
 					safTransaction.setResponseDescription(String.format("Reversal aborted, max attempt limit of %s reached",
 							serviceConfig.getMaxReversalAttempts()));
+					if (SafType.BULK_DEBIT_REVERSAL == safTransaction.getType()) {
+						// only a refund that never once reached the bank gets here: nothing was sent, nothing is back
+						log.error("Batch entry {} of batch {} ({} {}): its refund could not be sent in {} tries — the "
+										+ "customer is owed a manual refund of it", originalTran.getId(),
+								originalTran.getBatchId(), originalTran.getCurrency(), originalTran.getAmount(),
+								serviceConfig.getMaxReversalAttempts());
+					}
 				}
 			} catch (Exception e) {
 				safTransaction.setResponseDescription("Error processing request");
@@ -1234,6 +1313,145 @@ public class TransactionProcessor {
 			log.error("The debit of {} was given back, but the transaction could not be marked as reversed",
 					originalTran.getReference(), e);
 		}
+	}
+
+	/**
+	 * Hands ONE batch entry's money back: a payout of that entry's amount from the bank's bulk disbursement pool
+	 * to the account its basket was debited from (BulkEntryRefund). The basket's debit is never reversed — that
+	 * returns the entries that were paid too, which is why bulk debit reversals are otherwise still disabled:
+	 * while service-config.bulk-entry-refund-enabled is off, and for every entry this cannot apply to (an RTGS
+	 * or ZIPIT basket, a wallet-funded one), the row is aborted for back office exactly as it always was.
+	 *
+	 * <p>Sent ONCE, for an entry that has ONE refund on file. Payouts of a basket share its reference, so the
+	 * bank cannot tell a repeat from a new payout, and a refund sent twice is paid twice. Only a clear "done"
+	 * completes it, and only a request that provably never left is left PENDING for another try. A refusal, an
+	 * unclear answer and silence all end here, ABORTED, with what happened on the row and an ERROR for back
+	 * office — and so does anything nobody foresaw: the row is marked as sent BEFORE the request goes.
+	 *
+	 * <p>It is a posting on the pool's row at the bank, like every payout, and two postings there at once
+	 * deadlock bankers-realm, which fails one of them (see dispatchGroupKey). So it is sent under the dispatch
+	 * run's own lock: while a dispatch run holds it, on this node or another, the refund waits for the next
+	 * run without spending a try, and while a refund holds it no dispatch run starts.
+	 *
+	 * @return false when the refund could not be put to the bank — it did not answer, could not be reached, or a
+	 *         dispatch run was paying out of the pool — and the caller sends no more refunds in this run
+	 */
+	private boolean refundBulkEntry(SafTransaction safTransaction, Transaction queuedFor) {
+
+		if (!serviceConfig.isBulkEntryRefundEnabled() || !BulkEntryRefund.fundedFromTheBanksPool(queuedFor)) {
+			safTransaction.setStatus(TranStatus.ABORTED);
+			safTransaction.setResponseDescription("Bulk debit reversals are disabled");
+			log.info("Bulk debit reversal aborted for transaction {} - manual intervention required",
+					queuedFor.getReference());
+			return true;
+		}
+
+		// The entry as it is NOW. The copy hanging off the row is from whenever this page of rows was loaded —
+		// minutes ago, when an earlier row waited out a timeout — and the entry's record is what says whether
+		// this money is owed.
+		var entry = transactionService.get(queuedFor.getId()).orElse(null);
+		if (entry == null) {
+			leaveBulkEntryRefundToBackOffice(safTransaction, queuedFor,
+					"Not refunded automatically: the entry could not be read");
+			return true;
+		}
+
+		// A refund is queued a beat BEFORE its entry's own outcome is saved, so the entry can still read
+		// PROCESSING here. That is "not yet", not "no": the row waits for the next run. Each wait spends a try, so
+		// the refund of an entry that never settles ends below, where back office sees it, instead of waiting
+		// unseen for ever.
+		if (TranStatus.PROCESSING == entry.getStatus()
+				&& safTransaction.getAttempts() < serviceConfig.getMaxReversalAttempts()) {
+			safTransaction.setStatus(TranStatus.PENDING);
+			safTransaction.setResponseDescription("Waiting for the entry's outcome to be on record");
+			log.info("Refund of batch entry {} of batch {} waits: the entry's outcome is not on record yet",
+					entry.getId(), entry.getBatchId());
+			return true;
+		}
+
+		// ONE refund per entry, ever. Nothing in the database stops a second row for the same entry (see
+		// SafTransactionRepository.countByTransactionAndType), and nothing at the bank would tell its payout from
+		// the first. So an entry with more than one row is refunded by none of them — whichever is read first.
+		if (safTransactionService.countFor(entry.getId(), SafType.BULK_DEBIT_REVERSAL) > 1) {
+			leaveBulkEntryRefundToBackOffice(safTransaction, entry, "Not refunded automatically: the entry has "
+					+ "more than one refund on file, and a refund is only ever sent once");
+			return true;
+		}
+
+		var batch = batchService.get(entry.getBatchId()).orElse(null);
+		var refusal = BulkEntryRefund.refusal(entry, batch);
+		if (refusal != null) {
+			leaveBulkEntryRefundToBackOffice(safTransaction, entry, "Not refunded automatically: " + refusal);
+			return true;
+		}
+
+		FencedLock dispatching = hazelcastInstance.getCPSubsystem().getLock(DISPATCH_LOCK);
+		if (!dispatching.tryLock()) {
+			// A dispatch run is paying out of the pool. That can go on for as long as a payroll takes, so the wait
+			// is not counted as a try: the row is handed back exactly as it was claimed.
+			safTransaction.setStatus(TranStatus.PENDING);
+			safTransaction.setAttempts(Math.max(0, safTransaction.getAttempts() - 1));
+			safTransaction.setResponseDescription("Waiting for a dispatch run to finish paying out of the pool");
+			log.info("Refund of batch entry {} of batch {} waits: a dispatch run is paying out of the pool",
+					entry.getId(), entry.getBatchId());
+			return false;
+		}
+		try {
+			return sendBulkEntryRefund(safTransaction, entry, batch);
+		} finally {
+			dispatching.unlock();
+		}
+	}
+
+	/** The one request of a batch entry's refund, and what its answer — or the lack of one — does to the row. */
+	private boolean sendBulkEntryRefund(SafTransaction safTransaction, Transaction entry, Batch batch) {
+
+		// From here the request may reach the bank. The row is marked as SENT first, so that whatever happens
+		// next — an error nobody foresaw included — the job's own save writes "sent, do not send again", never
+		// the PENDING it was loaded with.
+		safTransaction.setStatus(TranStatus.ABORTED);
+		safTransaction.setResponseDescription(BULK_ENTRY_REFUND_OUTCOME_NOT_RECORDED);
+
+		TransactionDto response;
+		try {
+			response = Objects.requireNonNull(
+					bankersRealmClient.postTransaction(BulkEntryRefund.payout(entry, batch)), "no response");
+		} catch (Exception e) {
+			if (!SingleLegOutcome.mayHaveExecuted(e)) {
+				// never left: nothing can have been paid, so this is the one failure that is tried again
+				safTransaction.setStatus(TranStatus.PENDING);
+				safTransaction.setResponseDescription("The refund could not be sent to the bank; it is tried again");
+				log.warn("Refund of batch entry {} of batch {} could not be sent (try {} of {}): {}", entry.getId(),
+						entry.getBatchId(), safTransaction.getAttempts(), serviceConfig.getMaxReversalAttempts(),
+						e.toString());
+				return false;
+			}
+			leaveBulkEntryRefundToBackOffice(safTransaction, entry, "The refund was sent to the bank and not "
+					+ "answered. It is NOT sent again: check the bank's records before refunding by hand");
+			return false;
+		}
+
+		safTransaction.setResponseCode(response.getResponseCode());
+		if (TransactionUtil.isSuccessful(response)) {
+			safTransaction.setStatus(TranStatus.COMPLETED);
+			safTransaction.setResponseDescription(response.getResponseDescription());
+			safTransaction.setUpstreamReference(response.getUpstreamReference());
+			recordDebitGivenBack(entry);
+			log.info("Batch entry {} of batch {} was not paid: its {} {} has been paid back to the batch's account",
+					entry.getId(), entry.getBatchId(), entry.getCurrency(), entry.getAmount());
+			return true;
+		}
+		leaveBulkEntryRefundToBackOffice(safTransaction, entry, "The bank answered the refund "
+				+ response.getResponseCode() + (StringUtils.hasText(response.getResponseDescription())
+				? " (" + response.getResponseDescription() + ")" : "") + ". It is NOT sent again");
+		return true;
+	}
+
+	private void leaveBulkEntryRefundToBackOffice(SafTransaction safTransaction, Transaction entry, String why) {
+		safTransaction.setStatus(TranStatus.ABORTED);
+		safTransaction.setResponseDescription(why);
+		log.error("Batch entry {} of batch {} ({} {}): {} — the customer is owed a manual refund of it", entry.getId(),
+				entry.getBatchId(), entry.getCurrency(), entry.getAmount(), why);
 	}
 
 	/**

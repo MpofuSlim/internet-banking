@@ -233,6 +233,29 @@ reversal settings (`max-reversal-attempts`, `reversal-final-response-codes`). A 
 code is closed **without** the transaction being marked as given back, exactly as a bank-side one is: list there
 only answers after which the wallet has nothing left to give back.
 
+#### Batch entry refund
+
+```yaml
+service-config:
+  bulk-entry-refund-enabled: false              # ships OFF; switch on per env once bankers-realm pays a batch entry back to the paying account
+  bulk-entry-refund-response-codes: []          # the BANK's answers to a payout that mean "definitely not paid"; ships empty
+```
+
+An entry of a batch debited in one go that is then known NOT to have been paid has its share handed back: a
+payout of that entry's amount from the bulk disbursement pool to the account the batch was debited from —
+never a reversal of the batch's debit. INTERNAL batches debited from a bank account only; RTGS and ZIPIT
+batches are unchanged. While the switch is off such money stays in the pool until back office moves it by
+hand, as before. Turned off again later, a refund already queued is aborted for back office rather than sent.
+Turning it on does **not** go back for entries that finished unpaid while it was off: nothing queues a refund
+for them, and they stay back office's to move by hand.
+
+⚠️ **List only answers the bank gives when it has NOT paid the entry.** Never `096` or `009`: after either the
+payout may still have landed, and a refund on top of it pays twice. A bank-to-wallet entry's credit is the
+wallet platform's to decline, and is judged on `reverse-debit-only-response-codes` — the list a single
+bank-to-wallet's refund already uses — not on this one. The refund itself is sent **once** and is never retried
+on a refusal or on silence, so `max-reversal-attempts` only counts the tries of a request that never left and
+the runs a refund waits for its entry's outcome to be saved.
+
 #### Holding a transfer the bank never answered
 
 ```yaml

@@ -191,6 +191,78 @@ already in `ABORTED`, and reversing the basket debit would unwind the **whole** 
 child that failed. A child failing **after** the basket debit **strands its funds in the relevant suspense**
 until back office moves them by hand. ZIPIT logs a loud error naming the child, batch, amount and source.
 
+That is the behaviour as shipped. The section below changes it for one kind of basket, when switched on.
+
+### Per-entry refund from the bulk disbursement pool (ships OFF)
+
+`service-config.bulk-entry-refund-enabled` — `util/BulkEntryRefund`. ONE entry's share is handed back **without
+touching the basket's debit**: the refund is a payout like every other of that basket — `TRANSFER` +
+`BULK_DISBURSEMENT`, the basket's debit reference, that entry's amount and no other — whose destination is the
+account the basket was debited from. It is not a `REVERSAL` and not the `INTERNAL_BULK_CREDIT` of the
+unscheduled job; it cannot move more than the amount it names.
+
+It applies only where the basket's money IS in that pool: an `INTERNAL_TRANSFER` basket, debited `BULK` from
+ONE **bank** account, and its entries that are internal transfers or bank-to-wallet credits
+(`BulkEntryRefund.fundedFromTheBanksPool`). RTGS and ZIPIT baskets are held in other suspenses and are
+unchanged.
+
+| An entry is known NOT to have been paid when … | … and its `BULK_DEBIT_REVERSAL` row is written `PENDING` by |
+|---|---|
+| the bank answers its payout with a code in `bulk-entry-refund-response-codes` | `processApprovedTransaction`, before the entry's own outcome is saved |
+| it fails the dispatcher's own check after the debit — a `POST_APPROVAL` / `NO_VALIDATION` basket whose beneficiary account is not found | `dispatchBatchTransaction` (never on an unexpected error: what was sent before it is not known) |
+| it is a bank-to-wallet credit the wallet declines with a code in `reverse-debit-only-response-codes` | `processBankToWallet`, as the answer arrives and **before that answer is saved** |
+| it was held and is settled DECLINED, by the wallet enquiry or on Unconfirmed Payments | the settle, in the same transaction as the outcome |
+
+**Each of those is the only writer for its case.** `processFailedTransactions` does NOT queue a refund: it has no
+claim, so two schedulers reading one declined entry would each write a row, and it only looks back two hours from
+when a batch was **uploaded**, so it never finds an entry of a batch approved later than that. It finds a declined
+credit by its saved answer, which is why the dispatch writes the row first — the job then never sees such an
+entry without its row. If it does find one (the row could not be written), it writes the entry off `ABORTED`
+with an ERROR, exactly as it does while the switch is off.
+
+`processPendingReversals` → `refundBulkEntry` then sends it **ONCE**. Payouts of a basket share its reference,
+so the bank cannot tell a repeat from a new payout, and a refund sent twice is paid twice:
+
+- `000` → the row is `COMPLETED` and the entry is marked `debitReversed`.
+- any other answer, an empty reply, or no answer at all → `ABORTED`, with what happened on the row and an
+  ERROR for back office. **Never retried.** (A plain `DEBIT_REVERSAL` is retried; this is not one.) The row is
+  marked as sent *before* the request goes, so a failure nobody foresaw leaves it `ABORTED` too, never `PENDING`.
+- a request that provably never left (`SingleLegOutcome.mayHaveExecuted` is false) → stays `PENDING`, up to
+  `max-reversal-attempts`.
+
+Before it sends anything it refuses rather than guesses:
+
+- **It reads the entry again.** The copy on the row is from when the page of rows was loaded. An entry that
+  still reads `PROCESSING` has not had its outcome saved yet (the row is written a beat before it): the refund
+  waits for the next run, a try each time, and ends `ABORTED` if the entry never settles.
+- **One refund per entry, ever.** `saf_transactions`' unique constraint leads with `deleted`, which is NULL on
+  live rows, so the database does not stop a second row. An entry with more than one `BULK_DEBIT_REVERSAL` row
+  is refunded by none of them.
+- `BulkEntryRefund.refusal`: the entry must be `COMPLETED` with a code other than `000`, not already handed
+  back, carry ITS batch's debit reference, and the batch must have one paying bank account. An entry that
+  ended `ERROR` is never refunded automatically — its record does not say whether it was paid.
+
+**It posts to the pool's row at the bank, so it takes the dispatch run's lock** (`DISPATCH_LOCK`, the
+`pending-batch-transactions-poller` FencedLock). Two postings on that row at once deadlock bankers-realm (see
+Dispatch serialization). While a dispatch run holds the lock, on any node, the refund waits without spending a
+try; while a refund holds it, no dispatch run starts.
+
+**One refund the bank cannot be asked ends the run's refunds.** If the bank does not answer a refund, cannot be
+reached, or a dispatch run holds the lock, no further refund is sent until the next run (the rows are left
+untouched). An unanswered refund is ended for back office, so a bank that has stopped answering must not be
+handed every queued refund in turn.
+
+⚠️ **Prerequisite:** bankers-realm must accept a `BULK_DISBURSEMENT` whose destination is the paying account,
+and should refuse to pay out of a basket more than that basket's debit put in — the guard that makes a
+repeated or mistaken refund harmless. Switched off again later, rows already queued are `ABORTED`. Switching
+it on is not retroactive: an entry that finished unpaid while it was off has no `PENDING` row and never gets
+one (the bank-to-wallet sweep skips an entry that already has its `ABORTED` row), so it stays a manual refund.
+
+**Two things read differently even while it is off**, both on Unconfirmed Payments and both because the old
+wording was untrue for a batch entry: a held bank-to-wallet entry declined by hand now records
+`owedManualRefund` in its audit detail (as a declined internal entry already did), and the confirm dialog says
+the customer is owed a refund of that line, to be made by hand.
+
 
 
 
@@ -1044,7 +1116,7 @@ Job schedules are overridable properties on the `@Scheduled` annotations:
 
 ### Critical Issues
 
-1. **No per-entry refund from a basket debit**
+1. **No per-entry refund from a basket debit** — unless `bulk-entry-refund-enabled` is on (ships OFF; INTERNAL baskets only)
    - Bulk debit reversals are **disabled** (the SAF is created already `ABORTED`)
    - Impact: a child that fails after the basket was debited strands its funds in the relevant suspense
      (bulk pool / RTGS suspense / ZimSwitch suspense) until back office moves them by hand
@@ -1135,7 +1207,7 @@ Load-bearing invariants — do not "tidy" these away:
 - 🔑 **Outbound children (RTGS/ZIPIT) each mint their OWN reference**, or only one beneficiary is paid.
 - 🔑 **Bulk-debit failure sets children COMPLETED / "001"**, not ERROR. COMPLETED means finished, not paid.
 - 🔑 **Heal stranded children BEFORE computing the fundable sum**, or they are disbursed unfunded.
-- 🔑 **No per-entry refund from a basket debit** — reversals are disabled; funds strand in suspense.
+- 🔑 **No per-entry refund from a basket debit** — reversals are disabled; funds strand in suspense. The per-entry refund from the bulk pool (`BulkEntryRefund`) ships OFF and covers INTERNAL baskets only.
 
 Outstanding gaps:
 - ⚠️ No limit on batch size (row count)

@@ -44,6 +44,18 @@ class ServiceConfigTest {
 		assertThat(config.getReverseWalletDebitResponseCodes().contains(null)).isFalse();
 	}
 
+	// Handing a batch entry's money back is a payout from the bank's pool, which the bank has to accept first.
+	// So it ships off, with no bank answer trusted to mean "definitely not paid" — and the empty list must
+	// answer "no" about a reply that carries no code, not throw.
+	@Test
+	void aBatchEntrysRefundShipsOffAndTrustsNoBankAnswerUntilToldTo() {
+		ServiceConfig config = new ServiceConfig();
+
+		assertThat(config.isBulkEntryRefundEnabled()).isFalse();
+		assertThat(config.getBulkEntryRefundResponseCodes()).isNotNull().isEmpty();
+		assertThat(config.getBulkEntryRefundResponseCodes().contains(null)).isFalse();
+	}
+
 	// Holding a transfer the bank never answered asks nothing new of any upstream, and not holding it tells a
 	// customer "failed" about money that may have moved. So it is on unless someone turns it off.
 	@Test
