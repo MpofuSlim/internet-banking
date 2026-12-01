@@ -72,6 +72,13 @@ public class HeldWalletTransferDto {
 	 */
 	private boolean         bankRefundAutomatic;
 	/**
+	 * Only on the answer to a settle: the second step was sent and REFUSED with an answer that does not show
+	 * whether it happened (one that is on no refund list). Nothing is refunded automatically, and the customer is
+	 * owed a refund only if the other side's records show the money did not arrive — so the screen must say
+	 * "check first", never "owed".
+	 */
+	private boolean         refundToCheckFirst;
+	/**
 	 * One occurrence of a standing order. Its schedule moved on when it was held — a retry would have been a second
 	 * payment — so if it is now settled as NOT paid, nothing pays it again: the officer must be told before choosing.
 	 */

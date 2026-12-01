@@ -301,17 +301,27 @@ const events = {
                 } else if (!isNullOrUndefined(response) && settleData.verdict === 'PAID'
                     && response.responseCode !== '000' && bankDebitConfirmed) {
                     // A confirmed bank debit whose wallet credit the wallet platform declined: settled, but not paid.
+                    // "owed" only where the answer shows the wallet was not credited: a refund on top of a credit
+                    // that did land pays twice (response.refundToCheckFirst).
                     displayToaster('Wallet credit declined', response.bankRefundAutomatic
                         ? 'The wallet platform declined the credit. The bank debit will be refunded automatically.'
-                        : 'The wallet platform declined the credit. The bank account was debited, so the customer is '
-                        + 'owed a refund, which must be made by hand.', 'warning');
+                        : response.refundToCheckFirst
+                            ? 'The wallet platform declined the credit with an answer that does not show whether the '
+                            + 'wallet was credited. Nothing is refunded automatically. Check the wallet platform\'s '
+                            + 'records, and refund by hand only if the wallet was not credited.'
+                            : 'The wallet platform declined the credit. The bank account was debited, so the customer is '
+                            + 'owed a refund, which must be made by hand.', 'warning');
                 } else if (!isNullOrUndefined(response) && settleData.verdict === 'PAID'
                     && response.responseCode !== '000') {
                     // A confirmed wallet debit whose resumed bank credit the bank declined: settled, but not paid.
                     displayToaster('Bank credit declined', response.walletRefundAutomatic
                         ? 'The bank declined the credit. The wallet debit will be refunded automatically.'
-                        : 'The bank declined the credit. The wallet was debited, so the customer is owed a refund, '
-                        + 'which must be made by hand.', 'warning');
+                        : response.refundToCheckFirst
+                            ? 'The bank declined the credit with an answer that does not show whether the account was '
+                            + 'credited. Nothing is refunded automatically. Check the bank\'s records, and refund by '
+                            + 'hand only if the account was not credited.'
+                            : 'The bank declined the credit. The wallet was debited, so the customer is owed a refund, '
+                            + 'which must be made by hand.', 'warning');
                 } else {
                     displayToaster('Payment settled', 'The payment has been settled', 'success');
                 }

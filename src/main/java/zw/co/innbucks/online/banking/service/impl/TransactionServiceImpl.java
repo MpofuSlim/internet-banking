@@ -42,6 +42,7 @@ import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.audit.RefundAudit;
 import zw.co.innbucks.online.banking.config.NeverLeftProof;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
@@ -1987,14 +1988,20 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// itself applied — the bank's own answer after a resumed credit, none for back office's verdict on a
 		// claimed one), or it is owed by hand.
 		var refundQueued = false;
+		var refundToCheck = false;
 		if (!stillHeld && ExtendedType.WALLET_TO_BANK == settled.getExtendedType()
 				&& ResponseCodes.TRAN_SUCCESS.equals(settled.getDebitResponseCode())
 				&& !ResponseCodes.TRAN_SUCCESS.equals(settled.getResponseCode())) {
 			refundQueued = refundsWalletDebit(settled,
 					HeldWalletState.BANK_CREDIT_UNCONFIRMED == state ? null : settled.getResponseCode());
-			// Neither name may contain a fragment AuditSanitizer masks ("wallet", "account", "pin" …): the
-			// value would be stored as "****", and this record has to say plainly which of the two it was.
-			details.put(refundQueued ? "refundQueued" : "owedManualRefund", true);
+			// Not queued, it is OWED only if the credit is known not to have happened: back office's own verdict
+			// on a claimed credit, or the bank's answer to the resumed one when that answer says so. After any
+			// other answer the bank may have credited the account, and "owed" here is how it gets paid twice.
+			refundToCheck = !refundQueued && HeldWalletState.BANK_CREDIT_UNCONFIRMED != state
+					&& !bankSaysNotCredited(settled.getResponseCode());
+			// None of these names may contain a fragment AuditSanitizer masks ("wallet", "account", "pin" …): the
+			// value would be stored as "****", and this record has to say plainly which of the three it was.
+			details.put(refundQueued ? "refundQueued" : refundToCheck ? "refundToCheckFirst" : "owedManualRefund", true);
 		}
 		// The mirror image: a bank debit confirmed here, whose wallet credit was then sent and REFUSED. The bank
 		// debit is given back by the failed-transfers rule, or it is owed by hand — recorded the same way.
@@ -2002,7 +2009,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (!stillHeld && HeldWalletState.BANK_DEBIT_UNCONFIRMED == state && WalletLegVerdict.PAID == verdict
 				&& !ResponseCodes.TRAN_SUCCESS.equals(settled.getResponseCode())) {
 			bankRefundQueued = refundsBankDebit(settled, settled.getCreditResponseCode());
-			details.put(bankRefundQueued ? "refundQueued" : "owedManualRefund", true);
+			// (not queued here means the wallet platform's answer is not one that says "not credited")
+			refundToCheck = !bankRefundQueued;
+			details.put(bankRefundQueued ? "refundQueued" : "refundToCheckFirst", true);
 		}
 		// A batch line paid from the basket's ONE debit: the customer paid for it, into the pool, whether or not
 		// the bank then paid it out. Settled as not carried out, that money is owed back by hand — as for any
@@ -2018,6 +2027,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			if (!entryRefundQueued) {
 				log.error("Transfer {} ({}): a batch line paid from the batch's single debit was settled as not "
 						+ "carried out — the customer is owed a manual refund of it", settled.getId(), settled.getReference());
+				refundIsNotAutomatic(settled, "A batch entry paid for by its batch's single debit was settled as "
+						+ "not carried out, and its share is not handed back automatically: the customer is owed "
+						+ "a manual refund of it");
 			}
 		}
 		// The same for a batch entry that was a bank-to-wallet credit: declined, its share of the basket's debit
@@ -2045,6 +2057,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				checkingAutomatically(settled));
 		answer.setWalletRefundAutomatic(refundQueued);
 		answer.setBankRefundAutomatic(bankRefundQueued);
+		answer.setRefundToCheckFirst(refundToCheck);
 		return answer;
 	}
 
@@ -2122,15 +2135,24 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			// outcome: the failed-transaction job only looks back 2 h and a held line can be older, and because
 			// the row exists the moment the decline is visible, getFailedTransactions' anti-join never selects
 			// this line — the job cannot write a second one.
+			// a batch entry's row waits PENDING when entries may be refunded one by one (BulkEntryRefund)
+			var reversal = debitReversal(line, serviceConfig.isBulkEntryRefundEnabled());
 			Integer result = transactionTemplate.execute(status -> {
 				int rows = repository.settleHeldBankToWallet(line.getId(), code, text, ref, LocalDateTime.now());
 				if (rows == 1) {
-					// a batch entry's row waits PENDING when entries may be refunded one by one (BulkEntryRefund)
-					safTransactionService.post(debitReversal(line, serviceConfig.isBulkEntryRefundEnabled()));
+					safTransactionService.post(reversal);
 				}
 				return rows;
 			});
 			settled = result == null ? 0 : result;
+			if (settled == 1 && TranStatus.ABORTED == reversal.getStatus()) {
+				// Written off at birth: a batch entry while entries are not refunded one by one. Said once the
+				// settle has committed — a settle that was rolled back has decided nothing, and the line is
+				// still held. (A row that waits is recorded by whoever writes it: SafTransactionServiceImpl.post.)
+				refundIsNotAutomatic(line, "A batch entry's wallet credit was settled as not made, and its share of "
+						+ "the batch's debit is not handed back automatically: the customer is owed a manual "
+						+ "refund of it");
+			}
 		}
 		if (settled == 0) {
 			return notHeld(line.getId());
@@ -2278,8 +2300,23 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 							+ "reversal appears, the customer is owed a manual refund");
 		} else if (StringUtils.hasText(walletAnswer)
 				&& (DebitMode.BULK != line.getDebitMode() || refundsBulkEntry(line))) {
-			// (a batch entry only while entries are refunded one by one: switched off, it is silent as it always was)
+			// (a batch entry only while entries are refunded one by one: switched off, the LOG is silent as it
+			// always was — see below)
 			bankRefundIsBackOffices(line, walletAnswer);
+		} else if (StringUtils.hasText(walletAnswer)) {
+			// A batch entry while entries are NOT refunded one by one (or one whose money is not in the bank's
+			// pool). Nothing is logged, as nothing ever was — but its share has left the customer's account, so
+			// it goes on the entry's audit trail, here, whenever the batch was uploaded. (The failed-transfers
+			// job writes such an entry's reversal row off only for a batch uploaded in the last two hours.)
+			if (serviceConfig.getReverseDebitOnlyResponseCodes().contains(walletAnswer)) {
+				refundIsNotAutomatic(line, "The wallet platform declined the batch entry's credit (" + walletAnswer
+						+ "), and its share of the batch's debit is not handed back automatically: the customer is "
+						+ "owed a manual refund of it");
+			} else {
+				refundIsNotAutomatic(line, "The wallet platform answered the batch entry's credit " + walletAnswer
+						+ ", and its share of the batch's debit is not handed back automatically. Check the wallet "
+						+ "platform's records: a refund is owed only if the wallet was NOT credited");
+			}
 		}
 	}
 
@@ -2332,16 +2369,33 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			queueBulkEntryRefund(line, "its wallet credit could not be sent");
 		} else if (givesUnsentSecondLegBack() && !batchEntry) {
 			queueBankDebitRefund(line, "the wallet credit could not be sent",
-					"The customer is owed a manual refund");
+					"If no reversal appears, the customer is owed a manual refund");
+		} else if (!neverLeftProof.holds()) {
+			// The give-back is refused BECAUSE "could not be sent" proves nothing here: a request may be sent more
+			// than once, and an earlier try may have reached the wallet platform. Saying a refund is owed would
+			// be saying what this service has just declined to believe.
+			log.error("{} {} ({}): the money was taken and the wallet credit could not be sent on the last try, but "
+					+ "a request may be sent more than once here ({}), so an earlier try may have reached the wallet "
+					+ "platform. Nothing is given back automatically. Check the wallet platform's records: the "
+					+ "customer is owed a manual refund only if the wallet was NOT credited",
+					batchEntry ? "Batch entry" : "Bank To Wallet", line.getId(), line.getReference(),
+					neverLeftProof.doubt());
+			refundIsNotAutomatic(line, "The money was taken and the wallet credit could not be sent on the last "
+					+ "try, but a request may be sent more than once here, so an earlier try may have reached the "
+					+ "wallet platform. Check the wallet platform's records: a refund is owed only if the wallet was "
+					+ "NOT credited");
 		} else if (batchEntry) {
 			log.error("Batch entry {} of batch {}: its wallet credit could not be sent, and its share of the batch's "
 					+ "debit is not handed back automatically — the customer is owed a manual refund of it",
 					line.getId(), line.getBatchId());
+			refundIsNotAutomatic(line, "The wallet credit could not be sent, and a batch entry's share of the "
+					+ "batch's debit is not handed back automatically: the customer is owed a manual refund of it");
 		} else {
 			log.error("Bank To Wallet {} ({}): the bank account was debited and the wallet credit could not be sent. "
 					+ "The debit is not given back automatically (service-config.unsent-second-leg-give-back-enabled "
-					+ "is off, or a request may be sent more than once) — the customer is owed a manual refund",
-					line.getId(), line.getReference());
+					+ "is off) — the customer is owed a manual refund", line.getId(), line.getReference());
+			refundIsNotAutomatic(line, "The bank account was debited and the wallet credit could not be sent. The "
+					+ "debit is not given back automatically: the customer is owed a manual refund");
 		}
 	}
 
@@ -2354,6 +2408,16 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	private void giveBackUnsentWalletToBank(Transaction line) {
 		if (givesUnsentSecondLegBack() && refundsWalletDebit(line, null)) {
 			queueWalletDebitRefund(line, "the bank credit could not be sent");
+		} else if (!neverLeftProof.holds()) {
+			// as in giveBackUnsentBankToWallet: "could not be sent" proves nothing while a request may be sent twice
+			log.error("Wallet To Bank {} ({}): the wallet was debited and the bank credit could not be sent on the "
+					+ "last try, but a request may be sent more than once here ({}), so an earlier try may have "
+					+ "reached the bank. Nothing is given back automatically. Check the bank's records: the customer "
+					+ "is owed a manual refund only if the bank account was NOT credited", line.getId(),
+					line.getReference(), neverLeftProof.doubt());
+			refundIsNotAutomatic(line, "The wallet was debited and the bank credit could not be sent on the last "
+					+ "try, but a request may be sent more than once here, so an earlier try may have reached the "
+					+ "bank. Check the bank's records: a refund is owed only if the bank account was NOT credited");
 		} else {
 			walletRefundIsBackOffices(line, "the bank credit could not be sent");
 		}
@@ -2373,6 +2437,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		} catch (Exception e) {
 			log.error("Bank To Wallet {} ({}): {}, and the bank debit's reversal could not be queued. {}",
 					line.getId(), line.getReference(), why, ifItCannotBeQueued, e);
+			refundCouldNotBeQueued(line, "The bank account was debited, " + why + ", and the debit's reversal could "
+					+ "not be queued. " + ifItCannotBeQueued);
 		}
 	}
 
@@ -2387,6 +2453,57 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				+ "customer is owed a manual refund only if the wallet was NOT credited", line.getId(),
 				line.getReference(), DebitMode.BULK == line.getDebitMode() ? "batch's debit" : "bank account",
 				walletAnswer);
+		refundIsNotAutomatic(line, "The wallet platform answered the credit " + walletAnswer + ", which is not an "
+				+ "answer that is refunded automatically. Check the wallet platform's records: a refund is owed "
+				+ "only if the wallet was NOT credited");
+	}
+
+	/**
+	 * The same for a batch entry the BANK was asked to pay out of the pool and refused, with no refund queued:
+	 * the answer is not one listed as "definitely not paid" (service-config.bulk-entry-refund-response-codes) —
+	 * something to check — or it is listed and entries are simply not refunded one by one — owed.
+	 * Until 2026-12-01 such an entry ended unpaid with its share still in the pool and not a word anywhere.
+	 */
+	private void bulkPayoutRefundIsBackOffices(Transaction entry, String bankAnswer) {
+		if (serviceConfig.getBulkEntryRefundResponseCodes().contains(bankAnswer)) {
+			// The answer IS one listed as "definitely not paid" — so entries are not refunded one by one, or its
+			// refund would have been queued. Its share is known to be still with the bank: owed, as the wallet
+			// twin says of a listed wallet answer (giveBackDeclinedBankToWallet). Nothing in the log, as ever.
+			refundIsNotAutomatic(entry, "The bank refused the batch entry's payout (" + bankAnswer + "), and its "
+					+ "share of the batch's debit is not handed back automatically: the customer is owed a manual "
+					+ "refund of it");
+			return;
+		}
+		if (serviceConfig.isBulkEntryRefundEnabled()) {
+			// (while entries are not refunded one by one the LOG is silent, as it always was; the record is not)
+			log.error("Batch entry {} of batch {} ({} {}): the bank answered its payout {}, which is not an answer "
+					+ "that is refunded automatically. Check the bank's records: the customer is owed a manual "
+					+ "refund of it only if the payout was NOT made", entry.getId(), entry.getBatchId(),
+					entry.getCurrency(), entry.getAmount(), bankAnswer);
+		}
+		refundIsNotAutomatic(entry, "The bank answered the batch entry's payout " + bankAnswer + ", and its share "
+				+ "of the batch's debit is not handed back automatically. Check the bank's records: a refund is "
+				+ "owed only if the payout was NOT made");
+	}
+
+	/**
+	 * Puts on the payment's own audit trail that its money is out and nothing gives it back by itself
+	 * (RefundAudit) — the durable counterpart of the ERROR line each caller writes, which only the log keeps.
+	 * A refund that IS queued needs nothing from here: its record is written with its row
+	 * (SafTransactionServiceImpl.post).
+	 */
+	private void refundIsNotAutomatic(Transaction payment, String why) {
+		auditEventPublisher.publish(RefundAudit.notAutomatic(payment, why));
+	}
+
+	/**
+	 * Puts on the payment's audit trail that its refund was to be queued and the row could not be written. A
+	 * failed attempt to queue, not "not automatic": where the failed-transfers job is the net under the dispatch
+	 * it queues the same refund seconds later, and a record filed under "nothing gives this back" is one an
+	 * officer may act on in between. {@code why} says what happens next, and when the refund is owed by hand.
+	 */
+	private void refundCouldNotBeQueued(Transaction payment, String why) {
+		auditEventPublisher.publish(RefundAudit.couldNotBeQueued(payment, why));
 	}
 
 	/**
@@ -2489,6 +2606,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		var code = creditResponse.getResponseCode();
+		if (!StringUtils.hasText(code)) {
+			// A reply that says neither yes nor no is no answer: the line stays held, exactly as above. Read as
+			// a refusal it would refund the wallet — "no code" is what refundsWalletDebit takes for back office
+			// having established the outcome — on a credit the bank may well have made.
+			log.error("Wallet To Bank {} ({}): the wallet debit is confirmed but the bank answered the credit with "
+							+ "no code. It is NOT re-sent; back office must confirm the bank credit by hand and settle "
+							+ "the line", line.getId(), line.getReference());
+			return repository.findById(line.getId());
+		}
 		// A refusal on the list refunds the wallet, and the refund row commits WITH the outcome (see
 		// settleWalletToBankCredit below).
 		var refund = !ResponseCodes.TRAN_SUCCESS.equals(code) && refundsWalletDebit(line, code);
@@ -2505,7 +2631,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (ResponseCodes.TRAN_SUCCESS.equals(code)) {
 			sendTransactionConfirmation(settledLine);
 		} else if (!refund) {
-			walletRefundIsBackOffices(line, "the bank declined the credit (" + code + ")");
+			walletRefundAfterARefusal(line, code);
 		}
 		return Optional.of(settledLine);
 	}
@@ -2608,6 +2734,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		} catch (Exception e) {
 			log.error("Batch entry {} of batch {}: {}, and its refund could not be queued — the customer is owed a "
 					+ "manual refund of it", entry.getId(), entry.getBatchId(), why, e);
+			refundCouldNotBeQueued(entry, "A batch entry was not paid (" + why + "), and its refund could not be "
+					+ "queued. If no refund appears for it, the customer is owed a manual refund of it");
 		}
 	}
 
@@ -2644,16 +2772,51 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			log.info("Wallet To Bank {} ({}): {} — the wallet debit's reversal is queued", line.getId(),
 					line.getReference(), why);
 		} catch (Exception e) {
-			log.error("Wallet To Bank {} ({}): the wallet debit's reversal could not be queued", line.getId(),
-					line.getReference(), e);
-			walletRefundIsBackOffices(line, why + " and its reversal could not be queued");
+			log.error("Wallet To Bank {} ({}): the wallet was debited but {}, and the wallet debit's reversal could "
+					+ "not be queued — the customer is owed a manual refund", line.getId(), line.getReference(), why, e);
+			refundCouldNotBeQueued(line, "The wallet was debited but " + why + ", and the wallet debit's reversal "
+					+ "could not be queued. If no reversal appears, the customer is owed a manual refund");
 		}
 	}
 
-	/** Nothing gives this wallet debit back automatically: say so where back office will see it. */
+	/**
+	 * Nothing gives this wallet debit back automatically, and the bank credit is KNOWN not to have happened: the
+	 * bank said so with an answer that means it (bankSaysNotCredited), back office established it, or the credit
+	 * was never sent. Only then is the customer owed the refund. For a refusal that does not say, see
+	 * walletRefundAfterARefusal.
+	 */
 	private void walletRefundIsBackOffices(Transaction line, String why) {
 		log.error("Wallet To Bank {} ({}): the wallet was debited but {} — the customer is owed a manual refund",
 				line.getId(), line.getReference(), why);
+		refundIsNotAutomatic(line, "The wallet was debited but " + why + ". The debit is not given back "
+				+ "automatically: the customer is owed a manual refund");
+	}
+
+	/**
+	 * The bank REFUSED a wallet-to-bank's credit and the wallet debit is not given back by itself. Whether a
+	 * refund is owed depends on what the bank said. Only an answer listed in
+	 * service-config.reverse-wallet-debit-response-codes means "definitely not credited"; after any other — "outcome
+	 * unknown", a timeout of the bank's own, a 009 — the credit may have landed, and a refund made by hand on the
+	 * strength of this line would pay twice. So that one is said as something to CHECK, never as a refund to make:
+	 * the mirror of bankRefundIsBackOffices.
+	 */
+	private void walletRefundAfterARefusal(Transaction line, String bankAnswer) {
+		if (bankSaysNotCredited(bankAnswer)) {
+			walletRefundIsBackOffices(line, "the bank declined the credit (" + bankAnswer + ")");
+			return;
+		}
+		log.error("Wallet To Bank {} ({}): the wallet was debited and the bank answered the credit {}, which is not "
+				+ "an answer that is refunded automatically. Check the bank's records: the customer is owed a manual "
+				+ "refund only if the bank account was NOT credited", line.getId(), line.getReference(), bankAnswer);
+		refundIsNotAutomatic(line, "The wallet was debited and the bank answered the credit " + bankAnswer
+				+ ", which is not an answer that is refunded automatically. Check the bank's records: a refund is "
+				+ "owed only if the bank account was NOT credited");
+	}
+
+	/** Did the bank answer a wallet-to-bank's credit with something that means the account was NOT credited? */
+	private boolean bankSaysNotCredited(String bankAnswer) {
+		return StringUtils.hasText(bankAnswer)
+				&& serviceConfig.getReverseWalletDebitResponseCodes().contains(bankAnswer);
 	}
 
 	@Override
@@ -3198,8 +3361,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				if (refundsWalletDebit(persistedTransaction, creditResponse.getResponseCode())) {
 					queueWalletDebitRefund(persistedTransaction, "the bank declined the credit");
 				} else {
-					walletRefundIsBackOffices(persistedTransaction, "the bank declined the credit ("
-							+ creditResponse.getResponseCode() + ")");
+					walletRefundAfterARefusal(persistedTransaction, creditResponse.getResponseCode());
 				}
 			}
 			return creditResponse;
@@ -3596,6 +3758,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				// queued here, as the refusal is known, and before the entry's own outcome is saved: a refund row
 				// with no outcome yet is harmless, an outcome with no refund is money left in the pool.
 				queueBulkEntryRefund(tran, "the bank refused its payout (" + tranResponse.getResponseCode() + ")");
+			} else if (ExtendedType.INTERNAL == tran.getExtendedType() && TranStatus.COMPLETED == tran.getStatus()
+					&& BulkEntryRefund.fundedFromTheBanksPool(tran)) {
+				// ... and refused with nothing queued: the answer is not one listed as "definitely not paid", or
+				// entries are not refunded one by one at all. After such an answer the payout may still have
+				// been made — but its share is out of the customer's account all the same, so it is said, as
+				// something to check. (Only an INTERNAL entry: a bank-to-wallet entry's credit is the wallet
+				// platform's, and giveBackDeclinedBankToWallet has already spoken for it.)
+				bulkPayoutRefundIsBackOffices(tran, tranResponse.getResponseCode());
 			}
 
 		} catch (Exception e) {

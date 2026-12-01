@@ -34,6 +34,7 @@ import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.SafType;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.audit.RefundAudit;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -402,8 +403,15 @@ public class TransactionProcessor {
 	 * sent before it.
 	 */
 	private void queueRefundOfAnEntryNeverSent(Transaction entry) {
-		if (!serviceConfig.isBulkEntryRefundEnabled() || !BulkEntryRefund.fundedFromTheBanksPool(entry)
-				|| !BulkEntryRefund.finishedUnpaid(entry)) {
+		if (!BulkEntryRefund.fundedFromTheBanksPool(entry) || !BulkEntryRefund.finishedUnpaid(entry)) {
+			return;
+		}
+		if (!serviceConfig.isBulkEntryRefundEnabled()) {
+			// Not refunded one by one: nothing is queued and nothing is logged, as nothing ever was. But the entry
+			// was never sent, so its share of the batch's debit IS owed — and that goes on its audit trail.
+			auditEventPublisher.publish(RefundAudit.notAutomatic(entry, "A batch entry was turned away before it "
+					+ "was sent (" + entry.getResponseCode() + "), after its batch had been debited. Its share of "
+					+ "that debit is not handed back automatically: the customer is owed a manual refund of it"));
 			return;
 		}
 		try {
@@ -413,6 +421,9 @@ public class TransactionProcessor {
 		} catch (Exception e) {
 			log.error("Batch entry {} of batch {} failed before it was sent, and its refund could not be queued — "
 					+ "the customer is owed a manual refund of it", entry.getId(), entry.getBatchId(), e);
+			auditEventPublisher.publish(RefundAudit.couldNotBeQueued(entry, "A batch entry was turned away before "
+					+ "it was sent, and its refund could not be queued. If no refund appears for it, the customer is "
+					+ "owed a manual refund of it"));
 		}
 	}
 
@@ -731,9 +742,11 @@ public class TransactionProcessor {
 					// from here as well is how an entry would come by two refunds: this job has no claim, and two
 					// schedulers reading the same entry would each write one.
 					var debitSaf = debitReversal(transaction);
+					var refundWasNeverQueued = false;
 					if (SafType.BULK_DEBIT_REVERSAL == debitSaf.getType()) {
 						if (serviceConfig.isBulkEntryRefundEnabled() && BulkEntryRefund.fundedFromTheBanksPool(transaction)) {
 							debitSaf.setResponseDescription(BULK_ENTRY_REFUND_NOT_QUEUED);
+							refundWasNeverQueued = true;
 							log.error("Batch entry {} of batch {} ({} {}): the wallet declined its credit and no refund "
 											+ "was queued for it — the customer is owed a manual refund of it",
 									transaction.getId(), transaction.getBatchId(), transaction.getCurrency(),
@@ -745,6 +758,16 @@ public class TransactionProcessor {
 					}
 
 					safTransactionService.post(debitSaf);
+					if (refundWasNeverQueued) {
+						// The row above is written off, so it records nothing by itself: this is its record. (Every
+						// other row this job writes off was spoken for when the wallet's answer arrived.) Said only
+						// once the row is THERE: until it is, this job finds the entry again every 30 seconds, and
+						// would put the same sentence on its trail each time.
+						auditEventPublisher.publish(RefundAudit.notAutomatic(transaction, "The wallet platform "
+								+ "declined the batch entry's credit (" + transaction.getCreditResponseCode()
+								+ ") and no refund was queued for it when that answer arrived. It is not queued "
+								+ "now: the customer is owed a manual refund of it"));
+					}
 				} else if (serviceConfig.getReverseCreditResponseCodes().contains(transaction.getCreditResponseCode())) {
 					//todo impl debit and credit reversal
 				}
@@ -865,17 +888,28 @@ public class TransactionProcessor {
 								serviceConfig.getMaxReversalAttempts());
 					} else {
 						// A reversal the upstream kept refusing, or could not be reached for. It was queued because
-						// the customer is owed this money; giving up on it silently leaves them owed it and unseen.
+						// the customer is owed this money; giving up on it silently leaves it unseen. But a try
+						// whose answer was lost may have gone through, so this does not say the refund is still
+						// owed: it says whose records to look at first, as the payment's audit record does.
 						log.error("Reversal {} of transaction {} ({}) was not carried out in {} tries and is "
-										+ "abandoned (last answer: {}) — the customer is owed a manual refund",
+										+ "abandoned (last answer: {}). Check the {} records before refunding by hand: "
+										+ "a try whose answer was lost may have gone through",
 								safTransaction.getId(), originalTran.getId(), originalTran.getReference(),
 								serviceConfig.getMaxReversalAttempts(),
 								StringUtils.hasText(safTransaction.getResponseCode())
-										? safTransaction.getResponseCode() : "none");
+										? safTransaction.getResponseCode() : "none",
+								ExtendedType.WALLET_TO_BANK == originalTran.getExtendedType()
+										? "wallet platform's" : "bank's");
 					}
 				}
 			} catch (Exception e) {
-				safTransaction.setResponseDescription("Error processing request");
+				// Only a row this run has decided nothing about. Once it has been ended — or marked, before the
+				// request went, as possibly sent — what is written on it is the one thing that stops the refund
+				// being made again by hand, and "Error processing request" would replace it on the row and on
+				// the payment's audit trail alike.
+				if (TranStatus.PENDING == safTransaction.getStatus()) {
+					safTransaction.setResponseDescription("Error processing request");
+				}
 				log.error("Error processing saf transaction with reference {}",
 						safTransaction.getTransaction().getReference(), e);
 			} finally {
@@ -885,7 +919,16 @@ public class TransactionProcessor {
 				// The ORIGINAL transaction is deliberately not re-saved: the copy hanging off the SAF is a
 				// snapshot from whenever the SAF page was loaded. The one thing a reversal changes on it —
 				// that its debit was given back — is written on its own (recordDebitGivenBack).
-				safTransactionService.put(safTransaction);
+				try {
+					safTransactionService.put(safTransaction);
+				} finally {
+					// How the refund ENDED, on the payment's own audit trail: made, or over without the money
+					// being seen to go back. Nothing while the row still waits. Said after the row's own save,
+					// and even if that save fails: what the upstream answered is what happened to the money,
+					// whether or not this row could be written — and a refund that WAS made must not be left
+					// looking as if it never ended.
+					auditEventPublisher.publish(RefundAudit.ended(safTransaction));
+				}
 			}
 		});
 
@@ -1509,8 +1552,13 @@ public class TransactionProcessor {
 	private void leaveBulkEntryRefundToBackOffice(SafTransaction safTransaction, Transaction entry, String why) {
 		safTransaction.setStatus(TranStatus.ABORTED);
 		safTransaction.setResponseDescription(why);
-		log.error("Batch entry {} of batch {} ({} {}): {} — the customer is owed a manual refund of it", entry.getId(),
-				entry.getBatchId(), entry.getCurrency(), entry.getAmount(), why);
+		// Not "the customer is owed a refund": several of these reasons do not show the money is still out (the
+		// refund was sent and not answered; the entry's money "has already been handed back"). What is true of
+		// all of them is that nothing more is sent, and that the bank's records are to be looked at first —
+		// which is what the entry's audit record says (RefundAudit.ended).
+		log.error("Batch entry {} of batch {} ({} {}): {} — its refund is back office's now{}", entry.getId(),
+				entry.getBatchId(), entry.getCurrency(), entry.getAmount(), why,
+				why.endsWith("by hand") ? "" : ": check the bank's records before refunding it by hand");
 	}
 
 	/**

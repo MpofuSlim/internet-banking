@@ -335,7 +335,9 @@ With that switch on, the refund of a bank-to-wallet entry the wallet declined is
 as the answer arrives and before it is saved (`processBankToWallet`) — so this job does not see such an entry
 without its row. It must not write a second one: it has no claim (two schedulers would each write a row), and
 it only looks back two hours from when a batch was uploaded. An entry it does find without a row is written
-`ABORTED` ("The entry's refund was not queued …") with an ERROR.
+`ABORTED` ("The entry's refund was not queued …") with an ERROR and a `TRANSACTION_REFUND_NOT_AUTOMATIC` audit
+record on the entry. No other row this job writes off is recorded from here: such an entry was already spoken
+for when the wallet's answer arrived (`giveBackDeclinedBankToWallet`), whenever its batch was uploaded.
 
 **SAF Types:**
 - `DEBIT_REVERSAL` — individual debits; the only type that is actually posted upstream
@@ -404,10 +406,20 @@ Processes pending SAF (Store-and-Forward) reversal transactions.
    was queued because the customer is owed that money; it is not given up on in silence
 6. Persist **durably** (`put()`, not the lossy async update) — a lost write would leave a claimed row
    stuck in `PROCESSING` and never re-polled
+7. Record how the refund ENDED on the payment's own audit trail: `TRANSACTION_REFUND_COMPLETED` for a row
+   closed on `000`, `TRANSACTION_REFUND_FAILED` for one that was aborted or closed on any other answer. A row
+   handed back `PENDING` records nothing — it has not ended. Recorded after that save, and even if the save
+   fails: the upstream's answer is what happened to the money. See
+   [audit-trail.md](audit-trail.md#refund-records)
 
 A reversal the upstream answers with one of `reversal-final-response-codes` is closed (`COMPLETED`, never tried
 again) without the payment being marked as given back. That is right for "already reversed" and wrong to leave
-unseen for anything else, so it too is logged at ERROR, with the answer (`reportReversalClosedUnpaid`).
+unseen for anything else, so it too is logged at ERROR, with the answer (`reportReversalClosedUnpaid`), and
+its audit record says what to check rather than that a refund is owed.
+
+An error nobody foresaw is caught, logged and written on the row as "Error processing request" — but only on
+a row this run has decided nothing about. A row the run has already ended, or marked (before its request went)
+as possibly sent, keeps what is written on it: that is what stops the refund being made a second time by hand.
 
 **Reversal Logic:**
 ```java

@@ -610,6 +610,13 @@ public Transaction processApprovedTransaction(Transaction transaction) {
 COMPLETED row with a declined code is audited as `TRANSACTION_FAILED`. PROCESSING is deliberately not
 recorded as an outcome; a parked ZIPIT gets its record later, from the reconciliation path.
 
+A payment that fails AFTER it has taken money — the first leg of a bank-to-wallet or wallet-to-bank
+transfer, a batch entry's share of its basket's debit — gets further records against the same payment
+saying what becomes of that money: `TRANSACTION_REFUND_QUEUED`, then `_COMPLETED` or `_FAILED`, or
+`TRANSACTION_REFUND_NOT_AUTOMATIC` when nothing gives it back without a person. They are built by
+`audit/RefundAudit` and published where the decision is made — see
+[audit-trail.md](../guides/audit-trail.md#refund-records).
+
 
 
 
@@ -817,7 +824,8 @@ private TransactionDto processWalletToBank(TransactionDto dto, Optional<Transact
             if (refundsWalletDebit(transaction, creditResponse.getResponseCode())) {
                 queueWalletDebitRefund(transaction);      // DEBIT_REVERSAL, PENDING
             } else {
-                walletRefundIsBackOffices(transaction, …); // ERROR log: owed a manual refund
+                // ERROR + audit record: OWED if the bank's answer is a listed one, otherwise "check the bank's records"
+                walletRefundAfterARefusal(transaction, creditResponse.getResponseCode());
             }
         }
         return creditResponse;
@@ -844,8 +852,12 @@ after an outright refusal by the bank nothing even said one was owed. It now que
 
 All three are decided in ONE place, `refundsWalletDebit`, and all three need
 `service-config.wallet-debit-reversal-enabled`, which **ships OFF**: the wallet platform has to accept a
-`REVERSAL` of the withdrawal first (see [integrations.md](../guides/integrations.md)). Off, nothing changes
-except that the dispatch case now logs the refund owed at ERROR, as the other two always did.
+`REVERSAL` of the withdrawal first (see [integrations.md](../guides/integrations.md)). Off, nothing is
+refunded: each case is logged at ERROR and put on the payment's audit trail — as OWED where the credit is known
+not to have happened (the bank's answer is a listed one, or back office established it), and as something to
+CHECK after any other answer (`walletRefundAfterARefusal`). A reply with no response code to the resumed credit
+is no answer at all: the line stays claimed for back office (until 2026-12-01 it was read as a refusal, and
+with the switch on it refunded the wallet).
 
 - ⚠️ **List only answers that mean "definitely not credited".** An unlisted answer refunds nothing, on
   purpose: after an ambiguous one (`096`, a `009` of the bank's own) the credit may still have landed, and a
@@ -881,10 +893,11 @@ name the transfer. `processBankToWallet` / `processWalletToBank` now track `mone
 and their outer catch gives the first leg back when the first is true and the second is not:
 
 - `giveBackUnsentBankToWallet` — the bank debit's `DEBIT_REVERSAL` for a transfer debited on its own; the
-  entry's own refund for a batch entry while `bulk-entry-refund-enabled` is on; otherwise an ERROR naming the
-  entry as owed.
+  entry's own refund for a batch entry while `bulk-entry-refund-enabled` is on; otherwise an ERROR and an
+  audit record naming the entry as owed — or, while `NeverLeftProof` does not hold, as something to check.
 - `giveBackUnsentWalletToBank` — the wallet debit's reversal by `refundsWalletDebit` with no bank answer to
-  judge (so: `wallet-debit-reversal-enabled` on, never a batch line); otherwise `walletRefundIsBackOffices`.
+  judge (so: `wallet-debit-reversal-enabled` on, never a batch line); otherwise `walletRefundIsBackOffices`
+  (owed) — or, while `NeverLeftProof` does not hold, a record that says to check the bank's records.
 
 No answer list is read, because no answer exists: that the leg was never sent is the proof. Kill switch
 `service-config.unsent-second-leg-give-back-enabled` (ships **ON**); off, nothing is queued and the refund owed
@@ -1551,7 +1564,8 @@ routed by `wallet-to-bank-participant-id`, not a transfer into a suspense accoun
      once `wallet-debit-reversal-enabled` is on and the bank's "not credited" answers are listed
    - Impact while it is off, for an unlisted bank answer, and for every bulk line: the wallet stays debited
      and back office refunds by hand (logged at ERROR; the hand settle's audit record carries `owedManualRefund`,
-     or `refundQueued` when the reversal was queued instead)
+     `refundQueued` when the reversal was queued instead, or `refundToCheckFirst` after an answer that does not
+     show whether the bank credited the account)
    - Risk: HIGH until it is switched on - financial discrepancies
 
 3. **Batch Processing Date Not Set**
