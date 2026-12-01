@@ -17,6 +17,10 @@ public class ServiceConfig {
 	private String       appName                            = "InnBucks Online Banking";
 	private String       appBaseUrl                         = "http://3.214.51.211:7095/";
 	private int          userMaxConcurrentSessions          = 1;
+	// A staff-only deployment — the admin portal, on the bank's own network: customers cannot sign in
+	// (security/StaffOnlyGate), and every customer page and customer API is refused (SecurityConfig). Off: one
+	// deployment serves both, as it always has. Read at start-up; changing it needs a restart.
+	private boolean      staffOnly                          = false;
 	// (fallback) — the live value is the MAX_USER_PENDING_ACTIONS System Setting when a row exists.
 	// Same for every field marked (fallback) below: see SystemSettingService "business rules".
 	private int          maxUserPendingActions              = 5;

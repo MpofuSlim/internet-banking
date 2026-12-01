@@ -132,6 +132,7 @@ service-config:
   app-base-url: "http://3.214.51.211:7095/"
   two-factor-auth-enabled: true
   user-max-concurrent-sessions: 1
+  staff-only: false
   max-user-pending-actions: 5
   max-token-verification-attempts: 5
   max-token-resend-attempts: 5
@@ -143,6 +144,7 @@ service-config:
 
 **Key Settings:**
 - **user-max-concurrent-sessions:** Maximum number of concurrent sessions per user (default: 1)
+- **staff-only:** Makes this deployment the admin portal (default: false). Customers cannot sign in: one who gives the right password is told exactly what a wrong password is told, the attempt is in the audit trail as `LOGIN_FAILED`, and it is NOT counted towards their lockout. Every customer page and customer API (`/api/client/**`) is refused. Staff are people whose home participant is the bank's own (`BACK_OFFICE`), read from the database at sign-in. Needs a restart. Run only on the bank's network; the customer-facing deployment sharing the database keeps it off
 - **two-factor-auth-enabled:** Enable/disable 2FA (default: true)
 - **max-user-pending-actions:** Maximum pending approval actions per user (default: 5) — **fallback only**; the live value is the `MAX_USER_PENDING_ACTIONS` System Setting when one exists (see [Runtime business rules](#runtime-business-rules))
 - **max-statement-days:** Maximum statement date range (default: 365 days) — **fallback only**; the live value is the `MAX_STATEMENT_DAYS` System Setting when one exists

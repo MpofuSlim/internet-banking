@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.security.authentication.event.AbstractAuthenticationFailureEvent;
+import zw.co.innbucks.online.banking.security.StaffOnlyRefusal;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
@@ -45,6 +46,12 @@ public class AuthenticationEventListener {
 				.failureReason(failureReason)
 				.build());
 
+		// A customer refused by a staff-only deployment gave the RIGHT password. Counted, it would let anyone on
+		// the bank's network lock a customer out of every deployment that shares this database. A wrong
+		// password is still counted, here as anywhere, so this opens no way to guess one.
+		if (event.getException() instanceof StaffOnlyRefusal) {
+			return;
+		}
 		credentialService.incrementLoginAttempts(username);
 	}
 
