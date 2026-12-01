@@ -1918,3 +1918,20 @@ Areas that need improvement:
 - ⚠️ Session-only auth (limits mobile/third-party integration)
 
 The API successfully serves the web UI and handles daily operations. Rate limiting and proper API documentation would enhance security and developer experience.
+
+## For a separate frontend: the admin portal
+
+The admin portal's server uses this application exactly as the back office's own pages do, through two additions.
+
+**Where the sign-in stands** — `GET /api/auth/session` (open to anyone; it says nothing about a person before the code step is passed):
+
+| Field | When |
+|---|---|
+| `csrf` (`headerName`, `parameterName`, `token`) | Always. Send it on every POST, PUT and DELETE. It changes at sign-in, so read it again after the password step |
+| `signedIn` | Always |
+| `codeRequired`, `code` (`actionId`, `reference`, `channel`) | After a right password, until the code is entered |
+| `termsAccepted`, `user` (`id`, `username`, `fullName`, `email`, `participantId`, `participantName`, `departmentId`, `departmentName`, `permissions`) | Once signed in |
+
+Signing in, step by step: `GET /api/auth/session` → form `POST /auth/login` (`username`, `password`, `_csrf`; a redirect to `/auth/multi-factor-auth` means the password was right, `/auth/login?error` that it was not) → `GET /api/auth/session` for the code step and the new token → `POST /api/multi-factor-auth` `{actionId, reference, token}` → `GET /api/auth/session` (`signedIn: true`) → `POST /api/user/acceptTerms` if `termsAccepted` is false. Sign out with `POST /auth/logout`.
+
+**Any staff page as JSON** — `GET` the page's own address with `Accept: application/json` and the reply is the data the page's controller prepared, instead of the page. The same security rule and the same controller decide it. A database entity is never included; it is named in `_omitted`, and read through its own API. The page-wide flags some pages carry (`clientFeatures`, `hasCashRequestAccounts`, `sessionTimeoutMillis` and the like) can be ignored by a staff frontend.

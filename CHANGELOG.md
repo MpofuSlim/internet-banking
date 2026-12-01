@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A separate admin frontend can now use everything the back office does, without any change to how it works
+  - Its server signs in exactly as the back office does (password, then the one-time code), and can now ask where the sign-in stands: whether a code is due, and once it is passed, who is signed in and what they may do
+  - Every back-office screen's data can now be read as JSON from the screen's own address, so the new frontend shows exactly what the back office shows, under the same permissions. Every action already had its own address
+  - Nothing a screen keeps hidden is sent: records straight from the database are left out and named, and are read through their own addresses instead
 - Back office can now run as its own site, for staff only
   - A new setting, service-config.staff-only, turns a copy of online banking into the admin portal: staff sign in as usual, and customers cannot
   - A customer who signs in there with the right password is told the same as for a wrong password. The attempt is recorded in the audit trail, and it does not count towards locking their account
