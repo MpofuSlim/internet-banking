@@ -5,6 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -63,9 +64,11 @@ public class ServiceConfig {
 	// had no default, so an environment that did not set them had the reversal sweep throw on every
 	// failed transfer. Empty still means NOTHING is given back automatically, because a code that is
 	// not listed is deliberately left for a person — TransactionProcessor says so at start-up.
-	private List<String> reverseCreditResponseCodes         = List.of();
-	private List<String> reverseDebitOnlyResponseCodes      = List.of();
-	private List<String> reversalFinalResponseCodes         = List.of();
+	// An ArrayList, not List.of(): the sweep asks these lists about a credit that never answered, whose code
+	// is null, and an immutable list throws on contains(null) where the lists a config server binds do not.
+	private List<String> reverseCreditResponseCodes         = new ArrayList<>();
+	private List<String> reverseDebitOnlyResponseCodes      = new ArrayList<>();
+	private List<String> reversalFinalResponseCodes         = new ArrayList<>();
 	private int          maxReversalAttempts                = 25;
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = true; // (fallback) RTGS_NOTIFICATIONS_ENABLED
