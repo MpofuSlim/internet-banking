@@ -211,6 +211,51 @@ the rules are below.
     - New features stay switched off in production until staging has proved
       them.
 
+## CI: two sets of workflows, one per owner (2026-12-01)
+
+**This repo is built by different workflows depending on whose copy it is.**
+The new workflows' jobs carry `github.repository_owner != 'innbucks'`, so they
+never run beside the organisation's own CI.
+
+- **`ci.yml` is the innbucks organisation's CI, kept byte-for-byte as they wrote
+  it, and is DISABLED in MpofuSlim's copy** (Actions → CI → Disable workflow; a
+  repository setting, not a file change). It calls the organisation's shared
+  workflows (`innbucks/ci-workflows`: build + test, then the release
+  back-merge), which a repository outside that organisation cannot read, so here
+  every run failed at startup with no jobs and `main` read red whatever the code
+  did. **An `if:` on its jobs does not help**: GitHub resolves a reusable
+  workflow before it evaluates any condition (tried on #2, still a startup
+  failure). Don't edit the file to fix that here; it would no longer match the
+  organisation's.
+- **`test.yml` and `qodana_code_quality.yml` run everywhere else.** They follow
+  the other repos' CI (ticketing-system, InnRewards, market-place,
+  innbucks-loans):
+  - `test.yml`: `./mvnw -B -ntp verify` on Java 17 (the tests and the JaCoCo
+    floors), a coverage summary on the run page, the JaCoCo report as an
+    artifact, and the PR-time `dependency-review`, which skips itself while the
+    repo is private (it needs paid GitHub Advanced Security there).
+  - `qodana_code_quality.yml` + `qodana.yaml`: static analysis on every PR and
+    on `main`.
+- **The build needs `innbucks.co.zw:core` from the innbucks organisation's
+  GitHub Packages** (pom repository `github-innbucks`). This repo's own token
+  cannot read another organisation's packages, so both workflows need two
+  repository secrets: `INNBUCKS_PACKAGES_USER` and `INNBUCKS_PACKAGES_TOKEN`, a
+  token with `read:packages` from an account in the innbucks organisation. Without
+  them both jobs stop at their first step with an error that says so. Qodana also
+  reads `QODANA_TOKEN`.
+- **Every action is pinned to a commit SHA** with its version in a comment, and
+  every workflow declares least-privilege `permissions:`. Bump the SHA and the
+  comment together.
+- **The Qodana linter must match the CLI the pinned action bundles**
+  (`qodana-action` v2026.2.2 → linter `2026.2`). A mismatch is only a warning in
+  the log, and the scan then fails to import the project and reports findings on
+  code nobody touched. Move the linter in the same PR as any action bump. Before
+  fixing a Qodana finding, check the log for `Roots ... were not resolved` and
+  `Sanity summary`: either one means the findings are not real.
+- **No image build here.** This service has no Dockerfile and does not run on
+  the k3s cell, so there is no Release workflow. Releases follow this repo's own
+  procedure (step 10 above).
+
 <file_map>
 ## FILE MAP
 

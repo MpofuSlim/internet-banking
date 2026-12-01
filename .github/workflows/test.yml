@@ -1,0 +1,143 @@
+name: Test
+
+# This repo's own CI on Tawanda's account (MpofuSlim), shaped like the other
+# repos' CI (ticketing-system, InnRewards, market-place, innbucks-loans).
+#
+# ci.yml calls the innbucks organisation's shared workflows
+# (innbucks/ci-workflows), which a repository outside that organisation cannot
+# read, so it is disabled in this copy (Actions settings) and kept unchanged for
+# the organisation. This workflow is the reverse: it runs everywhere EXCEPT the
+# innbucks organisation, so the two never build the same push twice.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - "main"
+      - "develop"
+      - "feature/**"
+      - "bugfix/**"
+      - "release/**"
+      - "hotfix/**"
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege (OWASP A08): the build only reads source. The
+# dependency-review job opts up to pull-requests:write for its PR summary.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.repository_owner != 'innbucks'
+    runs-on: ubuntu-latest
+    env:
+      # core (innbucks.co.zw:core) comes from the innbucks organisation's GitHub
+      # Packages (pom <repository id="github-innbucks">). This repo's own
+      # GITHUB_TOKEN cannot read another organisation's packages, so the build
+      # needs a token from an account in that organisation, with read:packages.
+      INNBUCKS_PACKAGES_USER: ${{ secrets.INNBUCKS_PACKAGES_USER }}
+      INNBUCKS_PACKAGES_TOKEN: ${{ secrets.INNBUCKS_PACKAGES_TOKEN }}
+
+    steps:
+      # Every third-party action is pinned to an immutable commit SHA, never a
+      # movable tag (OWASP A08). Bump the SHA and the version comment together.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the package credentials are set
+        run: |
+          if [ -z "${INNBUCKS_PACKAGES_USER}" ] || [ -z "${INNBUCKS_PACKAGES_TOKEN}" ]; then
+            echo "::error::Set the repository secrets INNBUCKS_PACKAGES_USER and INNBUCKS_PACKAGES_TOKEN (a token with read:packages from an account in the innbucks organisation). The build cannot download innbucks.co.zw:core without them."
+            exit 1
+          fi
+
+      - name: Set up JDK
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          # <java.version> in pom.xml.
+          java-version: "17"
+          cache: maven
+          # Writes ~/.m2/settings.xml with a <server id="github-innbucks"> whose
+          # username and password are read from these environment variables.
+          server-id: github-innbucks
+          server-username: INNBUCKS_PACKAGES_USER
+          server-password: INNBUCKS_PACKAGES_TOKEN
+
+      - name: Cache Maven wrapper distribution
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-wrapper-
+
+      - name: Bootstrap Maven wrapper (retry transient downloads)
+        run: |
+          for attempt in 1 2 3; do
+            ./mvnw -B -ntp -version && exit 0
+            echo "Maven wrapper bootstrap attempt ${attempt} failed; retrying in $((attempt * 10))s..."
+            sleep $((attempt * 10))
+          done
+          echo "::error::Maven wrapper bootstrap failed after 3 attempts (transient Maven Central download issue)."
+          exit 1
+
+      # verify runs the tests AND the JaCoCo coverage floors (the ratchet in
+      # pom.xml): a drop below a floor fails the build here.
+      - name: Build + test + coverage floors
+        run: ./mvnw -B -ntp verify
+
+      - name: Summarise JaCoCo coverage
+        if: always()
+        run: |
+          xml=target/site/jacoco/jacoco.xml
+          [ -f "$xml" ] || { echo "No JaCoCo report (the build stopped before the tests)." >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          python3 - "$xml" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          out = {}
+          for c in root.findall('counter'):
+              t, m, cv = c.get('type'), int(c.get('missed')), int(c.get('covered'))
+              total = m + cv
+              out[t] = f"{100*cv/total:.1f}" if total else "n/a"
+          print("## JaCoCo coverage\n")
+          print("| Line % | Branch % | Method % |")
+          print("|-------:|---------:|---------:|")
+          print(f"| {out.get('LINE','n/a')} | {out.get('BRANCH','n/a')} | {out.get('METHOD','n/a')} |")
+          PY
+
+      - name: Upload JaCoCo HTML + XML reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jacoco-coverage
+          path: target/site/jacoco/**
+          if-no-files-found: warn
+          retention-days: 14
+
+  # PR-time SCA (OWASP A08): fails only when a PR ADDS a dependency with a
+  # known High/Critical advisory. It needs GitHub's Dependency Graph, which on a
+  # PRIVATE repo requires paid GitHub Advanced Security, so it is skipped while
+  # the repo is private (and continue-on-error stops a wrong payload from ever
+  # redding a PR), as in the other repos. It re-enables itself if the repo goes
+  # public or GHAS is licensed.
+  dependency-review:
+    if: github.repository_owner != 'innbucks' && github.event_name == 'pull_request' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write   # for comment-summary-in-pr
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Dependency review
+        continue-on-error: true
+        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure
