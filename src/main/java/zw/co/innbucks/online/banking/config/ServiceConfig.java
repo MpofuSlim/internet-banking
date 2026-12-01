@@ -105,7 +105,8 @@ public class ServiceConfig {
 	// means none. An answer that is not listed is left for a person on purpose: after an ambiguous one (096, a
 	// 009 of the bank's own) the credit may still have landed, and a refund on top of it pays the customer twice.
 	// Back office's own "the bank account was not credited" carries no code and is not subject to this list.
-	private List<String> reverseWalletDebitResponseCodes    = List.of();
+	// An ArrayList for the reason the reversal lists above are one: it must answer "no" about a missing code.
+	private List<String> reverseWalletDebitResponseCodes    = new ArrayList<>();
 	// Held utility-payment enquiry (TransactionProcessor.reconcileHeldUtilityPayments). Ships ON. The
 	// utility-aggregator build that answers 025/009 — and 000 only for a payment the provider accepted — MUST be
 	// live first: a retired "004" is read as "ask again", but an older aggregator answers 000 for a payment some

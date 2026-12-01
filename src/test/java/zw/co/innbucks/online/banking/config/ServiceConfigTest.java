@@ -40,6 +40,8 @@ class ServiceConfigTest {
 
 		assertThat(config.isWalletDebitReversalEnabled()).isFalse();
 		assertThat(config.getReverseWalletDebitResponseCodes()).isNotNull().isEmpty();
+		// a bank reply with no code is not on the list either, and asking must not throw
+		assertThat(config.getReverseWalletDebitResponseCodes().contains(null)).isFalse();
 	}
 
 }
