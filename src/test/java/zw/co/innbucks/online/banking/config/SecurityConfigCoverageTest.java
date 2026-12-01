@@ -705,4 +705,20 @@ class SecurityConfigCoverageTest {
 		assertThat(positionOf(".requestMatchers(\"/admin/**\", \"/api/admin/**\")"))
 				.isGreaterThan(positionOf("\"/api/admin/system-settings/**\""));
 	}
+
+	// The admin portal runs this application with service-config.staff-only on. Its customer pages are then
+	// refused to everyone — the same list as the client rule, decided in the same place, so the two cannot drift.
+	@Test
+	void aStaffOnlyDeploymentRefusesEveryClientPage() {
+		assertThat(flatSource).contains(
+				".access(serviceConfig.isStaffOnly() ? NOBODY : AuthorityAuthorizationManager.hasRole(\"CLIENT\"))");
+		assertThat(flatSource).contains("(authentication, context) -> new AuthorizationDecision(false)");
+	}
+
+	// The staff-only gate runs AFTER the password check, so a wrong password stays an ordinary, counted failure.
+	@Test
+	void theStaffOnlyGateRunsAfterThePassword() {
+		assertThat(flatSource).contains("super.additionalAuthenticationChecks(userDetails, authentication); "
+				+ "staffOnlyGate.check(userDetails);");
+	}
 }

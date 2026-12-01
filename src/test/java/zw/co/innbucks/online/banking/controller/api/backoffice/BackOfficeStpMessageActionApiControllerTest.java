@@ -595,6 +595,13 @@ class BackOfficeStpMessageActionApiControllerTest {
 			return mock(AuditEventPublisher.class);
 		}
 
+		// The real one: with staff-only off (a fresh ServiceConfig) it lets every sign-in through untouched.
+		@Bean
+		zw.co.innbucks.online.banking.security.StaffOnlyGate staffOnlyGate(ServiceConfig serviceConfig) {
+			return new zw.co.innbucks.online.banking.security.StaffOnlyGate(serviceConfig,
+					mock(zw.co.innbucks.online.banking.service.ParticipantService.class));
+		}
+
 		@Bean
 		AuditLogoutHandler auditLogoutHandler() {
 			return mock(AuditLogoutHandler.class);

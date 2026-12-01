@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Back office can now run as its own site, for staff only
+  - A new setting, service-config.staff-only, turns a copy of online banking into the admin portal: staff sign in as usual, and customers cannot
+  - A customer who signs in there with the right password is told the same as for a wrong password. The attempt is recorded in the audit trail, and it does not count towards locking their account
+  - None of the customer screens open there, for anyone
+  - Off by default, so nothing changes until a deployment turns it on. It should only be turned on for a copy that is reachable from the bank's own network
 - Back office: finance can now register the bank's own ZIMRA tax accounts and pay the bank's domestic tax, without a separate corporate login
   - **Payments → ZIMRA Tax Accounts**: enter the bank's TIN, then add each account that will pay the bank's tax by its account number. The account's name, currency, type and branch are looked up and shown before it joins the list, and again before you confirm
   - A general-ledger account can be registered too, with the branch it should post in. Leave the branch off and its payments post in head office

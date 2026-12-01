@@ -64,6 +64,20 @@ class AuthenticationEventListenerTest {
 	}
 
 	@Test
+	@DisplayName("a customer refused by the staff-only portal is recorded, and NOT counted towards a lockout")
+	void aStaffOnlyRefusalIsRecordedButNotCounted() {
+
+		var attempt = new UsernamePasswordAuthenticationToken("customer", "right-password");
+		listener.authenticationFailed(new AuthenticationFailureBadCredentialsEvent(attempt,
+				new zw.co.innbucks.online.banking.security.StaffOnlyRefusal()));
+
+		var event = published();
+		assertThat(event.getAction()).isEqualTo(AuditAction.LOGIN_FAILED);
+		assertThat(event.getFailureReason()).contains("staff-only portal");
+		org.mockito.Mockito.verifyNoInteractions(credentialService);
+	}
+
+	@Test
 	@DisplayName("a failed login still increments the lockout counter")
 	void stillIncrementsLoginAttemptsOnFailure() {
 

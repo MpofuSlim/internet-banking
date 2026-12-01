@@ -10,6 +10,18 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+import zw.co.innbucks.online.banking.security.StaffOnlyGate;
+import zw.co.innbucks.online.banking.security.StaffOnlyRefusal;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.authentication.AuthenticationEventPublisher;
+import org.springframework.security.authentication.DefaultAuthenticationEventPublisher;
+import org.springframework.security.authentication.event.AuthenticationFailureBadCredentialsEvent;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -41,6 +53,7 @@ import zw.co.innbucks.online.banking.security.handlers.AjaxAwareAuthenticationEn
 import zw.co.innbucks.online.banking.security.handlers.AuditLogoutHandler;
 import zw.co.innbucks.online.banking.security.handlers.CustomAuthenticationSuccessHandler;
 
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -480,8 +493,10 @@ public class SecurityConfig {
 						// does fall through to anyRequest().authenticated() — reachable by ANY signed-in user,
 						// back office included. /exchange-rates is deliberately NOT in this list: it is shared
 						// with the back office sidebar and serves a public view to an anonymous caller.
+						// A staff-only deployment (the admin portal) refuses all of them, to anyone: no customer
+						// can sign in there (StaffOnlyGate), and these are refused as well, not merely unreachable.
 						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**","/service-requests/**","/standing-orders/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/invoice-discounting/**","/invoice-confirmations/**","/profiles/**","/api/client/**")
-							.hasRole("CLIENT")
+							.access(serviceConfig.isStaffOnly() ? NOBODY : AuthorityAuthorizationManager.hasRole("CLIENT"))
 						.anyRequest()
 							.authenticated())
 				.csrf(csrfPolicy())
@@ -637,10 +652,38 @@ public class SecurityConfig {
 		return authorities.toArray(String[]::new);
 	}
 
+	/**
+	 * Spring announces a failed sign-in only for the exception classes it knows, and says nothing at all about any
+	 * other — so StaffOnlyRefusal, being our own, would leave no LOGIN_FAILED record (seen live, 2026-12-01). It is
+	 * announced as the wrong password it looks like; AuthenticationEventListener tells the two apart. Replaces the
+	 * publisher Spring Boot would otherwise make, which is the same one without this line.
+	 */
 	@Bean
-	public AuthenticationProvider daoAuthenticationProvider() {
+	public AuthenticationEventPublisher authenticationEventPublisher(ApplicationEventPublisher events) {
 
-		DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
+		var publisher = new DefaultAuthenticationEventPublisher(events);
+		publisher.setAdditionalExceptionMappings(
+				Map.of(StaffOnlyRefusal.class, AuthenticationFailureBadCredentialsEvent.class));
+		return publisher;
+	}
+
+	/** Refuses everyone. The customer pages of a staff-only deployment. */
+	private static final AuthorizationManager<RequestAuthorizationContext> NOBODY =
+			(authentication, context) -> new AuthorizationDecision(false);
+
+	@Bean
+	public AuthenticationProvider daoAuthenticationProvider(StaffOnlyGate staffOnlyGate) {
+
+		// The password first, then the staff-only gate: a wrong password is refused and counted as it always was,
+		// and only someone who gave the right one is ever asked whether they may sign in HERE.
+		DaoAuthenticationProvider provider = new DaoAuthenticationProvider() {
+			@Override
+			protected void additionalAuthenticationChecks(UserDetails userDetails,
+			                                              UsernamePasswordAuthenticationToken authentication) {
+				super.additionalAuthenticationChecks(userDetails, authentication);
+				staffOnlyGate.check(userDetails);
+			}
+		};
 		provider.setPasswordEncoder(bCryptPasswordEncoder());
 		provider.setUserDetailsService(userDetailsService);
 		return provider;
