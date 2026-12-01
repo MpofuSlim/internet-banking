@@ -1,0 +1,81 @@
+name: Qodana
+
+# Static analysis, shaped like the other repos' Qodana workflow. Runs outside
+# the innbucks organisation only (see test.yml for why).
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  qodana:
+    if: github.repository_owner != 'innbucks'
+    runs-on: ubuntu-latest
+    # Least privilege (OWASP A08). push-fixes is 'none', so Qodana never
+    # commits: contents:read is enough. It needs pull-requests:write for the PR
+    # comment and checks:write for annotations.
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    env:
+      INNBUCKS_PACKAGES_USER: ${{ secrets.INNBUCKS_PACKAGES_USER }}
+      INNBUCKS_PACKAGES_TOKEN: ${{ secrets.INNBUCKS_PACKAGES_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Check the package credentials are set
+        run: |
+          if [ -z "${INNBUCKS_PACKAGES_USER}" ] || [ -z "${INNBUCKS_PACKAGES_TOKEN}" ]; then
+            echo "::error::Set the repository secrets INNBUCKS_PACKAGES_USER and INNBUCKS_PACKAGES_TOKEN. Without innbucks.co.zw:core Qodana cannot import the project, and every finding it reports would be noise."
+            exit 1
+          fi
+
+      # Qodana's JVM linter imports the project with IntelliJ's Maven
+      # integration and reads its local repository from the cache mount
+      # (/data/cache/.m2 in the container). Resolve every dependency into that
+      # directory on the runner BEFORE the scan. Without it the import fails and
+      # the scan reports findings against a project with no classpath, i.e. on
+      # code the PR never touched.
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          server-id: github-innbucks
+          server-username: INNBUCKS_PACKAGES_USER
+          server-password: INNBUCKS_PACKAGES_TOKEN
+
+      # Content-keyed on the POM alone, with no restore-keys: a stale or partial
+      # repository is exactly the failure this step prevents.
+      - name: Cache the Maven repository Qodana imports from
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/qodana/caches/.m2
+          key: ${{ runner.os }}-qodana-m2-${{ hashFiles('pom.xml') }}
+
+      - name: Resolve dependencies into Qodana's Maven repository
+        run: |
+          ./mvnw -B -ntp \
+            -Dmaven.repo.local="${{ runner.temp }}/qodana/caches/.m2" \
+            dependency:go-offline
+
+      - name: 'Qodana Scan'
+        uses: JetBrains/qodana-action@3e8d76ff0e0241618abd808682f426afe84bab3f # v2026.2.2
+        env:
+          QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
+        with:
+          pr-mode: false
+          # Off deliberately: the cached blob is restored across linter versions
+          # and a stale one reproduces a failed import. The step above caches
+          # the one thing worth caching, keyed on content.
+          use-caches: false
+          post-pr-comment: true
+          use-annotations: true
+          upload-result: false
+          push-fixes: 'none'

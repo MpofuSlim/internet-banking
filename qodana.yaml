@@ -1,0 +1,15 @@
+version: "1.0"
+
+profile:
+  name: qodana.starter
+
+# <java.version> in pom.xml.
+projectJDK: "17"
+
+# MUST match the Qodana CLI that the pinned JetBrains/qodana-action bundles
+# (v2026.2.2 ships CLI 2026.2.2). A mismatch is only a ##[warning] in the log
+# ("You are using a non-compatible Qodana linter ... with the current CLI"); the
+# scan then fails to import the project and reports sanity findings instead of
+# real ones, while the job still goes green. Move this line in the SAME PR as
+# any qodana-action bump, and check the log for the warning afterwards.
+linter: jetbrains/qodana-jvm-community:2026.2
