@@ -68,6 +68,11 @@ public class HeldWalletTransferDto {
 	 * refused: the bank debit's reversal is queued. False there means the customer is owed a refund by hand.
 	 */
 	private boolean         bankRefundAutomatic;
+	/**
+	 * One occurrence of a standing order. Its schedule moved on when it was held — a retry would have been a second
+	 * payment — so if it is now settled as NOT paid, nothing pays it again: the officer must be told before choosing.
+	 */
+	private boolean         standingOrder;
 
 	public static HeldWalletTransferDto from(Transaction line, String clientName, boolean checkingAutomatically) {
 		var state = HeldWalletState.of(line);
@@ -90,6 +95,7 @@ public class HeldWalletTransferDto {
 				.stateLabel(state == null ? null : state.getLabel())
 				.enquiryAttempts(line.getReconciliationAttempts())
 				.bulkDebit(DebitMode.BULK == line.getDebitMode())
+				.standingOrder(line.getStandingOrderId() != null && !line.getStandingOrderId().isBlank())
 				.checkingAutomatically(checkingAutomatically)
 				.build();
 	}

@@ -2072,6 +2072,29 @@ class TransactionServiceImplTest {
 			verify(auditEventPublisher).publish(argThat(event -> event.getAction() == AuditAction.TRANSACTION_FAILED));
 		}
 
+		// A connection that timed out being OPENED wrote nothing, exactly like one that was refused: a dead
+		// instance still in the registry looks like this. Held, every transfer attempted while the bank's service
+		// restarts would land on a person's desk.
+		@Test
+		void aConnectionThatTimedOutBeingOpenedIsStillAnOrdinaryFailure() {
+			holdSwitchedOn();
+			Transaction tx = approved(ExtendedType.INTERNAL);
+			when(bankClient.postTransaction(any())).thenThrow(new RuntimeException("Connect timed out",
+					new java.net.SocketTimeoutException("Connect timed out")));
+
+			assertFailedAsBefore(service.processApprovedTransaction(tx));
+		}
+
+		// A reply with nothing in it: the bank received the request and said nothing usable about it.
+		@Test
+		void anEmptyReplyIsNoAnswerAndIsHeld() {
+			holdSwitchedOn();
+			Transaction tx = approved(ExtendedType.INTERNAL);
+			when(bankClient.postTransaction(any())).thenReturn(null);
+
+			assertHeldQuietly(service.processApprovedTransaction(tx), HeldWalletState.BANK_TRANSFER_UNCONFIRMED);
+		}
+
 		// The kill switch: off, an unanswered transfer is marked failed at once, exactly as before this existed.
 		@Test
 		void withTheHoldSwitchedOffAnUnansweredTransferFailsAsItDidBefore() {
@@ -2143,6 +2166,33 @@ class TransactionServiceImplTest {
 			assertThat(result.getResponseCode()).isEqualTo("006");
 			assertThat(result.getDebitResponseCode()).isNull();
 			assertThat(HeldWalletState.of(result)).isNull();
+			verifyNoInteractions(walletClient);
+		}
+
+		@Test
+		void aBankDebitWhoseConnectionTimedOutBeingOpenedIsStillAnOrdinaryFailure() {
+			holdSwitchedOn();
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			when(bankClient.postTransaction(any())).thenThrow(new RuntimeException("Connect timed out",
+					new java.net.SocketTimeoutException("Connect timed out")));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("006");
+			assertThat(HeldWalletState.of(result)).isNull();
+			verifyNoInteractions(walletClient);
+		}
+
+		@Test
+		void anEmptyReplyToTheBankDebitIsNoAnswerAndIsHeld() {
+			holdSwitchedOn();
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			when(bankClient.postTransaction(any())).thenReturn(null);
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertHeldQuietly(result, HeldWalletState.BANK_DEBIT_UNCONFIRMED);
 			verifyNoInteractions(walletClient);
 		}
 
@@ -2629,6 +2679,170 @@ class TransactionServiceImplTest {
 			assertThat(result.isBankRefundAutomatic()).isFalse();
 			verifyNoInteractions(safTransactionService);
 			verify(auditEventPublisher, never()).publish(any(AuditEvent.class));
+		}
+
+		// ---- "it did not go through" has to wait; an answer is about one question only ----
+
+		// Straight after a send, finding nothing proves nothing: a colleague's wallet credit may be seconds into
+		// its 90, or the bank may not have finished. Declined now, a credit that lands a moment later is paid
+		// AND refunded. So "not received" waits; the same row can be confirmed PAID at once, because that is
+		// something the officer saw.
+		@Test
+		void notReceivedCannotBeAnsweredMomentsAfterThePaymentWasLastSent() {
+			when(serviceConfig.getHeldDeclineGraceSeconds()).thenReturn(180);
+			Transaction tx = awaitingWalletCredit(heldBankDebit());        // claimed 30 s ago: the credit may be in flight
+			tx.setUpdated(java.time.LocalDateTime.now().minusSeconds(30));
+			loads(tx);
+
+			assertThatThrownBy(() -> settle(tx, WalletLegVerdict.DECLINED, HeldWalletState.WALLET_CREDIT_UNCONFIRMED))
+					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
+					.hasMessageContaining("may still go through");
+
+			verify(repository, never()).settleHeldBankToWallet(any(), any(), any(), any(), any());
+			verifyNoInteractions(safTransactionService);
+			verify(auditEventPublisher, never()).publishSuccess(any(), any(), any(), any());
+		}
+
+		@Test
+		void notReceivedCannotBeAnsweredMomentsAfterATransferWasHeldEither() {
+			when(serviceConfig.getHeldDeclineGraceSeconds()).thenReturn(180);
+			Transaction tx = heldTransfer(ExtendedType.INTERNAL);
+			tx.setUpdated(java.time.LocalDateTime.now().minusSeconds(5));
+			loads(tx);
+
+			assertThatThrownBy(() -> settle(tx, WalletLegVerdict.DECLINED, HeldWalletState.BANK_TRANSFER_UNCONFIRMED))
+					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
+					.hasMessageContaining("may still go through");
+			verify(repository, never()).settleHeldSingleLeg(any(), any(), any(), any(), any());
+		}
+
+		@Test
+		void itWentThroughNeedsNoWaitBecauseItIsSomethingSeen() {
+			lenient().when(serviceConfig.getHeldDeclineGraceSeconds()).thenReturn(180);
+			Transaction tx = heldTransfer(ExtendedType.INTERNAL);
+			tx.setUpdated(java.time.LocalDateTime.now().minusSeconds(5));
+			loads(tx, settled(tx, "000"));
+			when(repository.settleHeldSingleLeg(eq(tx.getId()), eq("000"), any(), any(), any())).thenReturn(1);
+
+			assertThat(settle(tx, WalletLegVerdict.PAID, HeldWalletState.BANK_TRANSFER_UNCONFIRMED).getResponseCode())
+					.isEqualTo("000");
+		}
+
+		@Test
+		void notReceivedCanBeAnsweredOnceTheWaitIsOver() {
+			when(serviceConfig.getHeldDeclineGraceSeconds()).thenReturn(180);
+			Transaction tx = heldTransfer(ExtendedType.INTERNAL);
+			tx.setUpdated(java.time.LocalDateTime.now().minusSeconds(181));
+			loads(tx, settled(tx, "006"));
+			when(repository.settleHeldSingleLeg(eq(tx.getId()), eq("006"), any(), any(), any())).thenReturn(1);
+
+			assertThat(settle(tx, WalletLegVerdict.DECLINED, HeldWalletState.BANK_TRANSFER_UNCONFIRMED).getResponseCode())
+					.isEqualTo("006");
+		}
+
+		// The officer was asked about the BANK DEBIT and answered "not debited". Between their look and the
+		// write a colleague confirmed the debit, and its wallet credit is now in flight. Applied to the line as it
+		// now stands, the same words would mean "the wallet was not credited" — and refund a debit whose credit is
+		// on its way. Nothing is written; the officer is sent back to look again.
+		@Test
+		void anAnswerAboutTheBankDebitIsNeverAppliedToTheWalletCreditThatFollowedIt() {
+			Transaction asked = heldBankDebit();
+			Transaction movedOn = awaitingWalletCredit(asked);
+			loads(asked, movedOn, movedOn);
+
+			assertThatThrownBy(() -> settle(asked, WalletLegVerdict.DECLINED, HeldWalletState.BANK_DEBIT_UNCONFIRMED))
+					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
+					.hasMessage("This payment has changed since you opened it. Reload and check it again.");
+
+			verify(repository, never()).settleHeldBankToWallet(any(), any(), any(), any(), any());
+			verify(repository, never()).settleHeldBankToWalletDebit(any(), any(), any(), any());
+			verifyNoInteractions(safTransactionService, walletClient);
+			verify(auditEventPublisher, never()).publishSuccess(any(), any(), any(), any());
+		}
+
+		// The same protection for the wallet-to-bank that held lines began with: "the wallet was not debited",
+		// arriving after the enquiry confirmed the debit and claimed the bank credit, must not be read as "the
+		// bank account was not credited" — with the give-back on, that would refund a wallet whose credit is in flight.
+		@Test
+		void anAnswerAboutTheWalletDebitIsNeverAppliedToTheBankCreditThatFollowedIt() {
+			Transaction asked = heldTransfer(ExtendedType.WALLET_TO_BANK);
+			Transaction movedOn = as(asked, TranStatus.PROCESSING, "009");
+			movedOn.setDebitResponseCode("000");
+			movedOn.setCreditResponseCode("009");
+			loads(asked, movedOn, movedOn);
+
+			assertThatThrownBy(() -> settle(asked, WalletLegVerdict.DECLINED, HeldWalletState.WALLET_DEBIT_UNCONFIRMED))
+					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
+					.hasMessage("This payment has changed since you opened it. Reload and check it again.");
+
+			verify(repository, never()).settleWalletToBankCredit(any(), any(), any(), any(), any(), any());
+			verify(repository, never()).settleHeldWalletToBankDebit(any(), any(), any(), any(), any());
+			verifyNoInteractions(safTransactionService, bankClient);
+		}
+
+		// ---- what "not carried out" leaves owing ----
+
+		// A batch line paid from the batch's one debit was paid for, into the bank's pool, whether or not the
+		// bank then paid it out. "Nothing moved" would be untrue: that line's money is owed back by hand.
+		@Test
+		void aBatchLineSettledAsNotCarriedOutIsRecordedAsOwedBackByHand() {
+			Transaction tx = heldTransfer(ExtendedType.INTERNAL);
+			tx.setDebitMode(DebitMode.BULK);
+			tx.setBatchId("batch-1");
+			Transaction failed = settled(tx, "006");
+			failed.setDebitMode(DebitMode.BULK);
+			failed.setBatchId("batch-1");
+			loads(tx, failed);
+			when(repository.settleHeldSingleLeg(eq(tx.getId()), eq("006"), any(), any(), any())).thenReturn(1);
+
+			var result = settle(tx, WalletLegVerdict.DECLINED, HeldWalletState.BANK_TRANSFER_UNCONFIRMED);
+
+			assertThat(result.isBulkDebit()).isTrue();
+			assertThat(auditedSettle()).containsEntry("owedManualRefund", true);
+			assertThat(AuditSanitizer.sanitize(auditedSettle())).containsEntry("owedManualRefund", true);
+		}
+
+		@Test
+		void anOrdinaryTransferSettledAsNotCarriedOutOwesNothing() {
+			Transaction tx = heldTransfer(ExtendedType.INTERNAL);
+			loads(tx, settled(tx, "006"));
+			when(repository.settleHeldSingleLeg(eq(tx.getId()), eq("006"), any(), any(), any())).thenReturn(1);
+
+			settle(tx, WalletLegVerdict.DECLINED, HeldWalletState.BANK_TRANSFER_UNCONFIRMED);
+
+			assertThat(auditedSettle()).doesNotContainKeys("owedManualRefund", "standingOrderId");
+		}
+
+		// A standing order moved on when its payment was held, because a retry could have paid twice. Settled as
+		// NOT paid, nothing will pay it again — so the record names the standing order, for someone to act on.
+		@Test
+		void aStandingOrderPaymentSettledAsNotPaidIsRecordedAgainstItsStandingOrder() {
+			Transaction tx = heldTransfer(ExtendedType.INTERNAL);
+			tx.setStandingOrderId("so-7");
+			Transaction failed = settled(tx, "006");
+			failed.setStandingOrderId("so-7");
+			loads(tx, failed);
+			when(repository.settleHeldSingleLeg(eq(tx.getId()), eq("006"), any(), any(), any())).thenReturn(1);
+
+			var result = settle(tx, WalletLegVerdict.DECLINED, HeldWalletState.BANK_TRANSFER_UNCONFIRMED);
+
+			assertThat(result.isStandingOrder()).isTrue();
+			assertThat(auditedSettle()).containsEntry("standingOrderId", "so-7");
+			assertThat(AuditSanitizer.sanitize(auditedSettle())).containsEntry("standingOrderId", "so-7");
+		}
+
+		@Test
+		void aStandingOrderPaymentConfirmedAsPaidNeedsNoSuchNote() {
+			Transaction tx = heldTransfer(ExtendedType.INTERNAL);
+			tx.setStandingOrderId("so-7");
+			Transaction paid = settled(tx, "000");
+			paid.setStandingOrderId("so-7");
+			loads(tx, paid);
+			when(repository.settleHeldSingleLeg(eq(tx.getId()), eq("000"), any(), any(), any())).thenReturn(1);
+
+			settle(tx, WalletLegVerdict.PAID, HeldWalletState.BANK_TRANSFER_UNCONFIRMED);
+
+			assertThat(auditedSettle()).doesNotContainKey("standingOrderId");
 		}
 
 		// The enquiry's verdict is the WALLET's. A line whose bank debit is still the question has not reached

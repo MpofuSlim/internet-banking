@@ -377,7 +377,9 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	 * Claims a held bank-to-wallet, whose bank debit is now confirmed, for its wallet credit: records the debit
 	 * in place of our in-progress mark. Only the caller that gets 1 sends the credit. The line stays held
 	 * (status and response code untouched) — from here it is an ordinary held bank-to-wallet awaiting its wallet
-	 * credit, so the credit's answer settles it and nothing else refunds or re-lists it meanwhile.
+	 * credit, and the credit's answer settles it. It IS on the queue in that state while the credit is in the
+	 * air; what keeps anyone from answering "not credited" in that time is the grace period the hand settle
+	 * enforces from this write's {@code updated} stamp (service-config.held-decline-grace-seconds).
 	 */
 	@Modifying(clearAutomatically = true)
 	@Transactional

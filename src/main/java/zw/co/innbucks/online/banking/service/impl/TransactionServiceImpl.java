@@ -225,6 +225,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	private static final String WALLET_LEG_PAID_DESCRIPTION = "Approved or completed successfully";
 	// A hand settle that finds the line already settled — by the enquiry, or by another officer.
 	private static final String NO_LONGER_HELD = "This transfer is no longer awaiting an outcome";
+	// A hand settle whose payment moved to another question between the officer's look and the write.
+	private static final String CHANGED_SINCE_CHECKED = "This payment has changed since you opened it. Reload and check it again.";
 
 	@Override
 	@SneakyThrows
@@ -1710,7 +1712,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			return Optional.empty();
 		}
 		return settle(transaction.getId(), verdict, response.getUpstreamReference(),
-				response.getResponseDescription(), false);
+				response.getResponseDescription(), false, null);
 	}
 
 	/**
@@ -1725,7 +1727,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public Optional<Transaction> settleHeldWalletLeg(String transactionId, WalletLegVerdict verdict,
 	                                                 String upstreamReference, String description) {
-		return settle(transactionId, verdict, upstreamReference, description, true);
+		return settle(transactionId, verdict, upstreamReference, description, true, null);
 	}
 
 	@Override
@@ -1863,6 +1865,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						TRANSFER_FAILED_DESCRIPTION, payment.getUpstreamReference());
 	}
 
+	/**
+	 * Is it too soon after this held payment last changed for anyone to answer that it did not go through?
+	 * service-config.held-decline-grace-seconds, counted from the row's {@code updated} — which the dispatch
+	 * stamps when it holds a payment and every claim of a second leg stamps as it sends one. A row with no stamp
+	 * predates all of this and is not held back.
+	 */
+	private boolean changedTooRecentlyToDecline(Transaction line) {
+		var grace = serviceConfig.getHeldDeclineGraceSeconds();
+		return grace > 0 && line.getUpdated() != null
+				&& line.getUpdated().isAfter(LocalDateTime.now().minusSeconds(grace));
+	}
+
 	private String clientName(String clientId) {
 		return clientId == null ? null : participantService.get(clientId).map(participant -> participant.getName()).orElse(null);
 	}
@@ -1911,7 +1925,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (state != expectedState) {
 			auditEventPublisher.publishDenied(AuditAction.WALLET_OUTCOME_SETTLED,
 					"Settle attempted on a payment whose state changed after it was checked", details);
-			throw new ValidationException("This payment has changed since you opened it. Reload and check it again.");
+			throw new ValidationException(CHANGED_SINCE_CHECKED);
 		}
 		// The job may yet find the answer the officer's check could not: "not received" can be true only for now.
 		if (checkingAutomatically(line)) {
@@ -1934,13 +1948,29 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			});
 		}
 
+		// "It did not go through" is the absence of something, and straight after a send absence proves
+		// nothing: a second leg that a colleague or the enquiry sent seconds ago may still be in flight (the line
+		// is on the queue the whole time), and an upstream we stopped waiting for may not have finished. Declined
+		// then, a credit that lands afterwards is paid AND refunded. So that answer waits out a grace period
+		// from the line's last change. "It went through" is an observation, and needs none.
+		if (WalletLegVerdict.DECLINED == verdict && changedTooRecentlyToDecline(line)) {
+			throw new ValidationException("This payment was sent on only moments ago and may still go through. "
+					+ "Check again in a few minutes before answering that it did not.");
+		}
+
 		// No description: the line takes the house wording for its outcome. The officer's reason is internal
 		// and goes to the audit record only — the customer sees the transaction's description.
-		var settled = (switch (state) {
+		var written = switch (state) {
 			case UTILITY_PAYMENT_UNCONFIRMED -> settleHeldUtilityPaymentByHand(line, verdict);
 			case BANK_TRANSFER_UNCONFIRMED, WALLET_TRANSFER_UNCONFIRMED -> settleHeldSingleLegByHand(line, verdict);
-			default -> settleHeldWalletLeg(transactionId, verdict, null, null);
-		}).orElseThrow(() -> new ValidationException(NO_LONGER_HELD));
+			default -> settle(transactionId, verdict, null, null, true, state);
+		};
+		if (written.isEmpty()) {
+			// Nothing was written: someone settled it first, or it has moved on to its next question.
+			var stateNow = repository.findById(transactionId).map(HeldWalletState::of).orElse(null);
+			throw new ValidationException(stateNow != null && stateNow != state ? CHANGED_SINCE_CHECKED : NO_LONGER_HELD);
+		}
+		var settled = written.get();
 
 		// Published on the caller's thread: the officer who decided is in context here and nowhere downstream.
 		details.put("outcomeCode", settled.getResponseCode());
@@ -1968,6 +1998,24 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			bankRefundQueued = refundsBankDebit(settled, settled.getCreditResponseCode());
 			details.put(bankRefundQueued ? "refundQueued" : "owedManualRefund", true);
 		}
+		// A batch line paid from the basket's ONE debit: the customer paid for it, into the pool, whether or not
+		// the bank then paid it out. Settled as not carried out, that money is owed back by hand — as for any
+		// bulk line that fails — and "nothing moved" would be untrue.
+		var declinedTransfer = !stillHeld && WalletLegVerdict.DECLINED == verdict
+				&& (HeldWalletState.BANK_TRANSFER_UNCONFIRMED == state || HeldWalletState.WALLET_TRANSFER_UNCONFIRMED == state);
+		if (declinedTransfer && DebitMode.BULK == settled.getDebitMode()) {
+			details.put("owedManualRefund", true);
+			log.error("Transfer {} ({}): a batch line paid from the batch's single debit was settled as not carried "
+					+ "out — the customer is owed a manual refund of it", settled.getId(), settled.getReference());
+		}
+		// A standing order advanced past this occurrence when it was held (a retry would have paid twice). Now
+		// that it is known NOT to have been paid, nothing pays it again: say so where someone will see it.
+		if (!stillHeld && WalletLegVerdict.DECLINED == verdict && StringUtils.hasText(settled.getStandingOrderId())) {
+			details.put("standingOrderId", settled.getStandingOrderId());
+			log.error("Standing order {}: its payment {} ({}) was settled by hand as not paid. The schedule has "
+					+ "already moved on and will NOT retry it — the customer must be told", settled.getStandingOrderId(),
+					settled.getId(), settled.getReference());
+		}
 		auditEventPublisher.publishSuccess(AuditAction.WALLET_OUTCOME_SETTLED, AUDIT_RESOURCE_TYPE,
 				settled.getId(), details);
 		log.info("Held payment {} settled by hand as {} by {} ({})", settled.getId(), verdict,
@@ -1984,9 +2032,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	 * @param byHand whether the verdict may settle a claimed bank credit. The enquiry's verdict is the
 	 *               WALLET's: applied to a claimed credit it would declare the bank credit paid while it is
 	 *               still in flight, so the enquiry passes false and leaves that state alone.
+	 * @param answeredFor the state an officer was shown and checked, or null when the caller has none. A verdict
+	 *               given by hand answers that ONE question. The line is read again here, and if it has moved on
+	 *               in between — a colleague or the enquiry confirmed the first leg, and the second is now in
+	 *               flight — the same words would be about something else: "the bank account was not debited"
+	 *               must never be applied as "the wallet was not credited", which refunds a debit whose credit
+	 *               is on its way. So nothing is written, and the officer is sent back to look again.
 	 */
 	private Optional<Transaction> settle(String transactionId, WalletLegVerdict verdict, String upstreamReference,
-	                                     String description, boolean byHand) {
+	                                     String description, boolean byHand, HeldWalletState answeredFor) {
 
 		if (verdict == null || WalletLegVerdict.IN_PROGRESS == verdict) {
 			return Optional.empty();
@@ -1996,6 +2050,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			return notHeld(transactionId);
 		}
 		var line = held.get();
+		if (answeredFor != null && answeredFor != HeldWalletState.of(line)) {
+			log.info("Transaction {} moved from {} to {} before the verdict on it was applied — nothing written",
+					transactionId, answeredFor, HeldWalletState.of(line));
+			return Optional.empty();
+		}
 		var paid = WalletLegVerdict.PAID == verdict;
 
 		if (ExtendedType.BANK_TO_WALLET == line.getExtendedType()) {
@@ -2733,14 +2792,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				try {
 					var debitRequest = SerializationUtils.clone(transactionDto);
 					debitRequest.setDestinationAccount(null);
-					debitResponse = bankClient.postTransaction(debitRequest);
+					// a reply with nothing in it is no answer at all (see processApprovedTransaction)
+					debitResponse = Objects.requireNonNull(bankClient.postTransaction(debitRequest), "no response");
 				} catch (Exception e) {
 					// Only a request that provably never left is an ordinary failure. Anything else (a read
 					// timeout) may have debited the account, so the line is held and the wallet is NOT credited:
 					// back office confirms the debit against the bank first. The mark on the debit is our own —
 					// never the bank's "009", which is an answer — and is what says the DEBIT is the open
 					// question (HeldWalletState.BANK_DEBIT_UNCONFIRMED), not the wallet credit.
-					if (holdsUnansweredTransfers() && WalletLegOutcome.mayHaveLeft(e)) {
+					if (holdsUnansweredTransfers() && SingleLegOutcome.mayHaveExecuted(e)) {
 						log.warn("Bank To Wallet {} held: no answer to the bank debit, which may have executed",
 								persistedTransaction.getId(), e);
 						persistedTransaction.setDebitResponseCode(WalletLegOutcome.IN_PROGRESS_CODE);
@@ -3215,7 +3275,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					&& systemSettingService.isRtgsNotificationsEnabled();
 
 			awaitingAnswer = true;
-			var tranResponse = processRequest(tranRequest, Optional.of(tran));
+			// A reply with nothing in it is no answer: the upstream received the request, and what it did is
+			// not known. Refused here, while the answer is still being awaited, so that it is held like one.
+			var tranResponse = Objects.requireNonNull(processRequest(tranRequest, Optional.of(tran)), "no response");
 			awaitingAnswer = false;
 
 			// ZIPIT is orchestrated by zimswitch-integration across two legs, so its response
@@ -3283,7 +3345,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				tran.setResponseCode(WalletLegOutcome.IN_PROGRESS_CODE);
 				tran.setResponseDescription(WALLET_IN_PROGRESS_DESCRIPTION);
 			} else if (awaitingAnswer && holdsUnansweredTransfers() && SingleLegOutcome.appliesTo(tran)
-					&& WalletLegOutcome.mayHaveLeft(e)) {
+					&& SingleLegOutcome.mayHaveExecuted(e)) {
 				// An internal, own-account or RTGS transfer is ONE request, and it may have been carried out:
 				// the bank (or the wallet platform) was handed it and never answered. Nothing here can ask what
 				// became of it, and sending it again is a second payment, so it is held for back office

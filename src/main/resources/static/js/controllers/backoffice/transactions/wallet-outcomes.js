@@ -11,6 +11,12 @@ const transferPaidEffect = (row) => row.extendedType === 'RTGS'
     ? 'The transfer will be marked successful and the receiving bank will be notified, as for any RTGS payment.'
     : 'The transfer will be marked successful.';
 
+// A batch line paid from the batch's single debit was paid for — into the bank's pool — whether or not the
+// bank then paid it out. Telling an officer "nothing moved" about it would leave that money where it is.
+const transferDeclinedEffect = (row) => row.bulkDebit
+    ? 'The transfer will be marked failed. It was paid from a batch debit, so the customer is owed a refund of this line, which must be made by hand.'
+    : 'The transfer will be marked failed. Nothing moved, so there is nothing to refund.';
+
 // What the officer checks, and what each answer does, per held state. Keys are HeldWalletState names.
 const SETTLE_WORDING = {
     BANK_DEBIT_UNCONFIRMED: {
@@ -65,20 +71,14 @@ const SETTLE_WORDING = {
         guidance: 'The transfer was sent to the bank, but the bank never answered, so it may or may not have gone '
             + 'through. Check the bank\'s records for this transfer — it will not be sent again.',
         paid: {label: 'The bank carried out the transfer', effect: transferPaidEffect},
-        declined: {
-            label: 'The bank did not carry out the transfer',
-            effect: 'The transfer will be marked failed. Nothing moved, so there is nothing to refund.'
-        }
+        declined: {label: 'The bank did not carry out the transfer', effect: transferDeclinedEffect}
     },
     WALLET_TRANSFER_UNCONFIRMED: {
         source: 'the wallet platform',
         guidance: 'The transfer was sent to the wallet platform, which never answered, so it may or may not have '
             + 'gone through. Check the wallet platform for this transfer — it will not be sent again.',
         paid: {label: 'The wallet platform carried out the transfer', effect: transferPaidEffect},
-        declined: {
-            label: 'The wallet platform did not carry out the transfer',
-            effect: 'The transfer will be marked failed. Nothing moved, so there is nothing to refund.'
-        }
+        declined: {label: 'The wallet platform did not carry out the transfer', effect: transferDeclinedEffect}
     },
     UTILITY_PAYMENT_UNCONFIRMED: {
         source: 'the provider\'s records',
@@ -250,6 +250,10 @@ const events = {
             const effect = typeof choice.effect === 'function' ? choice.effect(settleRow) : choice.effect;
             text = 'I have checked ' + wording.source + ': ' + choice.label.charAt(0).toLowerCase()
                 + choice.label.slice(1) + '. ' + effect;
+            // A standing order moved on when this payment was held. Settled as not paid, nothing pays it again.
+            if (verdict === 'DECLINED' && settleRow.standingOrder) {
+                text += ' This is a standing order payment: it will not be tried again, so the customer must be told.';
+            }
         }
         $('#settleVerifiedLabel').text(text);
     },

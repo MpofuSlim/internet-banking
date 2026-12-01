@@ -249,6 +249,16 @@ Set it to `false` only to stop that queue filling during a prolonged spell of ba
 transfers are then marked failed at once, as they were before this existed — with the old risk that some of
 them were in fact paid — and whatever is already held stays held until someone settles it.
 
+```yaml
+service-config:
+  held-decline-grace-seconds: 180               # how long "it did not go through" must wait on Unconfirmed Payments
+```
+
+On Unconfirmed Payments an officer may not answer that a payment did NOT go through until this long after the
+payment last changed. ⚠️ **Keep it longer than the money rails' Feign read timeout (90 s).** It is what stops a
+transfer being declined — and refunded — while its second leg, sent seconds earlier by a colleague or by the
+enquiry, is still in flight. `0` switches the wait off. It applies to every kind of held payment.
+
 #### Audit trail
 
 ```yaml

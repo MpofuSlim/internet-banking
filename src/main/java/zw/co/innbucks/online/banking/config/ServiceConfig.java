@@ -102,6 +102,12 @@ public class ServiceConfig {
 	// This is a kill switch, not a feature flag: turned off, such a transfer is marked failed at once, as it was
 	// before, and whatever is already held stays held until someone settles it.
 	private boolean      unansweredTransferHoldEnabled      = true;
+	// How long after a held payment last changed back office must wait before answering "it did not go
+	// through". That answer is the ABSENCE of something, and straight after a send absence proves nothing: the
+	// second leg a colleague or the enquiry sent seconds ago may still be in flight, or the upstream may simply
+	// not have finished. It must be longer than the money rails' Feign read timeout (90 s). "It went through"
+	// is an observation and never waits.
+	private int          heldDeclineGraceSeconds            = 180;
 	// Giving a wallet-to-bank's WALLET debit back once its bank credit is known not to have happened
 	// (TransactionServiceImpl.refundsWalletDebit, TransactionProcessor.reverseWalletDebit). Ships OFF: it posts a
 	// REVERSAL of the withdrawal to the wallet platform, and that platform has to support one first. While it is

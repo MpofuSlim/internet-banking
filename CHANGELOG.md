@@ -78,9 +78,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - "The bank carried out the transfer" marks it successful and sends the usual confirmation; for an RTGS the receiving bank is then notified as for any RTGS payment. "The bank did not carry out the transfer" marks it failed. Nothing moved, so nothing is refunded
   - For a transfer from a bank account to a wallet, "The bank account was debited" sends the wallet credit at once, and only once. If the wallet platform then refuses the credit, the transfer is marked failed and the screen says whether the bank debit will be refunded automatically or must be refunded by hand. "The bank account was not debited" marks the transfer failed
   - A transfer in a batch that is held this way keeps its batch open until it is settled, and is left out of the Failed Payments file
-  - Only a request that may have reached the bank is held. One that could not be sent at all is still reported as failed straight away
+  - Only a request that may have reached the bank is held. One that could not be sent at all — the bank's service was not running, or no connection to it could be opened — is still reported as failed straight away
+  - A transfer in a batch paid from the batch's single debit was already paid for when the batch was debited. If back office settles such a line as not carried out, the screen now says the customer is owed a refund of that line, to be made by hand, and the settlement is recorded that way
+  - A standing order does not retry a payment that was held, because a retry could pay twice. If back office later settles that payment as not paid, nothing pays it again: the screen says so before you confirm, and the record names the standing order, so that the customer can be told
   - Online banking does not ask the bank what became of such a transfer; a person has to look. Expect one entry on the Unconfirmed Payments screen for each transfer the bank does not answer, which can be many while the bank is timing out
   - On by default. Setting service-config.unanswered-transfer-hold-enabled to false restores the old behaviour for new transfers; transfers already held stay on the screen until they are settled
+- Unconfirmed Payments: "it did not go through" can no longer be answered in the first few minutes after a payment was last sent
+  - Straight after a payment is sent, finding nothing at the bank or the wallet platform proves nothing: the money may still be on its way. Answered too early, a transfer could be refunded and then arrive as well
+  - This matters most when one officer confirms the first step of a transfer and its second step is sent at once: for a moment the payment is back on the screen asking about that second step, while it is still being sent
+  - The screen now refuses that answer until three minutes have passed since the payment last changed, and asks you to check again. "It went through" is never held back, because it is something you have seen
+  - An answer is also applied only to the question you were shown. If the payment has moved on to its next step since you opened it, you are asked to reload and check again, instead of your answer being applied to the new question
+  - The waiting time is service-config.held-decline-grace-seconds (180 by default). It must stay longer than the time online banking waits for the bank and the wallet platform to answer
 
 ### Fixed
 - The Failed Payments file for a batch no longer lists payments that are still being processed

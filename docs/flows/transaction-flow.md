@@ -915,14 +915,23 @@ called. Back office cannot settle it while the enquiry is still checking it.
 ### Held single-request transfers
 
 An internal, own-account or RTGS transfer is ONE request — to bankers-realm, or to the wallet platform when it
-is paid from a wallet. When that request may have left (`mayHaveLeft`) and no answer came back, the transfer is
+is paid from a wallet. When that request may have been carried out (`SingleLegOutcome.mayHaveExecuted`) and no
+answer came back, the transfer is
 **held**: `PROCESSING` + `009`, stamped `processed` (`SingleLegOutcome.isHeld`, JPQL twin `HELD_SINGLE_LEG`).
 Before, it ended `ERROR 006` whatever the bank had done — which let a customer send it again, a re-uploaded
 Failed Payments file pay a beneficiary twice, and a standing order retry a payment that had gone through.
 
 Three things are deliberately NOT held: a request that provably never left (still `ERROR 006`); anything that
 fails before the request is handed to the upstream (the dispatch tracks this in `awaitingAnswer`); and the bank
-ANSWERING `009`, which ends the transfer `COMPLETED 009` as ever.
+ANSWERING `009`, which ends the transfer `COMPLETED 009` as ever. A reply with nothing in it is no answer, and
+is held.
+
+"Provably never left" is wider here than `mayHaveLeft` makes it for the wallet, utility and ZIPIT holds, because
+those have an enquiry to clear a transfer that was held for nothing and this has only a person.
+`mayHaveExecuted` also rules out a connection that TIMED OUT being opened (a dead instance still in the
+registry) and the load balancer's own `503` for a service with no instance to call — what a restart of
+bankers-realm looks like from here. An error reply from the upstream itself, 5xx or 4xx, stays ambiguous: it
+received the request.
 
 Nothing asks the upstream afterwards — the bank is never enquired, and a re-send is a second payment — so there
 is no job. The transfer waits on **Unconfirmed Payments**, state `BANK_TRANSFER_UNCONFIRMED` or
@@ -935,7 +944,27 @@ is no job. The transfer waits on **Unconfirmed Payments**, state `BANK_TRANSFER_
 | DECLINED | `COMPLETED 006` with the house failure wording — the request was never carried out, so nothing moved and nothing is refunded |
 
 A held batch child keeps its batch open, is not in the Failed Payments file and is left alone by
-`settleAnsweredProcessingChildren`. A standing order advances past a held occurrence without retrying it.
+`settleAnsweredProcessingChildren`. A BULK child settled DECLINED was still paid for by its basket's debit, so
+the screen says its refund is owed by hand and the audit record carries `owedManualRefund`. A standing order
+advances past a held occurrence without retrying it; if that occurrence is later settled DECLINED nothing pays
+it again — the screen says so, the audit record carries `standingOrderId`, and an ERROR is logged.
+
+**Still open** (none of them new): the wallet platform ANSWERING `009` to a wallet-to-wallet transfer or a
+wallet-paid RTGS ends it `COMPLETED 009` — only silence is held on a single request; a basket's ONE bulk debit
+whose reply is lost still ends the batch `BULK_DEBIT_FAILED`; and the bank is never enquired, so nothing here
+settles by itself.
+
+#### Two rules for every hand settle
+
+1. **A verdict answers the question the officer was shown, and only that one.** `settle` reads the line again
+   and applies a by-hand verdict only if the line is still in the state it was given for (`answeredFor`).
+   Otherwise a "not debited" that arrives after a colleague or the enquiry confirmed that debit would be read
+   as "not credited" for the second leg now in flight — and refund a debit whose credit is on its way.
+2. **"It did not go through" waits.** A DECLINED verdict is refused until
+   `service-config.held-decline-grace-seconds` (180) have passed since the line's `updated` stamp, which the
+   dispatch writes when it holds a payment and every claim writes as it sends a second leg. A line is on the
+   queue while that second leg is in the air, and an upstream we stopped waiting for may not have finished;
+   absence then proves nothing. PAID is an observation and never waits.
 
 ⚠️ Every unanswered transfer is one row for a person to settle, so a spell of bank read timeouts can put many
 on the queue. `service-config.unanswered-transfer-hold-enabled: false` is the kill switch: new unanswered
