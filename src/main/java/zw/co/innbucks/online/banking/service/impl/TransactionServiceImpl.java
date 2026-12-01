@@ -2243,11 +2243,71 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var settledLine = repository.findById(line.getId()).orElseThrow();
 		recordTransactionOutcome(settledLine);
 		if (!refund) {
-			log.error("Bank To Wallet {} ({}): the bank account was debited but the wallet platform declined the "
-					+ "credit ({}), which is not an answer that is refunded automatically — the customer is owed a "
-					+ "manual refund", line.getId(), line.getReference(), code);
+			bankRefundIsBackOffices(line, code);
 		}
 		return Optional.of(settledLine);
+	}
+
+	/**
+	 * The wallet platform has answered a bank-to-wallet's credit, and the answer is not a success. Decides, once
+	 * and at the dispatch, what gives the money back:
+	 * <ul>
+	 *   <li>a batch entry paid for by its basket's debit: its own share, from the bulk pool (BulkEntryRefund);</li>
+	 *   <li>a transfer debited on its own: the reversal of its bank debit, on the failed-transfers job's own rule
+	 *       (refundsBankDebit);</li>
+	 *   <li>otherwise nothing does: after an answer nobody listed the credit may still land, and a refund on
+	 *       top of it pays twice. The money is out of the bank account all the same, so it is said where back
+	 *       office will see it — and said as something to CHECK, never as a refund to make.</li>
+	 * </ul>
+	 * "Still being processed" is none of these, WHATEVER the lists say: it is not a refusal. The line is held,
+	 * the credit may yet land, and its refund is decided when it is settled — a reversal queued now would be
+	 * sent the moment the line was settled as paid.
+	 */
+	private void giveBackDeclinedBankToWallet(Transaction line, String walletAnswer) {
+		if (WalletLegOutcome.isInProgress(walletAnswer)) {
+			return;
+		}
+		if (refundsDeclinedBulkCredit(line, walletAnswer)) {
+			queueBulkEntryRefund(line, "the wallet platform declined its credit (" + walletAnswer + ")");
+		} else if (refundsBankDebit(line, walletAnswer)) {
+			queueBankDebitRefund(line, walletAnswer);
+		} else if (StringUtils.hasText(walletAnswer)
+				&& (DebitMode.BULK != line.getDebitMode() || refundsBulkEntry(line))) {
+			// (a batch entry only while entries are refunded one by one: switched off, it is silent as it always was)
+			bankRefundIsBackOffices(line, walletAnswer);
+		}
+	}
+
+	/**
+	 * Queues the give-back of a bank-to-wallet's bank debit at dispatch, where the outcome row is still being
+	 * written and cannot share its transaction — the mirror of queueWalletDebitRefund. The failed-transfers job
+	 * stays as the net under this: if the row cannot be written here, that job still writes it for a transfer
+	 * captured in the last two hours, and the message says what to do for an older one.
+	 */
+	private void queueBankDebitRefund(Transaction line, String walletAnswer) {
+		try {
+			safTransactionService.post(debitReversal(line));
+			log.info("Bank To Wallet {} ({}): the wallet platform declined the credit ({}) — the bank debit's "
+					+ "reversal is queued", line.getId(), line.getReference(), walletAnswer);
+		} catch (Exception e) {
+			log.error("Bank To Wallet {} ({}): the wallet platform declined the credit ({}) and the bank debit's "
+					+ "reversal could not be queued. The failed-transfers job queues it only for a transfer captured "
+					+ "in the last two hours: if no reversal appears, the customer is owed a manual refund",
+					line.getId(), line.getReference(), walletAnswer, e);
+		}
+	}
+
+	/**
+	 * Nothing gives this money back automatically: say so where back office will see it. The wording does not say
+	 * a refund is owed. The answer is one nobody listed as "definitely not credited", so the wallet may yet have
+	 * been credited — and a refund made by hand on the strength of this line would then pay twice.
+	 */
+	private void bankRefundIsBackOffices(Transaction line, String walletAnswer) {
+		log.error("Bank To Wallet {} ({}): the money left the {} but the wallet platform answered the credit {}, "
+				+ "which is not an answer that is refunded automatically. Check the wallet platform's records: the "
+				+ "customer is owed a manual refund only if the wallet was NOT credited", line.getId(),
+				line.getReference(), DebitMode.BULK == line.getDebitMode() ? "batch's debit" : "bank account",
+				walletAnswer);
 	}
 
 	/**
@@ -2932,16 +2992,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			persistedTransaction.setCreditResponseCode(creditResponse.getResponseCode());
 			persistedTransaction.setCreditResponseDescription(creditResponse.getResponseDescription());
 			persistedTransaction.setCreditReference(creditResponse.getUpstreamReference());
-			if (!isSuccessful(creditResponse)
-					&& refundsDeclinedBulkCredit(persistedTransaction, creditResponse.getResponseCode())) {
-				// A batch entry, paid for when its basket was debited, whose credit the wallet platform has
-				// declined: its share is handed back (BulkEntryRefund). Queued HERE, as the answer arrives, and
-				// not left to the failed-transfers job: that looks back two hours from when a batch was
-				// UPLOADED, and one approved later than that would never be found. And queued BEFORE the answer
-				// is saved (the finally below): that job finds a declined credit by its saved answer, so it can
-				// never see this entry without its row and write a second one.
-				queueBulkEntryRefund(persistedTransaction, "the wallet platform declined its credit ("
-						+ creditResponse.getResponseCode() + ")");
+			if (!isSuccessful(creditResponse)) {
+				// The money has left the bank account (or the basket's debit paid for this entry) and the wallet
+				// platform has not credited the wallet. What gives it back is settled HERE, as the answer
+				// arrives, and not left to the failed-transfers job: that looks back two hours from when a
+				// payment was CAPTURED, so one that waited longer than that for its approver — or a batch for
+				// its — would never be found. And it is settled BEFORE the answer is saved (the finally below):
+				// that job finds a declined credit by its saved answer, so it can never see this line without
+				// its row and write a second one.
+				giveBackDeclinedBankToWallet(persistedTransaction, creditResponse.getResponseCode());
 			}
 			return creditResponse;
 

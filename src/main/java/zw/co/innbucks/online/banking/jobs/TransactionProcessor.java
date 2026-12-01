@@ -56,6 +56,7 @@ import zw.co.innbucks.online.banking.util.SingleLegOutcome;
 import zw.co.innbucks.online.banking.util.WalletLegOutcome;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -125,6 +126,12 @@ public class TransactionProcessor {
 	/** What a batch entry's refund row says from the moment its request may have gone until its outcome is written. */
 	static final String BULK_ENTRY_REFUND_OUTCOME_NOT_RECORDED = "The refund may have been sent to the bank, and what "
 			+ "became of it was not recorded. It is NOT sent again: check the bank's records before refunding by hand";
+
+	/** What a reversal row says when it is ended because its payment reads paid. */
+	static final String REVERSAL_OF_A_PAID_PAYMENT = "Not reversed: the payment reads paid";
+
+	/** How long a reversal row counts as just written, while its payment's own outcome may still be on its way to disk. */
+	static final Duration REVERSAL_ROW_IS_FRESH_FOR = Duration.ofMinutes(2);
 
 	/** What the failed-transfers job writes on the row of a batch entry whose refund should have been queued and was not. */
 	static final String BULK_ENTRY_REFUND_NOT_QUEUED = "The entry's refund was not queued when the wallet declined its "
@@ -677,7 +684,11 @@ public class TransactionProcessor {
 	public void processFailedTransactions() {
 
 		log.debug("Failed transactions poller has started");
-		//get transactions failed in the last x minutes that do not have reversals
+		// Transactions captured in the last two hours whose bank debit succeeded, whose wallet credit did not,
+		// and that have no reversal row. This is the NET, not the mechanism: the dispatch itself writes the row
+		// when the wallet platform declines a credit (TransactionServiceImpl.giveBackDeclinedBankToWallet), before
+		// that answer is saved, because "captured in the last two hours" misses every payment that waited longer
+		// than that for its approver. What is left for this job is a row the dispatch could not write.
 		var failedTransactions = transactionService.getFailedTransactions(LocalDateTime.now().minusHours(2));
 
 		if (!CollectionUtils.isEmpty(failedTransactions)) {
@@ -700,6 +711,14 @@ public class TransactionProcessor {
 				// query already excludes it; this second guard keeps that true whatever the query becomes.
 				if (WalletLegOutcome.isHeld(transaction)) {
 					log.info("Transaction {} is awaiting its wallet outcome — no reversal", transaction.getReference());
+					return;
+				}
+				// Nor is "still being processed" a refusal, WHATEVER the reversal lists say. The wallet's answer
+				// is saved a beat before the line is marked held, so a line read in between is not held yet —
+				// and a reversal written for it would be sent the moment the line was settled as paid.
+				if (WalletLegOutcome.isInProgress(transaction.getCreditResponseCode())) {
+					log.info("Transaction {}: the wallet platform is still processing its credit — no reversal",
+							transaction.getReference());
 					return;
 				}
 				//filter responses that need only credit reversal
@@ -779,6 +798,28 @@ public class TransactionProcessor {
 				// reversal still runs if the line is later settled as failed. The finally writes PENDING.
 				if (WalletLegOutcome.isHeld(originalTran) || SingleLegOutcome.isHeld(originalTran)) {
 					log.warn("Reversal {} deferred: transaction {} is awaiting its wallet outcome",
+							safTransaction.getId(), originalTran.getReference());
+					safTransaction.setStatus(TranStatus.PENDING);
+					return;
+				}
+				// A payment that reads PAID is never reversed, however its row came to be here: giving the money
+				// back on top of a payment that went through pays twice. Ended for back office, not retried.
+				if (TranStatus.COMPLETED == originalTran.getStatus()
+						&& ResponseCodes.TRAN_SUCCESS.equals(originalTran.getResponseCode())) {
+					safTransaction.setStatus(TranStatus.ABORTED);
+					safTransaction.setResponseDescription(REVERSAL_OF_A_PAID_PAYMENT);
+					log.error("Reversal {} NOT sent: transaction {} ({}) reads paid. Find out how its reversal came "
+									+ "to be queued before refunding anything", safTransaction.getId(),
+							originalTran.getId(), originalTran.getReference());
+					return;
+				}
+				// A reversal queued at the dispatch exists a beat before its payment's own outcome is saved. Sent
+				// in that beat, the "given back" mark it leaves on the payment would be overwritten by that save.
+				// So while the payment still reads PROCESSING, a row written moments ago waits a run, without
+				// spending a try. Only a FRESH row: a payment left PROCESSING for good (its dispatch died) still
+				// gets its money back.
+				if (TranStatus.PROCESSING == originalTran.getStatus() && queuedMomentsAgo(safTransaction)) {
+					log.info("Reversal {} waits a run: the outcome of transaction {} is still being written",
 							safTransaction.getId(), originalTran.getReference());
 					safTransaction.setStatus(TranStatus.PENDING);
 					return;
@@ -1298,6 +1339,12 @@ public class TransactionProcessor {
 		transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 
 		return false;
+	}
+
+	/** Was this reversal row written moments ago — so that its payment's own outcome may not have been saved yet? */
+	private static boolean queuedMomentsAgo(SafTransaction safTransaction) {
+		return safTransaction.getCreated() != null
+				&& safTransaction.getCreated().isAfter(LocalDateTime.now().minus(REVERSAL_ROW_IS_FRESH_FOR));
 	}
 
 	/**

@@ -884,6 +884,194 @@ class TransactionServiceImplTest {
 			assertThat(result.getResponseCode()).isEqualTo("014");
 		}
 	}
+	// The mirror of the group above. The bank debit of a bank-to-wallet used to be given back only by the
+	// failed-transfers job, which looks at payments CAPTURED in the last two hours — so one that waited longer than
+	// that for its approver was debited, refused by the wallet, and never refunded. The dispatch now writes the
+	// reversal row itself, as the wallet's answer arrives.
+	@Nested
+	@DisplayName("processApprovedTransaction() — a bank-to-wallet the wallet refuses gives the bank debit back")
+	class BankDebitGiveBack {
+
+		private Transaction bankToWallet() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			// captured long before it was approved: the age the failed-transfers job never looks back to
+			tx.setCreated(java.time.LocalDateTime.now().minusHours(30));
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			lenient().when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			return tx;
+		}
+
+		private void theBankDebits() {
+			when(bankClient.postTransaction(any())).thenReturn(TransactionDto.builder()
+					.responseCode("000").upstreamReference("BR-DEBIT-1").build());
+		}
+
+		private void theWalletAnswers(String code) {
+			when(walletClient.postTransaction(any())).thenReturn(TransactionDto.builder()
+					.responseCode(code).responseDescription("Answered " + code).upstreamReference("VG-1").build());
+		}
+
+		private void refundedOn(String... walletAnswers) {
+			lenient().when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(List.of(walletAnswers));
+		}
+
+		private zw.co.innbucks.online.banking.domain.model.SafTransaction queuedRow() {
+			var saf = ArgumentCaptor.forClass(zw.co.innbucks.online.banking.domain.model.SafTransaction.class);
+			verify(safTransactionService, org.mockito.Mockito.times(1)).post(saf.capture());
+			return saf.getValue();
+		}
+
+		@Test
+		void aRefusalOnTheListQueuesTheBankDebitsReversalBeforeTheAnswerIsSaved() {
+			Transaction tx = bankToWallet();
+			// The failed-transfers job finds a declined credit by its SAVED answer and by there being no row. The
+			// row has to exist before the answer is saved, or that job can see the transfer and write a second.
+			var answerSaved = new java.util.concurrent.atomic.AtomicBoolean();
+			var rowWrittenFirst = new java.util.concurrent.atomic.AtomicBoolean();
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(save -> {
+				Transaction saved = save.getArgument(0);
+				if ("051".equals(saved.getCreditResponseCode())) {
+					answerSaved.set(true);
+				}
+				return saved;
+			});
+			when(safTransactionService.post(any())).thenAnswer(row -> {
+				rowWrittenFirst.set(!answerSaved.get());
+				return row.getArgument(0);
+			});
+			refundedOn("051");
+			theBankDebits();
+			theWalletAnswers("051");
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			// Still finished and failed, with the wallet's own answer: the refund is a separate movement.
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("051");
+			assertThat(result.getDebitResponseCode()).isEqualTo("000");
+			var row = queuedRow();
+			assertThat(row.getType()).isEqualTo(zw.co.innbucks.online.banking.domain.enums.SafType.DEBIT_REVERSAL);
+			assertThat(row.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(row.getTransaction().getId()).isEqualTo(tx.getId());
+			assertThat(rowWrittenFirst).as("the reversal row is written before the wallet's answer is saved").isTrue();
+			assertThat(answerSaved).isTrue();
+		}
+
+		// A batch row debited on its own (not from a basket) is the same transfer, sent by the batch job — and a
+		// batch is exactly what waits hours for its approver.
+		@Test
+		void aBatchRowDebitedOnItsOwnIsRefundedTheSameWay() {
+			Transaction tx = bankToWallet();
+			tx.setBatchId("batch-1");
+			tx.setDebitMode(DebitMode.INDIVIDUAL);
+			refundedOn("051");
+			theBankDebits();
+			theWalletAnswers("051");
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(queuedRow().getType())
+					.isEqualTo(zw.co.innbucks.online.banking.domain.enums.SafType.DEBIT_REVERSAL);
+		}
+
+		// After an answer nobody listed the credit may still land ("096" is the platform saying it does not know),
+		// and a refund on top of it pays the customer twice. Nothing is queued; the log tells back office.
+		@Test
+		void anAnswerThatIsNotOnTheListQueuesNothing() {
+			Transaction tx = bankToWallet();
+			refundedOn("051");
+			theBankDebits();
+			theWalletAnswers("096");
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("096");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void withNoAnswersListedNothingIsQueued() {
+			Transaction tx = bankToWallet();
+			refundedOn();
+			theBankDebits();
+			theWalletAnswers("051");
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("051");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// "Still being processed" is not a refusal, WHATEVER the list says. The transfer is held and may yet be
+		// paid; a reversal queued now would be sent the moment it was settled as paid.
+		@Test
+		void stillBeingProcessedIsHeldAndQueuesNothingEvenIfThatAnswerIsOnTheList() {
+			Transaction tx = bankToWallet();
+			refundedOn("009", "051");
+			theBankDebits();
+			theWalletAnswers("009");
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(zw.co.innbucks.online.banking.util.WalletLegOutcome.isHeld(result)).isTrue();
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// A credit the wallet never answers may have landed. The transfer is held for an answer; nothing is
+		// refunded on silence.
+		@Test
+		void aCreditThatIsNeverAnsweredQueuesNothing() {
+			Transaction tx = bankToWallet();
+			refundedOn("051");
+			theBankDebits();
+			when(walletClient.postTransaction(any())).thenThrow(new RuntimeException("Read timed out",
+					new java.net.SocketTimeoutException("Read timed out")));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(zw.co.innbucks.online.banking.util.WalletLegOutcome.isHeld(result)).isTrue();
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// The bank refused the debit: nothing was taken, the wallet is never asked, nothing is owed.
+		@Test
+		void aDebitTheBankRefusesQueuesNothing() {
+			Transaction tx = bankToWallet();
+			refundedOn("051");
+			when(bankClient.postTransaction(any())).thenReturn(TransactionDto.builder().responseCode("051").build());
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("051");
+			verify(walletClient, never()).postTransaction(any());
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void aPaidTransferQueuesNothing() {
+			Transaction tx = bankToWallet();
+			refundedOn("000", "051");
+			theBankDebits();
+			theWalletAnswers("000");
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("000");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// The transfer has failed either way. If its refund cannot even be queued here, that must not turn the
+		// failure into an error of its own: the transfer ends as the wallet said, and the log says what to check.
+		@Test
+		void aReversalThatCannotBeQueuedLeavesTheTransferFailedAsTheWalletSaid() {
+			Transaction tx = bankToWallet();
+			refundedOn("051");
+			theBankDebits();
+			theWalletAnswers("051");
+			when(safTransactionService.post(any())).thenThrow(new IllegalStateException("database away"));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("051");
+			assertThat(result.getCreditResponseCode()).isEqualTo("051");
+		}
+	}
+
 	@Nested
 	@DisplayName("processApprovedTransaction() — a wallet leg with an unknown outcome is held")
 	class WalletLegHold {
@@ -3065,21 +3253,19 @@ class TransactionServiceImplTest {
 			verifyNoInteractions(safTransactionService);
 		}
 
-		// A bank-to-wallet debited on its own is not a batch entry: its debit is reversed, by the
-		// failed-transfers job, exactly as before. Nothing is queued for it from here.
+		// "Still being processed" is not a refusal, whatever the list says: the entry is held, and its credit may
+		// yet land. A refund queued now would be paid out the moment the entry was settled as paid.
 		@Test
-		void aBankToWalletDebitedOnItsOwnIsStillLeftToTheFailedTransfersJob() {
-			Transaction tx = TestFixtures.transferTransaction();
-			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
-			tx.setStatus(TranStatus.AUTH_APPROVED);
-			dispatched(tx);
+		void anEntryTheWalletIsStillProcessingQueuesNothingEvenIfThatAnswerIsOnTheList() {
+			Transaction tx = dispatched(bulkEntry(ExtendedType.BANK_TO_WALLET));
 			lenient().when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
-			walletDeclinesThatAreRefunded("051");
-			when(bankClient.postTransaction(any())).thenReturn(TransactionDto.builder().responseCode("000")
-					.upstreamReference("BR-DEBIT-1").build());
-			walletAnswersTheCredit("051");
+			walletDeclinesThatAreRefunded("009", "051");
+			when(walletClient.postTransaction(any())).thenReturn(TransactionDto.builder().responseCode("009")
+					.upstreamReference("consent-1").build());
 
-			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("051");
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(zw.co.innbucks.online.banking.util.WalletLegOutcome.isHeld(result)).isTrue();
 			verifyNoInteractions(safTransactionService);
 		}
 
