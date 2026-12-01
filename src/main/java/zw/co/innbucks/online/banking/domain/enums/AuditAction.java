@@ -89,6 +89,18 @@ public enum AuditAction {
 	// Back office settling, by hand, a bank<->wallet transfer whose wallet leg had no known outcome. The
 	// transfer's own COMPLETED/FAILED record is written by the settle; this one says who decided, and why.
 	WALLET_OUTCOME_SETTLED(TRANSACTION),
+	// What becomes of the money a FAILED payment had already taken — the first leg of a bank<->wallet transfer,
+	// a batch entry's share of its batch's debit. All four are about the PAYMENT (resource Transaction, its id),
+	// so that a payment's own trail says whether its money came back (audit/RefundAudit):
+	//   _QUEUED         the system queued its refund: a reversal row is waiting to be sent
+	//   _NOT_AUTOMATIC  nothing gives it back by itself; it is back office's, and the reason says what to check
+	//   _COMPLETED      the queued refund was made
+	//   _FAILED         the queued refund ended and was not seen to give the money back; the reason says what
+	//                   to check before anything is refunded by hand
+	TRANSACTION_REFUND_QUEUED(TRANSACTION),
+	TRANSACTION_REFUND_NOT_AUTOMATIC(TRANSACTION),
+	TRANSACTION_REFUND_COMPLETED(TRANSACTION),
+	TRANSACTION_REFUND_FAILED(TRANSACTION),
 
 	// ----- batches -----
 	BATCH_UPLOADED(TRANSACTION),

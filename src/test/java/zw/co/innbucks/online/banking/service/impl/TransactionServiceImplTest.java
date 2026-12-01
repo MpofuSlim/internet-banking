@@ -1467,6 +1467,468 @@ class TransactionServiceImplTest {
 		}
 	}
 
+	/** Every record about a refund that was published, in order (audit/RefundAudit). */
+	private List<AuditEvent> refundRecords() {
+		var events = ArgumentCaptor.forClass(AuditEvent.class);
+		verify(auditEventPublisher, org.mockito.Mockito.atLeast(0)).publish(events.capture());
+		return events.getAllValues().stream()
+				.filter(event -> event != null && event.getAction().name().startsWith("TRANSACTION_REFUND_"))
+				.toList();
+	}
+
+	/** The one record that says nothing gives this payment's money back by itself. */
+	private AuditEvent theOneRefundRecord(Transaction about) {
+		assertThat(refundRecords()).hasSize(1);
+		AuditEvent record = refundRecords().get(0);
+		assertThat(record.getAction()).isEqualTo(AuditAction.TRANSACTION_REFUND_NOT_AUTOMATIC);
+		assertThat(record.getResult()).isEqualTo(AuditResult.FAILURE);
+		assertThat(record.getResourceType()).isEqualTo("Transaction");
+		assertThat(record.getResourceId()).isEqualTo(about.getId());
+		return record;
+	}
+
+	// What becomes of the money a failed payment had already taken is put on the payment's own audit trail. A
+	// refund that IS queued is recorded with its row (SafTransactionServiceImpl.post — a mock here); these are
+	// the cases with NO row, where the log used to be the only witness.
+	//
+	// The rule every reason is held to: "owed" only where the second step is KNOWN not to have happened. A refund
+	// made by hand on top of a payment that did arrive pays the customer twice, so everywhere else the record
+	// says whose records to check first.
+	@Nested
+	@DisplayName("the audit trail says when a failed payment's money will NOT come back by itself")
+	class RefundDecisionsAreAudited {
+
+		private Transaction approved(ExtendedType type) {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(type);
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			lenient().when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			return tx;
+		}
+
+		private Transaction batchEntry(ExtendedType type) {
+			Transaction tx = approved(type);
+			tx.setStatus(TranStatus.BULK_DEBIT_APPROVED);
+			tx.setDebitMode(DebitMode.BULK);
+			tx.setBatchId("batch-1");
+			tx.setDebitReference("BULK-DEBIT-REF");
+			return tx;
+		}
+
+		private TransactionDto answered(String code) {
+			return TransactionDto.builder().responseCode(code).upstreamReference("UP-" + code).build();
+		}
+
+		private RuntimeException neverLeft() {
+			return new RuntimeException("no connection", new ConnectException("Connection refused"));
+		}
+
+		/** A request is sent once here, so a request that "never left" really was never seen by the upstream. */
+		private void aRequestIsSentOnce() {
+			lenient().when(neverLeftProof.holds()).thenReturn(true);
+		}
+
+		/** The one record of a refund that was to be queued and whose row could not be written. */
+		private AuditEvent theOneFailedQueueing(Transaction about) {
+			assertThat(refundRecords()).hasSize(1);
+			AuditEvent record = refundRecords().get(0);
+			assertThat(record.getAction()).isEqualTo(AuditAction.TRANSACTION_REFUND_QUEUED);
+			assertThat(record.getResult()).isEqualTo(AuditResult.FAILURE);
+			assertThat(record.getResourceId()).isEqualTo(about.getId());
+			return record;
+		}
+
+		// ---- bank to wallet: the bank is debited, the wallet says no ----
+
+		// The wallet answers with something nobody listed. After such an answer the credit may still have landed,
+		// so the record says what to CHECK and must not say a refund is owed.
+		@Test
+		void aWalletAnswerNobodyListedIsRecordedAsSomethingToCheck() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			lenient().when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(List.of("051"));
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+			when(walletClient.postTransaction(any())).thenReturn(answered("096"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneRefundRecord(tx).getFailureReason()).contains("096").contains("Check")
+					.contains("only if the wallet was NOT credited");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// A refund that is queued is recorded with its row, by whoever writes the row. Saying it here as well
+		// would record one decision twice — and saying "not automatic" would be untrue.
+		@Test
+		void aRefundThatIsQueuedIsNotRecordedFromHere() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			lenient().when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(List.of("051"));
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+			when(walletClient.postTransaction(any())).thenReturn(answered("051"));
+
+			service.processApprovedTransaction(tx);
+
+			verify(safTransactionService).post(any());
+			assertThat(refundRecords()).isEmpty();
+		}
+
+		// The row could not be written. That is a failed attempt to QUEUE the refund — the failed-transfers job
+		// queues it seconds later for a transfer captured in the last two hours — so it is not filed with the
+		// payments nothing refunds, where an officer might act on it in between. The reason says when it IS owed.
+		@Test
+		void aReversalThatCouldNotBeQueuedIsRecordedAsAFailedQueueing() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			lenient().when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(List.of("051"));
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+			when(walletClient.postTransaction(any())).thenReturn(answered("051"));
+			when(safTransactionService.post(any())).thenThrow(new IllegalStateException("database away"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneFailedQueueing(tx).getFailureReason()).contains("could not be queued")
+					.contains("if no reversal appears, the customer is owed a manual refund");
+		}
+
+		// ---- bank to wallet: the wallet credit could not be sent at all ----
+
+		// The give-back is switched off (the mock's default), and a request is sent once: the credit cannot have
+		// happened, so the refund IS owed.
+		@Test
+		void aBankDebitNothingGivesBackIsRecordedAsOwed() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			aRequestIsSentOnce();
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+			when(walletClient.postTransaction(any())).thenThrow(neverLeft());
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneRefundRecord(tx).getFailureReason()).contains("wallet credit could not be sent")
+					.contains("owed a manual refund");
+		}
+
+		// The give-back refuses to act BECAUSE a request may be sent more than once, so "could not be sent" says
+		// nothing about an earlier try. The record must not then say what the system has just declined to
+		// believe: it says to check.
+		@Test
+		void whileARequestMayBeSentTwiceTheSameFailureIsRecordedAsSomethingToCheck() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			lenient().when(serviceConfig.isUnsentSecondLegGiveBackEnabled()).thenReturn(true);
+			lenient().when(neverLeftProof.holds()).thenReturn(false);
+			lenient().when(neverLeftProof.doubt()).thenReturn("a retry is configured");
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+			when(walletClient.postTransaction(any())).thenThrow(neverLeft());
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneRefundRecord(tx).getFailureReason())
+					.contains("may be sent more than once").contains("Check the wallet platform's records")
+					.contains("only if the wallet was NOT credited").doesNotContain("is owed a manual refund");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void aBatchEntrysShareNothingHandsBackIsRecordedAsOwed() {
+			Transaction tx = batchEntry(ExtendedType.BANK_TO_WALLET);
+			aRequestIsSentOnce();
+			when(walletClient.postTransaction(any())).thenThrow(neverLeft());
+
+			service.processApprovedTransaction(tx);
+
+			AuditEvent record = theOneRefundRecord(tx);
+			assertThat(record.getFailureReason()).contains("batch entry").contains("owed a manual refund of it");
+			assertThat(record.getDetails()).containsEntry("batchId", "batch-1");
+		}
+
+		// ---- wallet to bank: the wallet is debited, the bank says no ----
+
+		// As it ships: wallet refunds are off and no bank answer is listed as "definitely not credited". So no
+		// refusal proves the account was not credited, and the record says to check. Until this was fixed it said
+		// "owed a manual refund" after ANY refusal — after 096, "outcome unknown", too.
+		@Test
+		void aBankRefusalThatDoesNotSayIsRecordedAsSomethingToCheck() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenReturn(answered("096"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneRefundRecord(tx).getFailureReason()).contains("the bank answered the credit 096")
+					.contains("Check the bank's records").contains("only if the bank account was NOT credited")
+					.doesNotContain("is owed a manual refund");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// The bank's answer IS one that means "not credited", and wallet refunds are switched off: now it is owed.
+		@Test
+		void aBankRefusalThatMeansNotCreditedIsRecordedAsOwedWhileWalletRefundsAreOff() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			when(serviceConfig.getReverseWalletDebitResponseCodes()).thenReturn(List.of("051"));
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenReturn(answered("051"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneRefundRecord(tx).getFailureReason())
+					.contains("The wallet was debited but the bank declined the credit (051)")
+					.contains("owed a manual refund");
+		}
+
+		@Test
+		void aWalletRefundThatIsQueuedIsNotRecordedFromHere() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			when(serviceConfig.isWalletDebitReversalEnabled()).thenReturn(true);
+			when(serviceConfig.getReverseWalletDebitResponseCodes()).thenReturn(List.of("051"));
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenReturn(answered("051"));
+
+			service.processApprovedTransaction(tx);
+
+			verify(safTransactionService).post(any());
+			assertThat(refundRecords()).isEmpty();
+		}
+
+		// There is no net under a wallet refund: nothing else will queue it, so this one IS owed.
+		@Test
+		void aWalletReversalThatCouldNotBeQueuedIsRecordedAsAFailedQueueing() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			when(serviceConfig.isWalletDebitReversalEnabled()).thenReturn(true);
+			when(serviceConfig.getReverseWalletDebitResponseCodes()).thenReturn(List.of("051"));
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenReturn(answered("051"));
+			when(safTransactionService.post(any())).thenThrow(new IllegalStateException("database away"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneFailedQueueing(tx).getFailureReason())
+					.contains("the wallet debit's reversal could not be queued").contains("owed a manual refund");
+		}
+
+		// ---- wallet to bank: the bank credit could not be sent at all ----
+
+		@Test
+		void aWalletDebitNothingGivesBackIsRecordedAsOwed() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			aRequestIsSentOnce();
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenThrow(neverLeft());
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneRefundRecord(tx).getFailureReason())
+					.contains("The wallet was debited but the bank credit could not be sent")
+					.contains("owed a manual refund");
+		}
+
+		@Test
+		void whileARequestMayBeSentTwiceAnUnsentBankCreditIsRecordedAsSomethingToCheck() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			lenient().when(serviceConfig.isUnsentSecondLegGiveBackEnabled()).thenReturn(true);
+			lenient().when(serviceConfig.isWalletDebitReversalEnabled()).thenReturn(true);
+			lenient().when(neverLeftProof.doubt()).thenReturn("a retry is configured");
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenThrow(neverLeft());
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneRefundRecord(tx).getFailureReason())
+					.contains("may be sent more than once").contains("Check the bank's records")
+					.contains("only if the bank account was NOT credited").doesNotContain("is owed a manual refund");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// ---- payments that have not failed, or took nothing ----
+
+		// A payment that is held has not failed: there is nothing to say about its refund yet.
+		@Test
+		void aPaymentThatIsHeldRecordsNothingAboutARefund() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+			when(walletClient.postTransaction(any())).thenThrow(new RuntimeException("Read timed out",
+					new java.net.SocketTimeoutException("Read timed out")));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(refundRecords()).isEmpty();
+		}
+
+		// A payment that was refused before any money moved owes nobody anything.
+		@Test
+		void aPaymentThatTookNoMoneyRecordsNothingAboutARefund() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			when(bankClient.postTransaction(any())).thenReturn(answered("051"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(refundRecords()).isEmpty();
+		}
+
+		// ---- a batch entry the BANK was asked to pay out of the pool ----
+
+		private void entriesAreRefundedOn(String... bankAnswers) {
+			lenient().when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			lenient().when(serviceConfig.getBulkEntryRefundResponseCodes()).thenReturn(List.of(bankAnswers));
+		}
+
+		// Refused with an answer nobody listed as "definitely not paid": nothing is queued, because the payout
+		// may still have been made. Until now that entry ended unpaid without a word anywhere, its share still
+		// in the pool. It is said — as something to check, never as a refund to make.
+		@Test
+		void aPayoutRefusedWithAnAnswerNobodyListedIsRecordedAsSomethingToCheck() {
+			Transaction tx = batchEntry(ExtendedType.INTERNAL);
+			entriesAreRefundedOn("051");
+			when(bankClient.postTransaction(any())).thenReturn(answered("096"));
+
+			service.processApprovedTransaction(tx);
+
+			AuditEvent record = theOneRefundRecord(tx);
+			assertThat(record.getFailureReason()).contains("096").contains("Check the bank's records")
+					.contains("only if the payout was NOT made");
+			assertThat(record.getDetails()).containsEntry("batchId", "batch-1");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void aPayoutRefusedWithAListedAnswerIsRecordedByItsRowAlone() {
+			Transaction tx = batchEntry(ExtendedType.INTERNAL);
+			entriesAreRefundedOn("051");
+			when(bankClient.postTransaction(any())).thenReturn(answered("051"));
+
+			service.processApprovedTransaction(tx);
+
+			verify(safTransactionService).post(any());
+			assertThat(refundRecords()).isEmpty();
+		}
+
+		@Test
+		void aBatchEntrysRefundThatCouldNotBeQueuedIsRecordedAsAFailedQueueing() {
+			Transaction tx = batchEntry(ExtendedType.INTERNAL);
+			entriesAreRefundedOn("051");
+			when(bankClient.postTransaction(any())).thenReturn(answered("051"));
+			when(safTransactionService.post(any())).thenThrow(new IllegalStateException("database away"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneFailedQueueing(tx).getFailureReason()).contains("its refund could not be queued")
+					.contains("owed a manual refund of it");
+		}
+
+		// Off — as it ships — nothing is queued and nothing is logged, as nothing ever was. But the entry's share
+		// has left the customer's account and is still with the bank, and its audit trail now says so. With no
+		// answer listed, none proves the payout was not made: it is something to check.
+		@Test
+		void whileEntriesAreNotRefundedARefusedPayoutIsStillRecordedAsSomethingToCheck() {
+			Transaction tx = batchEntry(ExtendedType.INTERNAL);
+			when(bankClient.postTransaction(any())).thenReturn(answered("051"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneRefundRecord(tx).getFailureReason()).contains("051")
+					.contains("not handed back automatically").contains("only if the payout was NOT made");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// Still off — but the bank's "definitely not paid" answers ARE listed (a switch turned off again, say).
+		// Then the answer does prove the payout was not made, and the record says so: owed, as the wallet's twin
+		// says of a listed wallet answer.
+		@Test
+		void whileEntriesAreNotRefundedAPayoutRefusedWithAListedAnswerIsRecordedAsOwed() {
+			Transaction tx = batchEntry(ExtendedType.INTERNAL);
+			when(serviceConfig.getBulkEntryRefundResponseCodes()).thenReturn(List.of("051"));
+			when(bankClient.postTransaction(any())).thenReturn(answered("051"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneRefundRecord(tx).getFailureReason())
+					.contains("The bank refused the batch entry's payout (051)").contains("owed a manual refund of it");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// A payout the bank did not answer is held, and a held entry has not failed.
+		@Test
+		void aPayoutThatIsHeldRecordsNothing() {
+			Transaction tx = batchEntry(ExtendedType.INTERNAL);
+			entriesAreRefundedOn("051");
+			when(serviceConfig.isUnansweredTransferHoldEnabled()).thenReturn(true);
+			when(bankClient.postTransaction(any())).thenReturn(TransactionDto.builder().build());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(zw.co.innbucks.online.banking.util.SingleLegOutcome.isHeld(result)).isTrue();
+			assertThat(refundRecords()).isEmpty();
+		}
+
+		@Test
+		void aPayoutThatWentThroughRecordsNothing() {
+			Transaction tx = batchEntry(ExtendedType.INTERNAL);
+			entriesAreRefundedOn("051");
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(refundRecords()).isEmpty();
+		}
+
+		// A transfer debited on its own and refused was refused its ONLY movement: nothing was taken.
+		@Test
+		void aTransferDebitedOnItsOwnAndRefusedRecordsNothing() {
+			Transaction tx = approved(ExtendedType.INTERNAL);
+			entriesAreRefundedOn("051");
+			when(bankClient.postTransaction(any())).thenReturn(answered("096"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(refundRecords()).isEmpty();
+		}
+
+		// ---- a batch entry whose credit is the WALLET platform's ----
+
+		// A bank-to-wallet entry's credit is the wallet platform's, and what becomes of its money is decided once,
+		// where the wallet's answer arrives. It leaves by the same door as a bank payout, and must not be spoken
+		// for a second time there.
+		@Test
+		void aBankToWalletEntryIsSpokenForOnce() {
+			Transaction tx = batchEntry(ExtendedType.BANK_TO_WALLET);
+			entriesAreRefundedOn("051");
+			lenient().when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(List.of("051"));
+			when(walletClient.postTransaction(any())).thenReturn(answered("096"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneRefundRecord(tx).getFailureReason())
+					.contains("The wallet platform answered the credit 096");
+		}
+
+		// Off — as it ships. The failed-transfers job writes such an entry's row off only for a batch uploaded in
+		// the last two hours, and until now a batch approved later than that left no trace of the entry's money
+		// at all. It is recorded here, as the wallet's answer arrives, whenever the batch was uploaded.
+		@Test
+		void whileEntriesAreNotRefundedADeclinedWalletCreditIsRecordedAsOwed() {
+			Transaction tx = batchEntry(ExtendedType.BANK_TO_WALLET);
+			when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(List.of("051"));
+			when(walletClient.postTransaction(any())).thenReturn(answered("051"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneRefundRecord(tx).getFailureReason())
+					.contains("The wallet platform declined the batch entry's credit (051)")
+					.contains("owed a manual refund of it");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void whileEntriesAreNotRefundedAWalletAnswerNobodyListedIsRecordedAsSomethingToCheck() {
+			Transaction tx = batchEntry(ExtendedType.BANK_TO_WALLET);
+			when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(List.of("051"));
+			when(walletClient.postTransaction(any())).thenReturn(answered("096"));
+
+			service.processApprovedTransaction(tx);
+
+			assertThat(theOneRefundRecord(tx).getFailureReason()).contains("096")
+					.contains("Check the wallet platform's records").contains("only if the wallet was NOT credited")
+					.doesNotContain("is owed a manual refund");
+		}
+	}
+
 	@Nested
 	@DisplayName("processApprovedTransaction() — a wallet leg with an unknown outcome is held")
 	class WalletLegHold {
@@ -2061,8 +2523,13 @@ class TransactionServiceImplTest {
 					"Not on the bank statement", true, HeldWalletState.BANK_CREDIT_UNCONFIRMED);
 
 			assertThat(result.isWalletRefundAutomatic()).isFalse();
-			assertThat(auditedSettle()).containsEntry("owedManualRefund", true).doesNotContainKey("refundQueued");
+			// back office itself established that the credit did not happen: that IS knowing, so it is owed
+			assertThat(result.isRefundToCheckFirst()).isFalse();
+			assertThat(auditedSettle()).containsEntry("owedManualRefund", true)
+					.doesNotContainKeys("refundQueued", "refundToCheckFirst");
 			assertThat(AuditSanitizer.sanitize(auditedSettle())).containsEntry("owedManualRefund", true);
+			assertThat(theOneRefundRecord(tx).getFailureReason())
+					.contains("The wallet was debited but the bank credit did not happen").contains("owed a manual refund");
 			verifyNoInteractions(safTransactionService);
 		}
 
@@ -2270,9 +2737,12 @@ class TransactionServiceImplTest {
 		}
 
 		// The bank declined the resumed credit: settled, but the wallet was debited. The screen reads the final
-		// code off the answer; the refund owed is in the audit record, never on the customer's transaction.
+		// code off the answer; what becomes of the wallet debit is in the audit trail, never on the customer's
+		// transaction. As it ships no bank answer is listed as "definitely not credited", so a refusal does not
+		// show whether the account was credited: the answer, the settle's record and the payment's own trail all
+		// say to CHECK. They used to say "owed" — after "outcome unknown" too.
 		@Test
-		void aWalletDebitConfirmedByHandWhoseBankCreditIsDeclinedReturnsTheBanksCodeAndRecordsTheRefundOwed() {
+		void aWalletDebitConfirmedByHandWhoseBankCreditIsDeclinedReturnsTheBanksCodeAndSaysToCheck() {
 			Transaction tx = held(ExtendedType.WALLET_TO_BANK);
 			Transaction declined = settled(tx, "051");
 			declined.setDebitResponseCode("000");
@@ -2286,7 +2756,60 @@ class TransactionServiceImplTest {
 
 			assertThat(result.getState()).isNull();
 			assertThat(result.getResponseCode()).isEqualTo("051");
-			assertThat(auditedSettle()).containsEntry("owedManualRefund", true).containsEntry("stillHeld", false);
+			assertThat(result.isWalletRefundAutomatic()).isFalse();
+			assertThat(result.isRefundToCheckFirst()).isTrue();
+			assertThat(auditedSettle()).containsEntry("refundToCheckFirst", true).containsEntry("stillHeld", false)
+					.doesNotContainKeys("owedManualRefund", "refundQueued");
+			assertThat(AuditSanitizer.sanitize(auditedSettle())).containsEntry("refundToCheckFirst", true);
+			assertThat(theOneRefundRecord(tx).getFailureReason()).contains("the bank answered the credit 051")
+					.contains("only if the bank account was NOT credited").doesNotContain("is owed a manual refund");
+		}
+
+		// The bank's answer IS one listed as "definitely not credited" (wallet refunds themselves are off): now
+		// the refund is owed, and all three say so.
+		@Test
+		void aBankAnswerThatMeansNotCreditedLeavesTheRefundOwedByHand() {
+			Transaction tx = held(ExtendedType.WALLET_TO_BANK);
+			Transaction declined = settled(tx, "051");
+			declined.setDebitResponseCode("000");
+			loads(tx, tx, declined);
+			when(serviceConfig.getReverseWalletDebitResponseCodes()).thenReturn(List.of("051"));
+			when(repository.claimHeldWalletToBankCredit(any(), any(), any(), any())).thenReturn(1);
+			when(bankClient.postTransaction(any())).thenReturn(answer("051", null));
+			when(repository.settleWalletToBankCredit(any(), any(), any(), any(), any(), any())).thenReturn(1);
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "Debited", true,
+					HeldWalletState.WALLET_DEBIT_UNCONFIRMED);
+
+			assertThat(result.isRefundToCheckFirst()).isFalse();
+			assertThat(auditedSettle()).containsEntry("owedManualRefund", true)
+					.doesNotContainKeys("refundToCheckFirst", "refundQueued");
+			assertThat(theOneRefundRecord(tx).getFailureReason())
+					.contains("the bank declined the credit (051)").contains("owed a manual refund");
+		}
+
+		// A reply with no result code says neither yes nor no. Read as a refusal it would refund the wallet —
+		// "no code" is what the refund rule takes for back office having established the outcome — on a credit
+		// the bank may well have made. It is no answer: the line stays claimed, for back office to confirm.
+		@Test
+		void aBankReplyWithNoCodeToTheResumedCreditIsNoAnswerAndRefundsNothing() {
+			Transaction tx = held(ExtendedType.WALLET_TO_BANK);
+			Transaction stillClaimed = claimed(held(ExtendedType.WALLET_TO_BANK));
+			stillClaimed.setId(tx.getId());
+			loads(tx, tx, stillClaimed);
+			lenient().when(serviceConfig.isWalletDebitReversalEnabled()).thenReturn(true);   // the refund it must not start
+			when(repository.claimHeldWalletToBankCredit(any(), any(), any(), any())).thenReturn(1);
+			when(bankClient.postTransaction(any())).thenReturn(TransactionDto.builder().build());
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID, "Debited", true,
+					HeldWalletState.WALLET_DEBIT_UNCONFIRMED);
+
+			assertThat(result.getState()).isEqualTo(zw.co.innbucks.online.banking.util.HeldWalletState.BANK_CREDIT_UNCONFIRMED);
+			verify(repository, never()).settleWalletToBankCredit(any(), any(), any(), any(), any(), any());
+			verifyNoInteractions(safTransactionService);
+			assertThat(refundRecords()).isEmpty();
+			assertThat(auditedSettle()).containsEntry("stillHeld", true)
+					.doesNotContainKeys("refundQueued", "owedManualRefund", "refundToCheckFirst");
 		}
 
 		@Test
@@ -3223,8 +3746,9 @@ class TransactionServiceImplTest {
 			verify(userService, never()).get(any());                    // no confirmation
 		}
 
-		// An answer that is not on the list is not refunded automatically — the same rule a dispatch gets. The
-		// customer is owed the refund by hand, and the record and the answer both say so.
+		// An answer that is not on the list is not refunded automatically — the same rule a dispatch gets. Such an
+		// answer does not show the wallet was not credited, so nobody is told a refund is owed: the answer, the
+		// settle's record and the payment's own trail all say to check the wallet platform first.
 		@Test
 		void aRefusalThatIsNotOnTheListLeavesTheRefundToBackOffice() {
 			Transaction tx = heldBankDebit();
@@ -3241,7 +3765,11 @@ class TransactionServiceImplTest {
 
 			assertThat(result.getResponseCode()).isEqualTo("096");
 			assertThat(result.isBankRefundAutomatic()).isFalse();
-			assertThat(auditedSettle()).containsEntry("owedManualRefund", true).doesNotContainKey("refundQueued");
+			assertThat(result.isRefundToCheckFirst()).isTrue();
+			assertThat(auditedSettle()).containsEntry("refundToCheckFirst", true)
+					.doesNotContainKeys("refundQueued", "owedManualRefund");
+			assertThat(theOneRefundRecord(tx).getFailureReason()).contains("096")
+					.contains("only if the wallet was NOT credited");
 			verifyNoInteractions(safTransactionService);
 		}
 
@@ -3383,6 +3911,9 @@ class TransactionServiceImplTest {
 			assertThat(result.isBulkDebit()).isTrue();
 			assertThat(auditedSettle()).containsEntry("owedManualRefund", true);
 			assertThat(AuditSanitizer.sanitize(auditedSettle())).containsEntry("owedManualRefund", true);
+			// ... and on the line's own trail, where it is found without knowing who settled it
+			assertThat(theOneRefundRecord(tx).getFailureReason()).contains("settled as not carried out")
+					.contains("owed a manual refund of it");
 		}
 
 		@Test
@@ -3642,7 +4173,7 @@ class TransactionServiceImplTest {
 		}
 
 		// Off — as it ships — the dispatch queues nothing, and the failed-transfers job writes the entry off as
-		// it always has.
+		// it always has. What is new is that the entry's own audit trail says its share is owed back by hand.
 		@Test
 		void whileEntriesMayNotBeRefundedADeclinedWalletCreditQueuesNothing() {
 			Transaction tx = dispatched(bulkEntry(ExtendedType.BANK_TO_WALLET));
@@ -3651,6 +4182,8 @@ class TransactionServiceImplTest {
 
 			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("051");
 			verifyNoInteractions(safTransactionService);
+			assertThat(theOneRefundRecord(tx).getFailureReason())
+					.contains("declined the batch entry's credit (051)").contains("owed a manual refund of it");
 		}
 
 		// "Still being processed" is not a refusal, whatever the list says: the entry is held, and its credit may
@@ -3792,6 +4325,31 @@ class TransactionServiceImplTest {
 			assertThat(row.getResponseDescription()).isEqualTo("Bulk debit reversals are disabled");
 			assertThat(result.isBankRefundAutomatic()).isFalse();
 			assertThat(auditedSettle()).containsEntry("owedManualRefund", true).doesNotContainKey("refundQueued");
+			// The written-off row says nothing by itself, so the settle puts it on the entry's trail — and only
+			// once its transaction has committed: said from inside, a settle that was then rolled back would
+			// leave "a refund is owed" on an entry that is still held, and may yet be paid.
+			assertThat(theOneRefundRecord(tx).getFailureReason()).contains("settled as not made")
+					.contains("owed a manual refund of it");
+			var order = org.mockito.Mockito.inOrder(transactionManager, auditEventPublisher);
+			order.verify(transactionManager).commit(any());
+			order.verify(auditEventPublisher).publish(argThat(record -> record != null
+					&& record.getAction() == AuditAction.TRANSACTION_REFUND_NOT_AUTOMATIC));
+		}
+
+		// A settle that does not land has decided nothing: no row, and nothing on the trail.
+		@Test
+		void aSettleOfAWrittenOffEntryThatLosesTheRaceRecordsNothing() {
+			Transaction tx = held(bulkEntry(ExtendedType.BANK_TO_WALLET));
+			tx.setDebitResponseCode("000");
+			loads(tx, tx);
+			when(repository.settleHeldBankToWallet(eq(tx.getId()), eq("006"), any(), any(), any())).thenReturn(0);
+
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED,
+					"Not on the wallet platform", true, HeldWalletState.WALLET_CREDIT_UNCONFIRMED))
+					.isInstanceOf(ValidationException.class);
+
+			verifyNoInteractions(safTransactionService);
+			assertThat(refundRecords()).isEmpty();
 		}
 
 		// ---- the queue says beforehand which it will be ----
