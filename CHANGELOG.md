@@ -101,6 +101,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The waiting time is service-config.held-decline-grace-seconds (180 by default). It must stay longer than the time online banking waits for the bank and the wallet platform to answer
 
 ### Fixed
+- A transfer from a bank account to a wallet that the wallet declines now has its bank debit returned however long it waited for approval
+  - Before, the debit was only returned automatically if the transfer had been captured less than two hours before it was paid. One that waited longer for its approver, and every such row of a batch that is debited row by row and was approved later than that, was debited, declined by the wallet and never refunded, and nothing told back office
+  - The refund is now arranged the moment the wallet declines, and reaches the account within about two minutes, as it always did for a transfer paid straight away
+  - Which wallet answers are refunded automatically has not changed: only those listed in service-config.reverse-debit-only-response-codes. When the wallet gives any other answer, the system log now says that the money has left the account and that the wallet platform's records should be checked before any refund is made by hand; before, it said nothing
+  - A transfer the wallet is still processing is never refunded on that answer, even if that answer has been listed by mistake. It waits on the Unconfirmed Payments screen as before
+  - A refund is never sent for a payment that shows as paid. If one is ever found waiting, it is stopped and the system log says so
+  - Existing environments: transfers already left without a refund are not picked up by this change. docs/db/declined-bank-to-wallet-without-reversal.sql lists them (it only reads; set your own list of answers in it first), so that each can be checked against the wallet platform and refunded by hand
 - The Failed Payments file for a batch no longer lists payments that are still being processed
   - Re-uploading that file used to pay those beneficiaries a second time
 - A standing order no longer pays again when its payment is still being processed

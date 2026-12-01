@@ -302,6 +302,21 @@ app:
 **Purpose:**
 Creates Store-and-Forward (SAF) reversal entries for failed transactions.
 
+⚠️ **This job is the net, not the mechanism.** "Failed in the last 2 hours" is measured from when a payment
+was **captured**, so a payment that waited longer than that for its approver was never found here. The dispatch
+therefore writes the reversal row itself, as the wallet platform's answer arrives and **before that answer is
+saved** (`TransactionServiceImpl.giveBackDeclinedBankToWallet`): the query below selects on the saved answer and
+on there being no row, so it never sees such a transfer without its row and never writes a second one. What is
+left for this job is a row the dispatch could not write — for a payment captured in the last two hours only;
+the dispatch's ERROR says to check, and to refund by hand if no reversal appears.
+
+**`009` is never a refusal here either**, whatever `reverseDebitOnlyResponseCodes` holds: the wallet's answer is
+saved a beat before the line is marked held, so the job can read a line that is not held yet, and a reversal
+written for it would be sent once the line was settled as paid.
+
+Payments this job missed before the dispatch wrote the row itself are listed, read-only, by
+`docs/db/declined-bank-to-wallet-without-reversal.sql`.
+
 **Process:**
 1. Query failed transactions from the last 2 hours with no SAF entries
 2. If the credit response code is in `reverseDebitOnlyResponseCodes`, create a SAF entry:
@@ -359,7 +374,15 @@ Processes pending SAF (Store-and-Forward) reversal transactions.
 1. Query SAF transactions with status `PENDING`
 2. **CLAIM** each row (`PENDING` → `PROCESSING`); a node that loses the claim skips, so an upstream
    reversal is posted at most once per cycle
-3. If attempts remain: increment the counter, stamp `lastAttempt`, then by SAF type:
+3. Three reasons a claimed row is not sent in this run, none of which spends an attempt:
+   - its payment is **held** (awaiting an outcome) → handed back `PENDING`, for as long as the hold lasts
+   - its payment **reads paid** (`COMPLETED` + `000`) → `ABORTED` ("Not reversed: the payment reads paid")
+     with an ERROR. A payment that went through is never reversed, however its row came to be queued
+   - the row was written in the last two minutes and its payment still reads `PROCESSING` → handed back
+     `PENDING` for one more run. A reversal queued at the dispatch exists a beat before the payment's own
+     outcome is saved; sent in that beat, the `debitReversed` mark it leaves would be overwritten by that
+     save. Only a fresh row waits, so a payment left `PROCESSING` for good still gets its money back
+4. If attempts remain: increment the counter, stamp `lastAttempt`, then by SAF type:
    - `DEBIT_REVERSAL` — post the reversal to BankersRealm when the original was `BANK_TO_WALLET`, and to
      the **wallet platform** when it was `WALLET_TO_BANK` (`reverseWalletDebit`, the withdrawal marked
      `REVERSAL`); other extended types are not reversed here. When the upstream approves it, the original
@@ -377,8 +400,8 @@ Processes pending SAF (Store-and-Forward) reversal transactions.
      refund row, and takes the dispatch run's lock (`pending-batch-transactions-poller`) — the refund posts
      to the same pool row as every payout. Once one refund cannot be put to the bank (no answer, unreachable,
      or a dispatch run holds the lock), **no more refunds are sent in that run**
-4. If max attempts exceeded: `ABORTED`
-5. Persist **durably** (`put()`, not the lossy async update) — a lost write would leave a claimed row
+5. If max attempts exceeded: `ABORTED`
+6. Persist **durably** (`put()`, not the lossy async update) — a lost write would leave a claimed row
    stuck in `PROCESSING` and never re-polled
 
 **Reversal Logic:**

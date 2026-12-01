@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -846,14 +847,41 @@ class TransactionProcessorTest {
 				tx.setDebitMode(DebitMode.BULK);
 				tx.setBatchId("batch-1");
 			}
-			when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(PROD_REVERSE_DEBIT_ONLY_CODES);
-			when(serviceConfig.getReverseCreditResponseCodes()).thenReturn(PROD_REVERSE_CREDIT_CODES);
+			// lenient: "009" is turned away before either list is read
+			org.mockito.Mockito.lenient().when(serviceConfig.getReverseDebitOnlyResponseCodes())
+					.thenReturn(PROD_REVERSE_DEBIT_ONLY_CODES);
+			org.mockito.Mockito.lenient().when(serviceConfig.getReverseCreditResponseCodes())
+					.thenReturn(PROD_REVERSE_CREDIT_CODES);
 			when(transactionService.getFailedTransactions(any())).thenReturn(List.of(tx));
 
 			processor.processFailedTransactions();
 
 			verify(safTransactionService, never()).post(any());
 			verify(transactionService, never()).updateTransactionAsync(any(), any());
+		}
+
+		// "Still being processed" is never a refusal, WHATEVER the lists say. The wallet's answer is saved a beat
+		// before the line is marked held, so the job can read a line that is not held yet; a reversal written for
+		// it would be sent the moment the line was settled as paid. A list that names "009" must change nothing.
+		@ParameterizedTest(name = "bulk={0}")
+		@ValueSource(booleans = {false, true})
+		void stillBeingProcessedIsNeverReversedEvenWhenThatAnswerIsOnTheList(boolean bulk) {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setStatus(TranStatus.PROCESSING);          // the answer is saved; the hold is not yet
+			tx.setDebitResponseCode("000");
+			tx.setCreditResponseCode("009");
+			if (bulk) {
+				tx.setDebitMode(DebitMode.BULK);
+				tx.setBatchId("batch-1");
+			}
+			org.mockito.Mockito.lenient().when(serviceConfig.getReverseDebitOnlyResponseCodes())
+					.thenReturn(Arrays.asList("009", "004"));
+			when(transactionService.getFailedTransactions(any())).thenReturn(List.of(tx));
+
+			processor.processFailedTransactions();
+
+			verify(safTransactionService, never()).post(any());
 		}
 
 		// Our own read timeout on the credit call leaves the credit code blank. Same unknown outcome, same
@@ -976,6 +1004,101 @@ class TransactionProcessorTest {
 			processor.processPendingReversals();
 
 			assertThat(saf.getAttempts()).isEqualTo(1);
+		}
+
+		private SafTransaction reversalDueFor(Transaction payment, String id) {
+			SafTransaction saf = SafTransaction.builder()
+					.type(SafType.DEBIT_REVERSAL).status(TranStatus.PENDING).attempts(0).transaction(payment).build();
+			saf.setId(id);
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(safTransactionService.getTransactions(eq(TranStatus.PENDING), anyInt())).thenReturn(List.of(saf));
+			when(safTransactionService.claimForReversal(id, TranStatus.PENDING, TranStatus.PROCESSING)).thenReturn(1);
+			return saf;
+		}
+
+		// However a reversal row came to be here, a payment that reads PAID is never reversed: the money given
+		// back on top of a payment that went through is a second payment. Ended, not retried, and nothing sent.
+		@ParameterizedTest(name = "{0}")
+		@EnumSource(value = ExtendedType.class, names = {"BANK_TO_WALLET", "WALLET_TO_BANK"})
+		void aPaymentThatReadsPaidIsNeverReversed(ExtendedType type) {
+			Transaction paid = TestFixtures.transferTransaction();
+			paid.setExtendedType(type);
+			paid.setStatus(TranStatus.COMPLETED);
+			paid.setResponseCode("000");
+			SafTransaction saf = reversalDueFor(paid, "saf-paid");
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription()).isEqualTo(TransactionProcessor.REVERSAL_OF_A_PAID_PAYMENT);
+			assertThat(saf.getAttempts()).isZero();
+			verify(bankersRealmClient, never()).postTransaction(any());
+			verify(walletClient, never()).postTransaction(any());
+			verify(transactionService, never()).markDebitReversed(any());
+			verify(safTransactionService).put(saf);
+		}
+
+		// A reversal queued at the dispatch exists a beat before its payment's own outcome is saved. Sent in that
+		// beat, the "given back" mark it leaves on the payment is overwritten by that save. So a row written
+		// moments ago waits a run while its payment still reads PROCESSING — and spends no try doing it.
+		@Test
+		void aReversalWrittenMomentsAgoWaitsWhileItsPaymentsOutcomeIsStillBeingWritten() {
+			Transaction inFlight = TestFixtures.transferTransaction();
+			inFlight.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			inFlight.setStatus(TranStatus.PROCESSING);
+			inFlight.setDebitResponseCode("000");
+			SafTransaction saf = reversalDueFor(inFlight, "saf-fresh");
+			saf.setCreated(java.time.LocalDateTime.now().minusSeconds(5));
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(saf.getAttempts()).isZero();
+			assertThat(saf.getLastAttempt()).isNull();
+			verify(bankersRealmClient, never()).postTransaction(any());
+			verify(safTransactionService).put(saf);
+		}
+
+		// Only a fresh row waits. A payment left PROCESSING for good — its dispatch died after the wallet said no —
+		// must still get its money back: once the row is no longer fresh the reversal is sent as it always was.
+		@Test
+		void aReversalForAPaymentLeftProcessingForGoodIsStillSent() {
+			Transaction parked = TestFixtures.transferTransaction();
+			parked.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			parked.setStatus(TranStatus.PROCESSING);
+			parked.setDebitResponseCode("000");
+			SafTransaction saf = reversalDueFor(parked, "saf-parked");
+			saf.setCreated(java.time.LocalDateTime.now().minus(TransactionProcessor.REVERSAL_ROW_IS_FRESH_FOR)
+					.minusSeconds(1));
+			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
+			when(bankersRealmClient.postTransaction(any()))
+					.thenReturn(zw.co.innbucks.core.dto.TransactionDto.builder().responseCode("000").build());
+
+			processor.processPendingReversals();
+
+			verify(bankersRealmClient, times(1)).postTransaction(any());
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(saf.getAttempts()).isEqualTo(1);
+			verify(transactionService).markDebitReversed(parked.getId());
+		}
+
+		// A fresh row for a payment whose outcome IS on record is sent at once: nothing is waited for.
+		@Test
+		void aReversalWrittenMomentsAgoForAFinishedPaymentIsSentAtOnce() {
+			Transaction declined = TestFixtures.transferTransaction();
+			declined.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			declined.setStatus(TranStatus.COMPLETED);
+			declined.setResponseCode("006");
+			SafTransaction saf = reversalDueFor(declined, "saf-now");
+			saf.setCreated(java.time.LocalDateTime.now().minusSeconds(5));
+			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
+			when(bankersRealmClient.postTransaction(any()))
+					.thenReturn(zw.co.innbucks.core.dto.TransactionDto.builder().responseCode("000").build());
+
+			processor.processPendingReversals();
+
+			verify(bankersRealmClient, times(1)).postTransaction(any());
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.COMPLETED);
 		}
 
 		// P1-3: on a multi-node cluster a SAF already claimed by another worker (claim returns 0) must not

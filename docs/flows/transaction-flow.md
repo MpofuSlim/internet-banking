@@ -856,6 +856,16 @@ except that the dispatch case now logs the refund owed at ERROR, as the other tw
   sweep looks back two hours from when a transfer was *captured*, and one approved later than that is never
   found. The other two write the row in the **same transaction** as the outcome, as
   `settleHeldBankToWallet` does.
+- **The bank-to-wallet mirror does the same.** When the wallet platform declines the credit of a transfer
+  debited on its own, `giveBackDeclinedBankToWallet` queues the bank debit's `DEBIT_REVERSAL` at the dispatch,
+  on the sweep's own rule (`reverse-debit-only-response-codes`, never a bulk line) and before the answer is
+  saved, so the sweep cannot write a second row. It used to be left to the sweep alone, which is how a
+  transfer approved more than two hours after capture was debited, declined and never refunded. An answer
+  that is not listed queues nothing and logs at ERROR that the wallet platform's records must be checked —
+  not that a refund is owed: after an unlisted answer the credit may still land. `009` is never a refusal,
+  whatever the list says — the line is held; the dispatch, `processFailedTransactions` and (for a payment
+  that ends up paid) `processPendingReversals` each refuse it on their own. Transfers the sweep missed before
+  this are listed by `docs/db/declined-bank-to-wallet-without-reversal.sql`.
 - The transfer still ends `COMPLETED` with the failing code. The refund is a separate movement; when the wallet
   platform approves it the transaction is marked `debitReversed`.
 
@@ -1097,7 +1107,7 @@ When a transaction leg fails, the system creates a SAF transaction to reverse th
 
 | Type | Description | Created When |
 |------|-------------|--------------|
-| **DEBIT_REVERSAL** | Reverses a successful debit | Credit leg failed after debit succeeded (INDIVIDUAL mode) |
+| **DEBIT_REVERSAL** | Reverses a successful debit | Credit leg failed after debit succeeded (INDIVIDUAL mode). Written by the DISPATCH as the refusal arrives (`giveBackDeclinedBankToWallet` for a bank debit, `queueWalletDebitRefund` for a wallet debit), by the settle of a held line as DECLINED, and — as the net, for a payment captured in the last two hours — by `processFailedTransactions` |
 | **CREDIT_REVERSAL** | Reverses a successful credit | Not commonly used |
 | **BULK_DEBIT_REVERSAL** | *(disabled — see below)* | A bulk-debited child failed |
 | **BULK_CREDIT_REVERSAL** | Reverses bulk credits | Not commonly used |

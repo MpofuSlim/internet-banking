@@ -435,6 +435,20 @@ so a lost status write can no longer hold a batch open — EXCEPT a held wallet 
 (see the Held wallet legs bullet): that one holds its batch open until it is settled. Diagnostic + recovery SQL for a stuck batch:
 `docs/db/stuck-batch-diagnose.sql`.
 
+⚠️ **A refund that follows from an upstream's answer is queued by the DISPATCH, as the answer arrives and
+BEFORE that answer is saved** — `giveBackDeclinedBankToWallet` (a bank-to-wallet's bank debit, or a batch
+entry's share), `queueWalletDebitRefund` (a wallet-to-bank's wallet debit). `processFailedTransactions` is
+only the net under them: it looks back 2 h from when a payment was **captured**, so it never found one that
+waited longer than that for its approver (debited, declined, never refunded — until 2026-12-01), and it has no
+claim. It finds a declined credit by its saved answer and by there being no reversal row, which is why the row
+is written first. `009` ("still being processed") is never a refusal, whatever the reversal lists say: the
+line is held, and a reversal queued then would be sent the moment it was settled as paid — refused at the
+dispatch AND in `processFailedTransactions` (the answer is saved a beat before the hold). And
+`processPendingReversals` never sends a reversal for a payment that reads paid (`ABORTED`, ERROR), and makes a
+row written in the last two minutes wait a run while its payment still reads `PROCESSING` — `put()` copies the
+primitive `debitReversed=false` from the dispatch's snapshot, so a reversal that completed before the
+payment's final save would have its "given back" mark overwritten.
+
 ### Error Handling
 ```java
 // Global exception handling in GlobalControllerAdvice
