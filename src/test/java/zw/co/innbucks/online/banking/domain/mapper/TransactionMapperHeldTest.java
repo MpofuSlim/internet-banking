@@ -38,6 +38,17 @@ class TransactionMapperHeldTest {
 				transaction(TranType.TRANSFER, ExtendedType.WALLET_TO_BANK, TranStatus.PROCESSING, "009")).isHeld()).isTrue();
 	}
 
+	// A transfer the bank was sent and never answered reads the same to the customer: do not pay again.
+	@Test
+	void aHeldSingleRequestTransferIsFlagged() {
+		for (ExtendedType type : new ExtendedType[]{ExtendedType.INTERNAL, ExtendedType.OWN_ACCOUNT, ExtendedType.RTGS}) {
+			var held = transaction(TranType.TRANSFER, type, TranStatus.PROCESSING, "009");
+			held.setProcessed(java.time.LocalDateTime.now());
+
+			assertThat(mapper.mapFromDomain(held).isHeld()).as(type.name()).isTrue();
+		}
+	}
+
 	@Test
 	void nothingElseIsFlagged() {
 		// Settled, declined, or simply in flight on another rail: each has an answer or is not ours to hold.
@@ -51,6 +62,7 @@ class TransactionMapperHeldTest {
 				transaction(TranType.UTILITY, ExtendedType.PAYMENT, TranStatus.INITIATED, "009")).isHeld()).isFalse();
 		assertThat(mapper.mapFromDomain(
 				transaction(TranType.TRANSFER, ExtendedType.ZIPIT, TranStatus.PROCESSING, "009")).isHeld()).isFalse();
+		// Not stamped processed: a dispatch that has not come back yet, not one that came back unanswered.
 		assertThat(mapper.mapFromDomain(
 				transaction(TranType.TRANSFER, ExtendedType.RTGS, TranStatus.PROCESSING, "009")).isHeld()).isFalse();
 	}

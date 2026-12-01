@@ -15,9 +15,10 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * One row of the back-office "Unconfirmed payments" queue — a held wallet line or a held utility payment — and
- * the answer to a hand settle. A non-null {@code state} means the payment is (still) held: a wallet debit
- * confirmed by hand whose bank credit then got no answer comes back held, now awaiting the bank.
+ * One row of the back-office "Unconfirmed payments" queue — a held wallet line, a held utility payment or a held
+ * single-request transfer — and the answer to a hand settle. A non-null {@code state} means the payment is
+ * (still) held: a wallet debit confirmed by hand whose bank credit then got no answer comes back held, now
+ * awaiting the bank, and a bank debit confirmed by hand whose wallet credit got none, awaiting the wallet.
  */
 @Data
 @Builder
@@ -62,6 +63,11 @@ public class HeldWalletTransferDto {
 	 * False means the refund is a person's to make.
 	 */
 	private boolean         walletRefundAutomatic;
+	/**
+	 * Only on the answer to a settle that confirmed a bank-to-wallet's BANK DEBIT and then had its wallet credit
+	 * refused: the bank debit's reversal is queued. False there means the customer is owed a refund by hand.
+	 */
+	private boolean         bankRefundAutomatic;
 
 	public static HeldWalletTransferDto from(Transaction line, String clientName, boolean checkingAutomatically) {
 		var state = HeldWalletState.of(line);

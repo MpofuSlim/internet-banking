@@ -208,6 +208,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	 * (WalletLegOutcome.IN_PROGRESS_CODE) is excluded for the same reason: that pair IS a held line
 	 * (WalletLegOutcome.isHeld), whose
 	 * wallet leg may have executed — settling it would declare it finished, and failed, within seconds.
+	 * So is a single-request transfer held on that code (SingleLegOutcome.isHeld): the bank may have paid it.
 	 * Returns the number settled; the caller logs each one, because every one is a write that should not
 	 * have been lost.
 	 */
@@ -216,7 +217,8 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Query("UPDATE Transaction t SET t.status = 'COMPLETED' " +
 			"WHERE t.batchId = :batchId AND t.status = 'PROCESSING' AND t.extendedType <> 'ZIPIT' " +
 			"AND COALESCE(t.responseCode, '') <> '' AND t.processed IS NOT NULL " +
-			"AND NOT (t.extendedType IN ('BANK_TO_WALLET', 'WALLET_TO_BANK') AND t.responseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE + "')")
+			"AND NOT (t.extendedType IN ('BANK_TO_WALLET', 'WALLET_TO_BANK', 'INTERNAL', 'OWN_ACCOUNT', 'RTGS') " +
+			"AND t.responseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE + "')")
 	int settleAnsweredProcessingChildren(@Param("batchId") String batchId);
 
 	/**
@@ -228,9 +230,16 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	String HELD_WALLET_LINE = "t.status = 'PROCESSING' AND t.responseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE
 			+ "' AND t.extendedType IN ('BANK_TO_WALLET', 'WALLET_TO_BANK') AND t.deleted IS NULL ";
 
+	// A held bank-to-wallet whose wallet credit is the open question — that is, NOT one whose bank debit still
+	// is: such a line carries our own in-progress mark on the debit, its wallet credit has never been sent, and a
+	// wallet verdict applied to it would call a transfer paid that never credited anyone.
+	String BANK_DEBIT_CONFIRMED = "COALESCE(t.debitResponseCode, '') <> '" + WalletLegOutcome.IN_PROGRESS_CODE + "' ";
+
 	// Only a line whose wallet leg is still the open question: a wallet-to-bank already claimed for its bank
-	// credit is past the wallet's answer, and must never be enquired (and so never credited) again.
-	String AWAITING_WALLET_ANSWER = "AND (t.extendedType = 'BANK_TO_WALLET' OR t.creditResponseCode IS NULL) ";
+	// credit is past the wallet's answer, and must never be enquired (and so never credited) again; a
+	// bank-to-wallet still awaiting its bank debit has not reached the wallet at all.
+	String AWAITING_WALLET_ANSWER = "AND ((t.extendedType = 'BANK_TO_WALLET' AND " + BANK_DEBIT_CONFIRMED + ") "
+			+ "OR (t.extendedType = 'WALLET_TO_BANK' AND t.creditResponseCode IS NULL)) ";
 
 	/**
 	 * Held lines due an enquiry, oldest first. Only lines carrying the wallet platform's consent id
@@ -250,11 +259,20 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	String HELD_UTILITY_PAYMENT = "t.status = 'PROCESSING' AND t.responseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE
 			+ "' AND t.type = 'UTILITY' AND t.deleted IS NULL ";
 
-	/** Either kind of held payment — what the back-office queue lists. */
-	String HELD_PAYMENT = "((" + HELD_WALLET_LINE + ") OR (" + HELD_UTILITY_PAYMENT + ")) ";
+	/**
+	 * A held single-request transfer (SingleLegOutcome.isHeld) in JPQL. Its writes repeat it in their WHERE, as
+	 * the wallet writes repeat HELD_WALLET_LINE. {@code processed} is what tells it from a dispatch in flight.
+	 */
+	String HELD_SINGLE_LEG = "t.status = 'PROCESSING' AND t.responseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE
+			+ "' AND t.type = 'TRANSFER' AND t.extendedType IN ('INTERNAL', 'OWN_ACCOUNT', 'RTGS') "
+			+ "AND t.processed IS NOT NULL AND t.deleted IS NULL ";
+
+	/** Any kind of held payment — what the back-office queue lists. */
+	String HELD_PAYMENT = "((" + HELD_WALLET_LINE + ") OR (" + HELD_UTILITY_PAYMENT + ") OR (" + HELD_SINGLE_LEG + ")) ";
 
 	/**
-	 * Every held payment across all clients — wallet lines and utility payments — oldest first: the back-office
+	 * Every held payment across all clients — wallet lines, utility payments and single-request transfers —
+	 * oldest first: the back-office
 	 * queue. Includes what the enquiries never settle (no consent id, past an attempt cap, a claimed bank
 	 * credit, a repeated "outcome unknown"): the queue is the one place each of them is settled.
 	 */
@@ -335,10 +353,70 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			"t.responseDescription = :description, t.creditResponseDescription = :description, " +
 			"t.creditReference = :reference, t.upstreamReference = :reference, t.notificationStatus = 'NOT_REQUIRED', " +
 			"t.processed = :now, t.updated = :now, t.version = COALESCE(t.version, 0) + 1 " +
-			"WHERE t.id = :id AND t.extendedType = 'BANK_TO_WALLET' AND " + HELD_WALLET_LINE)
+			"WHERE t.id = :id AND t.extendedType = 'BANK_TO_WALLET' AND " + BANK_DEBIT_CONFIRMED + "AND " + HELD_WALLET_LINE)
 	int settleHeldBankToWallet(@Param("id") String id, @Param("code") String code,
 	                           @Param("description") String description, @Param("reference") String reference,
 	                           @Param("now") LocalDateTime now);
+
+	/**
+	 * Settles a held bank-to-wallet whose BANK DEBIT never happened: nothing moved, no wallet credit is owed and
+	 * there is nothing to refund. Lands only while the debit still carries our in-progress mark.
+	 */
+	@Modifying(clearAutomatically = true)
+	@Transactional
+	@Query("UPDATE Transaction t SET t.status = 'COMPLETED', t.responseCode = :code, t.debitResponseCode = :code, " +
+			"t.responseDescription = :description, t.debitResponseDescription = :description, " +
+			"t.notificationStatus = 'NOT_REQUIRED', " +
+			"t.processed = :now, t.updated = :now, t.version = COALESCE(t.version, 0) + 1 " +
+			"WHERE t.id = :id AND t.extendedType = 'BANK_TO_WALLET' " +
+			"AND t.debitResponseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE + "' AND " + HELD_WALLET_LINE)
+	int settleHeldBankToWalletDebit(@Param("id") String id, @Param("code") String code,
+	                                @Param("description") String description, @Param("now") LocalDateTime now);
+
+	/**
+	 * Claims a held bank-to-wallet, whose bank debit is now confirmed, for its wallet credit: records the debit
+	 * in place of our in-progress mark. Only the caller that gets 1 sends the credit. The line stays held
+	 * (status and response code untouched) — from here it is an ordinary held bank-to-wallet awaiting its wallet
+	 * credit, so the credit's answer settles it and nothing else refunds or re-lists it meanwhile.
+	 */
+	@Modifying(clearAutomatically = true)
+	@Transactional
+	@Query("UPDATE Transaction t SET t.debitResponseCode = '000', t.debitResponseDescription = :description, " +
+			"t.updated = :now, t.version = COALESCE(t.version, 0) + 1 " +
+			"WHERE t.id = :id AND t.extendedType = 'BANK_TO_WALLET' " +
+			"AND t.debitResponseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE + "' AND " + HELD_WALLET_LINE)
+	int claimHeldBankToWalletCredit(@Param("id") String id, @Param("description") String description,
+	                                @Param("now") LocalDateTime now);
+
+	/**
+	 * Records the wallet platform's "still being processed" for a wallet credit sent after the bank debit was
+	 * confirmed by hand: its consent id goes where a dispatch puts it (upstreamReference), which is what the
+	 * enquiry asks by. The line stays held.
+	 */
+	@Modifying(clearAutomatically = true)
+	@Transactional
+	@Query("UPDATE Transaction t SET t.creditResponseCode = '" + WalletLegOutcome.IN_PROGRESS_CODE + "', " +
+			"t.creditResponseDescription = :description, t.creditReference = :consent, t.upstreamReference = :consent, " +
+			"t.updated = :now, t.version = COALESCE(t.version, 0) + 1 " +
+			"WHERE t.id = :id AND t.extendedType = 'BANK_TO_WALLET' AND t.debitResponseCode = '000' AND " +
+			HELD_WALLET_LINE)
+	int holdBankToWalletCredit(@Param("id") String id, @Param("consent") String consent,
+	                           @Param("description") String description, @Param("now") LocalDateTime now);
+
+	/**
+	 * Settles a held single-request transfer (SingleLegOutcome.isHeld) on back office's verdict. The bank's own
+	 * reference is not known — its answer never arrived — so upstreamReference is left as it is.
+	 */
+	@Modifying(clearAutomatically = true)
+	@Transactional
+	@Query("UPDATE Transaction t SET t.status = 'COMPLETED', t.responseCode = :code, " +
+			"t.responseDescription = :description, t.notificationStatus = :notificationStatus, " +
+			"t.processed = :now, t.updated = :now, t.version = COALESCE(t.version, 0) + 1 " +
+			"WHERE t.id = :id AND " + HELD_SINGLE_LEG)
+	int settleHeldSingleLeg(@Param("id") String id, @Param("code") String code,
+	                        @Param("description") String description,
+	                        @Param("notificationStatus") NotificationStatus notificationStatus,
+	                        @Param("now") LocalDateTime now);
 
 	/** Settles a held wallet-to-bank whose wallet debit was declined: nothing moved, no bank credit is owed. */
 	@Modifying(clearAutomatically = true)

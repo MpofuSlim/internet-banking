@@ -467,7 +467,9 @@ the job does not (all of them while it is off) on **Unconfirmed Payments**
 1. Fetch held lines that carry the wallet platform's consent id (`upstreamReference`), not enquired within
    the interval, attempts left — oldest first, page-limited by `tran-poller-limit`. A line held on our own
    read timeout has no consent id and is **never** enquired (its reference is shared by every line of a bulk
-   batch); back office settles it.
+   batch); back office settles it. Nor is a bank-to-wallet whose BANK DEBIT got no answer
+   (`BANK_DEBIT_UNCONFIRMED`): the wallet has not been asked for anything yet. A single-request transfer the
+   bank never answered (`SingleLegOutcome`) has no job at all — the bank is never enquired.
 2. Per row, **claim-then-process** (no cluster lock — Hazelcast CP is off): a conditional UPDATE counts the
    attempt and stamps `updated`; only the node that gets 1 enquires. The claim never changes status, so a
    crash after it costs one attempt and needs no stale sweeper.

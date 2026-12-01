@@ -22,6 +22,10 @@ import java.util.Objects;
  *       line is never enquired (nothing identifies one line of a bulk batch) — back office settles it.</li>
  *   <li><b>Bank-to-wallet</b> — paid: COMPLETED {@code 000}. Declined: COMPLETED {@code 006}, with the bank
  *       debit's reversal row (bulk: ABORTED, refunded by hand) written in the same transaction.</li>
+ *   <li><b>Bank-to-wallet whose BANK DEBIT got no answer</b> — held with our own mark on the debit (debit code
+ *       {@code 009}), the wallet credit not sent. Only back office settles it, against the bank: not debited,
+ *       COMPLETED {@code 006}, nothing moved. Debited: the debit is recorded and the wallet credit is sent once;
+ *       its answer settles the line as a dispatch's would, and no answer leaves it held as above.</li>
  *   <li><b>Wallet-to-bank</b> — declined: COMPLETED {@code 006}, nothing moved. Paid: the wallet debit is
  *       recorded and the line CLAIMED for its bank credit (still held, credit code {@code 009}); the credit is
  *       sent once and its answer settles the line. A credit that got no answer stays claimed, is never
@@ -47,6 +51,14 @@ public final class WalletLegOutcome {
 	 * the bank answering "009" itself, which is an ordinary answer. The repository's claim writes the same text.
 	 */
 	public static final String BANK_CREDIT_IN_PROGRESS_DESCRIPTION = "Bank credit in progress";
+
+	/**
+	 * The bank-debit description this side writes with debit code {@link #IN_PROGRESS_CODE} when it has sent a
+	 * bank-to-wallet's bank debit and has no answer — the debit's twin of
+	 * {@link #BANK_CREDIT_IN_PROGRESS_DESCRIPTION}, and for the same reason: the bank answering "009" itself is
+	 * an ordinary answer, and ends the transfer.
+	 */
+	public static final String BANK_DEBIT_IN_PROGRESS_DESCRIPTION = "Bank debit in progress";
 
 	/**
 	 * Did the wallet platform answer "still being processed"? Only three-character {@code "009"}, and only from

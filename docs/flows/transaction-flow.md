@@ -583,6 +583,12 @@ public Transaction processApprovedTransaction(Transaction transaction) {
         // for the reconciliation poller. A connection never established → definitively failed.
         if (ZIPIT == tran.getExtendedType() && mayHaveReachedZimSwitch(e)) {
             tran.setStatus(TranStatus.PROCESSING);
+        } else if (awaitingAnswer && SingleLegOutcome.appliesTo(tran) && mayHaveLeft(e)) {
+            // An internal, own-account or RTGS transfer the upstream was handed and never answered: HELD
+            // (PROCESSING + "009") for back office — see "Held single-request transfers". A held utility
+            // payment takes the same shape, by its own rule.
+            tran.setStatus(TranStatus.PROCESSING);
+            tran.setResponseCode("009");
         } else {
             tran.setStatus(TranStatus.ERROR);
             tran.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);   // "006" — NOT "96", NOT "096"
@@ -859,21 +865,25 @@ When the wallet leg answers "still being processed" (`009`) or our call times ou
 left, the transfer is **held**: status `PROCESSING`, response code `009`, type `BANK_TO_WALLET` or
 `WALLET_TO_BANK` — the ONE predicate `WalletLegOutcome.isHeld` (JPQL twin `TransactionRepository.HELD_WALLET_LINE`).
 Nothing reads a held line as failed: the refund job, the batch settle sweep, the Failed Payments file and a
-standing-order retry all skip it, and it keeps its batch open. It ends one of three ways, in each case through
-`settleHeldWalletLeg`'s guarded UPDATEs (never `put()`):
+standing-order retry all skip it, and it keeps its batch open. It is in one of four states, and leaves each
+through `settleHeldWalletLeg`'s guarded UPDATEs (never `put()`):
 
 | State (`HeldWalletState`) | Open question | PAID | DECLINED |
 |---|---|---|---|
+| `BANK_DEBIT_UNCONFIRMED` (bank-to-wallet, debit code `009` — our own mark, the wallet credit NOT sent) | did the bank debit land? | record the debit (`000`) and send the wallet credit ONCE. Its answer ends the line as a dispatch's would: `000` → `COMPLETED 000`; a refusal → `COMPLETED` with the wallet's code, plus the bank debit's reversal row when that code is in `reverse-debit-only-response-codes`; `009`, no code or no answer → still held, now in the next state | `COMPLETED 006`, nothing moved, nothing refunded |
 | `WALLET_CREDIT_UNCONFIRMED` (bank-to-wallet) | did the wallet credit land? | `COMPLETED 000` | `COMPLETED 006` + the bank debit's reversal row in the same transaction (a bulk line's is `ABORTED`, refunded by hand) |
 | `WALLET_DEBIT_UNCONFIRMED` (wallet-to-bank, credit code null) | did the wallet debit land? | claim the bank credit (credit code `009`), send it ONCE; its answer settles the line | `COMPLETED 006`, nothing moved |
 | `BANK_CREDIT_UNCONFIRMED` (wallet-to-bank, credit code `009`) | did the bank credit land? | `COMPLETED 000` (the bank is not called) | `COMPLETED 006`, and the wallet debit's reversal row in the same transaction when the give-back is switched on; otherwise (and for a bulk line) the customer is owed a manual refund |
 
-The verdict comes from the enquiry job (ships OFF; only lines carrying the wallet's consent id, and never the
-third state) or from back office on **Unconfirmed Payments** (`/back-office/transactions/wallet-outcomes`,
+The verdict comes from the enquiry job (ships OFF; only lines carrying the wallet's consent id, and never a
+state whose open question is the BANK's — the first and the last) or from back office on **Unconfirmed Payments** (`/back-office/transactions/wallet-outcomes`,
 `WALLET_OUTCOME_PROCESS`), which settles every state and demands the officer's attestation — but not a line
 the enquiry job is still checking (shown "Checking automatically"), and not one whose state moved after the
 officer opened it. A wallet-to-bank whose bank credit timed out at dispatch, after the wallet was debited, is
-held straight into `BANK_CREDIT_UNCONFIRMED`. A held line appears
+held straight into `BANK_CREDIT_UNCONFIRMED`. A bank-to-wallet whose bank DEBIT timed out is held into
+`BANK_DEBIT_UNCONFIRMED` — before, it ended `COMPLETED 006` and a debit the bank had taken was never given
+back (the refund job needs debit code `000`); that is still what happens while
+`unanswered-transfer-hold-enabled` is off. A held line appears
 in the daily recon extract as `PROCESSING` on the day it was sent and again, with its final code, on the day it
 is settled.
 
@@ -901,6 +911,35 @@ never a re-post — and `UtilityPaymentVerdict.of` maps the OUTER code:
 Past the cap (≈ 36 h) the payment is logged once at ERROR and waits on **Unconfirmed Payments**, state
 `UTILITY_PAYMENT_UNCONFIRMED`: PAID → `COMPLETED 000`, DECLINED → `COMPLETED 006`; the aggregator is never
 called. Back office cannot settle it while the enquiry is still checking it.
+
+### Held single-request transfers
+
+An internal, own-account or RTGS transfer is ONE request — to bankers-realm, or to the wallet platform when it
+is paid from a wallet. When that request may have left (`mayHaveLeft`) and no answer came back, the transfer is
+**held**: `PROCESSING` + `009`, stamped `processed` (`SingleLegOutcome.isHeld`, JPQL twin `HELD_SINGLE_LEG`).
+Before, it ended `ERROR 006` whatever the bank had done — which let a customer send it again, a re-uploaded
+Failed Payments file pay a beneficiary twice, and a standing order retry a payment that had gone through.
+
+Three things are deliberately NOT held: a request that provably never left (still `ERROR 006`); anything that
+fails before the request is handed to the upstream (the dispatch tracks this in `awaitingAnswer`); and the bank
+ANSWERING `009`, which ends the transfer `COMPLETED 009` as ever.
+
+Nothing asks the upstream afterwards — the bank is never enquired, and a re-send is a second payment — so there
+is no job. The transfer waits on **Unconfirmed Payments**, state `BANK_TRANSFER_UNCONFIRMED` or
+`WALLET_TRANSFER_UNCONFIRMED` (by where it was sent), and back office settles it with one guarded UPDATE
+(`settleHeldSingleLeg`):
+
+| Verdict | Outcome |
+|---|---|
+| PAID | `COMPLETED 000`, audited, confirmation email — as a first-time success. An RTGS gets `notificationStatus` `PENDING` (when RTGS notifications are on), so its Trustlink notice goes out with the next run |
+| DECLINED | `COMPLETED 006` with the house failure wording — the request was never carried out, so nothing moved and nothing is refunded |
+
+A held batch child keeps its batch open, is not in the Failed Payments file and is left alone by
+`settleAnsweredProcessingChildren`. A standing order advances past a held occurrence without retrying it.
+
+⚠️ Every unanswered transfer is one row for a person to settle, so a spell of bank read timeouts can put many
+on the queue. `service-config.unanswered-transfer-hold-enabled: false` is the kill switch: new unanswered
+transfers then fail at once, as before; whatever is already held stays held, and stays settleable.
 
 
 

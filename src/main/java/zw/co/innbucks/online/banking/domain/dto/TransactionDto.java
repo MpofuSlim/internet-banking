@@ -69,7 +69,7 @@ public class TransactionDto extends BaseDto {
 	private String        responseCode;
 	private String        responseDescription;
 	/**
-	 * DISPLAY ONLY: the outcome is not known yet (a held wallet leg or a held utility payment). Set by
+	 * DISPLAY ONLY: the outcome is not known yet (a held wallet leg, utility payment or single-request transfer). Set by
 	 * the mapper from the entity predicates, so a page never re-derives it from status and codes.
 	 * Never read from a request and never stored.
 	 */

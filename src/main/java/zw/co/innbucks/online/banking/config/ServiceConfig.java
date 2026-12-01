@@ -5,6 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -63,9 +64,11 @@ public class ServiceConfig {
 	// had no default, so an environment that did not set them had the reversal sweep throw on every
 	// failed transfer. Empty still means NOTHING is given back automatically, because a code that is
 	// not listed is deliberately left for a person — TransactionProcessor says so at start-up.
-	private List<String> reverseCreditResponseCodes         = List.of();
-	private List<String> reverseDebitOnlyResponseCodes      = List.of();
-	private List<String> reversalFinalResponseCodes         = List.of();
+	// An ArrayList, not List.of(): the sweep asks these lists about a credit that never answered, whose code
+	// is null, and an immutable list throws on contains(null) where the lists a config server binds do not.
+	private List<String> reverseCreditResponseCodes         = new ArrayList<>();
+	private List<String> reverseDebitOnlyResponseCodes      = new ArrayList<>();
+	private List<String> reversalFinalResponseCodes         = new ArrayList<>();
 	private int          maxReversalAttempts                = 25;
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = true; // (fallback) RTGS_NOTIFICATIONS_ENABLED
@@ -92,6 +95,13 @@ public class ServiceConfig {
 	// whatever it has not become by then it will not become, and asking for two days as ZIPIT does is pointless.
 	private int          walletOutcomeEnquiryIntervalSeconds = 60;
 	private int          walletOutcomeEnquiryMaxAttempts    = 45;
+	// Holding a transfer whose request to the bank (or the wallet platform) may have left and was never answered
+	// (SingleLegOutcome — an internal, own-account or RTGS transfer; and a bank-to-wallet's bank debit), instead
+	// of calling it failed about money that may have moved. Ships ON: nothing new is asked of any upstream, and
+	// a held transfer waits on Unconfirmed Payments for back office to settle against the bank's own records.
+	// This is a kill switch, not a feature flag: turned off, such a transfer is marked failed at once, as it was
+	// before, and whatever is already held stays held until someone settles it.
+	private boolean      unansweredTransferHoldEnabled      = true;
 	// Giving a wallet-to-bank's WALLET debit back once its bank credit is known not to have happened
 	// (TransactionServiceImpl.refundsWalletDebit, TransactionProcessor.reverseWalletDebit). Ships OFF: it posts a
 	// REVERSAL of the withdrawal to the wallet platform, and that platform has to support one first. While it is
@@ -102,7 +112,8 @@ public class ServiceConfig {
 	// means none. An answer that is not listed is left for a person on purpose: after an ambiguous one (096, a
 	// 009 of the bank's own) the credit may still have landed, and a refund on top of it pays the customer twice.
 	// Back office's own "the bank account was not credited" carries no code and is not subject to this list.
-	private List<String> reverseWalletDebitResponseCodes    = List.of();
+	// An ArrayList for the reason the reversal lists above are one: it must answer "no" about a missing code.
+	private List<String> reverseWalletDebitResponseCodes    = new ArrayList<>();
 	// Held utility-payment enquiry (TransactionProcessor.reconcileHeldUtilityPayments). Ships ON. The
 	// utility-aggregator build that answers 025/009 — and 000 only for a payment the provider accepted — MUST be
 	// live first: a retired "004" is read as "ask again", but an older aggregator answers 000 for a payment some

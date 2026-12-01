@@ -47,6 +47,37 @@ class HeldWalletStateTest {
 		assertThat(HeldWalletState.of(payment)).isNull();
 	}
 
+	// The debit carries OUR in-progress mark only while it is the open question. Whatever the credit says, the
+	// wallet has not been asked yet — so the bank is where to look, and a wallet verdict must not settle it.
+	@Test
+	void aBankToWalletWhoseBankDebitWasNeverAnsweredIsAwaitingTheBank() {
+		var debitUnanswered = held(ExtendedType.BANK_TO_WALLET, null);
+		debitUnanswered.setDebitResponseCode("009");
+		assertThat(HeldWalletState.of(debitUnanswered)).isEqualTo(HeldWalletState.BANK_DEBIT_UNCONFIRMED);
+		assertThat(HeldWalletState.BANK_DEBIT_UNCONFIRMED.getLabel()).isEqualTo("Bank debit not confirmed");
+
+		// Confirmed by hand: the mark is replaced, and from then on the wallet credit is the question.
+		debitUnanswered.setDebitResponseCode("000");
+		assertThat(HeldWalletState.of(debitUnanswered)).isEqualTo(HeldWalletState.WALLET_CREDIT_UNCONFIRMED);
+	}
+
+	@Test
+	void aHeldSingleRequestTransferIsAwaitingWhicheverUpstreamItWasSentTo() {
+		var toBank = Transaction.builder().type(zw.co.innbucks.online.banking.domain.enums.TranType.TRANSFER)
+				.extendedType(ExtendedType.INTERNAL).sourceAccount("1000000001").status(TranStatus.PROCESSING)
+				.responseCode("009").processed(java.time.LocalDateTime.now()).build();
+		assertThat(HeldWalletState.of(toBank)).isEqualTo(HeldWalletState.BANK_TRANSFER_UNCONFIRMED);
+		assertThat(HeldWalletState.BANK_TRANSFER_UNCONFIRMED.getLabel()).isEqualTo("Bank transfer not confirmed");
+
+		toBank.setSourceAccount("2001000002");
+		assertThat(HeldWalletState.of(toBank)).isEqualTo(HeldWalletState.WALLET_TRANSFER_UNCONFIRMED);
+		assertThat(HeldWalletState.WALLET_TRANSFER_UNCONFIRMED.getLabel()).isEqualTo("Wallet transfer not confirmed");
+
+		// Still in flight: the dispatch has not come back, so there is nothing to settle yet.
+		toBank.setProcessed(null);
+		assertThat(HeldWalletState.of(toBank)).isNull();
+	}
+
 	@Test
 	void aLineThatIsNotHeldHasNoState() {
 		assertThat(HeldWalletState.of(null)).isNull();

@@ -70,6 +70,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A transfer paid from a batch's single debit is never refunded automatically
   - On the Unconfirmed Payments screen, the choice "The bank account was not credited" now says whether the wallet debit will be refunded automatically or must be refunded by hand, before you confirm
   - Ships switched off, so nothing changes until it is turned on. Requires a wallet platform release that accepts a reversal of a wallet debit. Existing environments: once that release is live, set service-config.wallet-debit-reversal-enabled and list the bank's "not credited" answers under service-config.reverse-wallet-debit-response-codes
+- A transfer the bank was sent but never answered is now shown as still being processed, not as failed
+  - Before, an internal, own-account or RTGS transfer whose reply was lost was reported as failed even though the bank might already have carried it out — inviting the client to send it again and pay twice, a failed-payments file to be uploaded again, or a standing order to retry a payment that had gone through
+  - The same now applies to the first step of a transfer from a bank account to a wallet. When the bank does not answer the debit, the transfer is held and the wallet is not credited until the debit is confirmed. Before, it was reported as failed, and if the bank had debited the account nothing gave the money back
+  - The client sees the transfer as being processed and is told there is no need to send it again. It is never sent a second time
+  - Back office settles it on the Unconfirmed Payments screen, which now lists these transfers too, after checking the bank's own records (the wallet platform, for a transfer paid from a wallet)
+  - "The bank carried out the transfer" marks it successful and sends the usual confirmation; for an RTGS the receiving bank is then notified as for any RTGS payment. "The bank did not carry out the transfer" marks it failed. Nothing moved, so nothing is refunded
+  - For a transfer from a bank account to a wallet, "The bank account was debited" sends the wallet credit at once, and only once. If the wallet platform then refuses the credit, the transfer is marked failed and the screen says whether the bank debit will be refunded automatically or must be refunded by hand. "The bank account was not debited" marks the transfer failed
+  - A transfer in a batch that is held this way keeps its batch open until it is settled, and is left out of the Failed Payments file
+  - Only a request that may have reached the bank is held. One that could not be sent at all is still reported as failed straight away
+  - Online banking does not ask the bank what became of such a transfer; a person has to look. Expect one entry on the Unconfirmed Payments screen for each transfer the bank does not answer, which can be many while the bank is timing out
+  - On by default. Setting service-config.unanswered-transfer-hold-enabled to false restores the old behaviour for new transfers; transfers already held stay on the screen until they are settled
 
 ### Fixed
 - The Failed Payments file for a batch no longer lists payments that are still being processed

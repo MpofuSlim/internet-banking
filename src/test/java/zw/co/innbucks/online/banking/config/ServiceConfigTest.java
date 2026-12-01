@@ -20,6 +20,18 @@ class ServiceConfigTest {
 		assertThat(config.getReversalFinalResponseCodes()).isNotNull().isEmpty();
 	}
 
+	// A credit that never answered has no code at all, and a reversal that came back without one has none
+	// either. The jobs ask the lists about those too, so an empty default must answer "no" rather than throw:
+	// List.of() throws on contains(null), which put an error in the log for every such transfer, every cycle.
+	@Test
+	void anUnconfiguredReversalListCanBeAskedAboutAMissingCode() {
+		ServiceConfig config = new ServiceConfig();
+
+		assertThat(config.getReverseDebitOnlyResponseCodes().contains(null)).isFalse();
+		assertThat(config.getReverseCreditResponseCodes().contains(null)).isFalse();
+		assertThat(config.getReversalFinalResponseCodes().contains(null)).isFalse();
+	}
+
 	// Giving a wallet debit back posts a reversal to the wallet platform, which has to support one first.
 	// So it ships off, and with no bank answer trusted to mean "definitely not credited".
 	@Test
@@ -28,6 +40,15 @@ class ServiceConfigTest {
 
 		assertThat(config.isWalletDebitReversalEnabled()).isFalse();
 		assertThat(config.getReverseWalletDebitResponseCodes()).isNotNull().isEmpty();
+		// a bank reply with no code is not on the list either, and asking must not throw
+		assertThat(config.getReverseWalletDebitResponseCodes().contains(null)).isFalse();
+	}
+
+	// Holding a transfer the bank never answered asks nothing new of any upstream, and not holding it tells a
+	// customer "failed" about money that may have moved. So it is on unless someone turns it off.
+	@Test
+	void aTransferTheBankNeverAnsweredIsHeldUnlessToldNotTo() {
+		assertThat(new ServiceConfig().isUnansweredTransferHoldEnabled()).isTrue();
 	}
 
 }
