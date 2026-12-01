@@ -101,6 +101,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The waiting time is service-config.held-decline-grace-seconds (180 by default). It must stay longer than the time online banking waits for the bank and the wallet platform to answer
 
 ### Fixed
+- A transfer between a bank account and a wallet no longer leaves the customer out of pocket when its second half could not be sent
+  - These transfers happen in two steps: the money is taken from one side, then given to the other. If the second service could not be reached at all — it was restarting, or down — the transfer was marked failed with the money already taken. Nothing gave it back, and nothing told back office
+  - The money the first step took is now returned automatically, normally within two minutes. A bank account is refunded by the bank. A wallet is refunded where wallet refunds have been switched on; where they have not, the system log now names the transfer and says the customer is owed a refund by hand
+  - A row of a batch that is paid from one debit is covered the same way where batch refunds have been switched on, and is logged as owed where they have not
+  - This only applies when the second step was never sent, so it cannot have happened. A second step that was sent and not answered is still held on the Unconfirmed Payments screen, as before
+  - An answer from the wallet platform or the bank that is empty, or carries no result code, is now treated as no answer at all: the transfer is held for back office to check. Before, such a transfer could finish with no result at all, and in one case a wallet could be refunded although the bank had paid
+  - A refund that was arranged and then could not be carried out, or was closed by the bank or the wallet platform without paying, is now reported in the system log. Before, it was dropped without a word
+  - On by default. It can be switched off with service-config.unsent-second-leg-give-back-enabled; switched off, nothing is refunded and each refund owed is written to the system log
+  - It switches itself off, and says so in the system log at start-up, if the system has been set up to send a request to the bank or the wallet platform more than once: a second step that seems never to have been sent could then have gone through on an earlier attempt
 - A transfer from a bank account to a wallet that the wallet declines now has its bank debit returned however long it waited for approval
   - Before, the debit was only returned automatically if the transfer had been captured less than two hours before it was paid. One that waited longer for its approver, and every such row of a batch that is debited row by row and was approved later than that, was debited, declined by the wallet and never refunded, and nothing told back office
   - The refund is now arranged the moment the wallet declines, and reaches the account within about two minutes, as it always did for a transfer paid straight away

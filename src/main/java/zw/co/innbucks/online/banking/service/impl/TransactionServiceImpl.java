@@ -42,6 +42,7 @@ import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.config.NeverLeftProof;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.RecipientList;
@@ -204,6 +205,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final AuditEventPublisher       auditEventPublisher;
 	protected final SafTransactionService     safTransactionService;
 	protected final AuthProfileService        authProfileService;
+	protected final NeverLeftProof            neverLeftProof;
 
 	private static final String AUDIT_RESOURCE_TYPE = "Transaction";
 
@@ -2270,7 +2272,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (refundsDeclinedBulkCredit(line, walletAnswer)) {
 			queueBulkEntryRefund(line, "the wallet platform declined its credit (" + walletAnswer + ")");
 		} else if (refundsBankDebit(line, walletAnswer)) {
-			queueBankDebitRefund(line, walletAnswer);
+			// (the failed-transfers job is the net under this one: it finds a declined credit by its saved answer)
+			queueBankDebitRefund(line, "the wallet platform declined the credit (" + walletAnswer + ")",
+					"The failed-transfers job queues it only for a transfer captured in the last two hours: if no "
+							+ "reversal appears, the customer is owed a manual refund");
 		} else if (StringUtils.hasText(walletAnswer)
 				&& (DebitMode.BULK != line.getDebitMode() || refundsBulkEntry(line))) {
 			// (a batch entry only while entries are refunded one by one: switched off, it is silent as it always was)
@@ -2279,21 +2284,95 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	/**
-	 * Queues the give-back of a bank-to-wallet's bank debit at dispatch, where the outcome row is still being
-	 * written and cannot share its transaction — the mirror of queueWalletDebitRefund. The failed-transfers job
-	 * stays as the net under this: if the row cannot be written here, that job still writes it for a transfer
-	 * captured in the last two hours, and the message says what to do for an older one.
+	 * An answer from a money rail, or nothing. A reply is an answer only if it carries a response code. An empty
+	 * body is not one, and neither is a body without a code: TransactionDto ignores fields it does not know, so
+	 * ANY JSON parses into one — a gateway's own error page included. Either way the upstream was handed the
+	 * request and what it did with it is not known, which is a hold. Reading it as a refusal is how a leg that
+	 * happened comes to be refunded, and reading it as an answer left a transfer finished with no code at all.
 	 */
-	private void queueBankDebitRefund(Transaction line, String walletAnswer) {
+	private static TransactionDto answered(TransactionDto reply) {
+		if (reply == null) {
+			throw new IllegalStateException("no response");
+		}
+		if (!StringUtils.hasText(reply.getResponseCode())) {
+			throw new IllegalStateException("a response with no response code");
+		}
+		return reply;
+	}
+
+	/**
+	 * Is the first leg of a transfer given back when its second leg was never sent? Only while
+	 * service-config.unsent-second-leg-give-back-enabled is on AND "never left" really means the upstream never
+	 * saw the request, which is true only while a request is sent once (NeverLeftProof — checked at start-up, and
+	 * failing closed).
+	 */
+	private boolean givesUnsentSecondLegBack() {
+		return serviceConfig.isUnsentSecondLegGiveBackEnabled() && neverLeftProof.holds();
+	}
+
+	/**
+	 * A bank-to-wallet's money was taken — its bank debit answered, or its basket's debit paid for this entry —
+	 * and the wallet credit was then never handed to the wallet platform: the request provably never left this
+	 * service (WalletLegOutcome.mayHaveLeft: no instance, unknown host, connection refused), or something failed
+	 * here before it could be sent. The transfer is failed either way. But this is the one failure after which
+	 * nobody has to be asked whether the credit landed — it cannot have — so the first leg is given back on that
+	 * fact alone, with no answer to look up on any list:
+	 * <ul>
+	 *   <li>a transfer debited on its own: the reversal of its bank debit, as for a refusal;</li>
+	 *   <li>a batch entry paid for by its basket's debit: its own share from the bulk pool, while entries are
+	 *       refunded one by one (BulkEntryRefund); otherwise it is said where back office will see it.</li>
+	 * </ul>
+	 * It used to end failed with the money gone, no reversal row (the failed-transfers job cannot act on a credit
+	 * that has no answer) and one log line that did not name the transfer. Only while givesUnsentSecondLegBack:
+	 * otherwise nothing is queued and the refund owed is logged.
+	 */
+	private void giveBackUnsentBankToWallet(Transaction line) {
+		var batchEntry = DebitMode.BULK == line.getDebitMode();
+		if (givesUnsentSecondLegBack() && batchEntry && refundsBulkEntry(line)) {
+			queueBulkEntryRefund(line, "its wallet credit could not be sent");
+		} else if (givesUnsentSecondLegBack() && !batchEntry) {
+			queueBankDebitRefund(line, "the wallet credit could not be sent",
+					"The customer is owed a manual refund");
+		} else if (batchEntry) {
+			log.error("Batch entry {} of batch {}: its wallet credit could not be sent, and its share of the batch's "
+					+ "debit is not handed back automatically — the customer is owed a manual refund of it",
+					line.getId(), line.getBatchId());
+		} else {
+			log.error("Bank To Wallet {} ({}): the bank account was debited and the wallet credit could not be sent. "
+					+ "The debit is not given back automatically (service-config.unsent-second-leg-give-back-enabled "
+					+ "is off, or a request may be sent more than once) — the customer is owed a manual refund",
+					line.getId(), line.getReference());
+		}
+	}
+
+	/**
+	 * The same for a wallet-to-bank: the wallet was debited and the bank credit was never handed to the bank. The
+	 * wallet debit is given back by the wallet give-back's own rule (refundsWalletDebit, with no bank answer to
+	 * judge — there was none): only while service-config.wallet-debit-reversal-enabled is on, and never a batch
+	 * line. Otherwise, and while this give-back is switched off, the refund owed is logged for back office.
+	 */
+	private void giveBackUnsentWalletToBank(Transaction line) {
+		if (givesUnsentSecondLegBack() && refundsWalletDebit(line, null)) {
+			queueWalletDebitRefund(line, "the bank credit could not be sent");
+		} else {
+			walletRefundIsBackOffices(line, "the bank credit could not be sent");
+		}
+	}
+
+	/**
+	 * Queues the give-back of a bank-to-wallet's bank debit at dispatch, where the outcome row is still being
+	 * written and cannot share its transaction — the mirror of queueWalletDebitRefund. If the row cannot be
+	 * written the transfer has still failed, so that is not allowed to become an error of its own: it is logged
+	 * with what back office should do next.
+	 */
+	private void queueBankDebitRefund(Transaction line, String why, String ifItCannotBeQueued) {
 		try {
 			safTransactionService.post(debitReversal(line));
-			log.info("Bank To Wallet {} ({}): the wallet platform declined the credit ({}) — the bank debit's "
-					+ "reversal is queued", line.getId(), line.getReference(), walletAnswer);
+			log.info("Bank To Wallet {} ({}): {} — the bank debit's reversal is queued", line.getId(),
+					line.getReference(), why);
 		} catch (Exception e) {
-			log.error("Bank To Wallet {} ({}): the wallet platform declined the credit ({}) and the bank debit's "
-					+ "reversal could not be queued. The failed-transfers job queues it only for a transfer captured "
-					+ "in the last two hours: if no reversal appears, the customer is owed a manual refund",
-					line.getId(), line.getReference(), walletAnswer, e);
+			log.error("Bank To Wallet {} ({}): {}, and the bank debit's reversal could not be queued. {}",
+					line.getId(), line.getReference(), why, ifItCannotBeQueued, e);
 		}
 	}
 
@@ -2559,15 +2638,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	 * cannot share its transaction. If the row cannot be written the refund falls back to back office, loudly:
 	 * the transfer has failed either way, and the customer must not be left waiting on a refund nobody queued.
 	 */
-	private void queueWalletDebitRefund(Transaction line) {
+	private void queueWalletDebitRefund(Transaction line, String why) {
 		try {
 			safTransactionService.post(debitReversal(line));
-			log.info("Wallet To Bank {} ({}): the bank declined the credit — the wallet debit's reversal is queued",
-					line.getId(), line.getReference());
+			log.info("Wallet To Bank {} ({}): {} — the wallet debit's reversal is queued", line.getId(),
+					line.getReference(), why);
 		} catch (Exception e) {
 			log.error("Wallet To Bank {} ({}): the wallet debit's reversal could not be queued", line.getId(),
 					line.getReference(), e);
-			walletRefundIsBackOffices(line, "the bank declined the credit and its reversal could not be queued");
+			walletRefundIsBackOffices(line, why + " and its reversal could not be queued");
 		}
 	}
 
@@ -2927,12 +3006,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		var persistedTransaction = persistedTranOptional.get();
+		// What the outer catch needs to know. Money taken and the credit never handed to the wallet platform is
+		// the one failure after which nobody has to be asked whether the credit landed: it cannot have.
+		boolean moneyTaken = false;
+		boolean creditHandedOver = false;
 		try {
 
 			if (DebitMode.BULK == persistedTransaction.getDebitMode() && Objects.nonNull(persistedTransaction.getBatchId())) {
 				//this only applies to bulk payments for now
 				persistedTransaction.setDebitResponseCode(ResponseCodes.TRAN_SUCCESS);
 				persistedTransaction.setDebitResponseDescription("Bulk debit approved or completed successfully");
+				moneyTaken = true;                  // by its basket's debit, before this entry was dispatched
 			} else {
 				//process 1st leg as individual payment - bank debit
 				TransactionDto debitResponse;
@@ -2940,8 +3024,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				try {
 					var debitRequest = SerializationUtils.clone(transactionDto);
 					debitRequest.setDestinationAccount(null);
-					// a reply with nothing in it is no answer at all (see processApprovedTransaction)
-					debitResponse = Objects.requireNonNull(bankClient.postTransaction(debitRequest), "no response");
+					// a reply with nothing in it, or with no response code, is no answer at all (see answered)
+					debitResponse = answered(bankClient.postTransaction(debitRequest));
 				} catch (Exception e) {
 					// Only a request that provably never left is an ordinary failure. Anything else (a read
 					// timeout) may have debited the account, so the line is held and the wallet is NOT credited:
@@ -2968,6 +3052,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				if (!isSuccessful(debitResponse)) {
 					return debitResponse;
 				}
+				moneyTaken = true;
 
 				// The customer's account has been debited: put that on record BEFORE the wallet credit is
 				// sent, or a crash between the two calls loses the only evidence the money left. A bulk
@@ -2979,15 +3064,19 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			var creditRequest = walletCreditRequest(transactionDto, persistedTransaction);
 			TransactionDto creditResponse;
 			try {
-				creditResponse = walletClient.postTransaction(creditRequest);
+				// a reply with nothing in it, or with no response code, is no answer at all: the platform was
+				// handed the credit, and what it did with it is not known (see answered)
+				creditResponse = answered(walletClient.postTransaction(creditRequest));
 			} catch (Exception e) {
 				if (!WalletLegOutcome.mayHaveLeft(e)) {
-					throw e;                        // never sent: the outer catch's ordinary failure
+					throw e;                        // never sent: the outer catch gives the first leg back
 				}
+				creditHandedOver = true;
 				log.warn("Bank To Wallet {} held: no answer to the wallet credit, which may have executed",
 						persistedTransaction.getId(), e);
 				return unansweredWalletLeg(transactionDto);
 			}
+			creditHandedOver = true;
 
 			persistedTransaction.setCreditResponseCode(creditResponse.getResponseCode());
 			persistedTransaction.setCreditResponseDescription(creditResponse.getResponseDescription());
@@ -3005,7 +3094,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			return creditResponse;
 
 		} catch (Exception e) {
-			log.error("Error processing Bank To Wallet", e);
+			log.error("Error processing Bank To Wallet {} ({})", persistedTransaction.getId(),
+					persistedTransaction.getReference(), e);
+			if (moneyTaken && !creditHandedOver) {
+				giveBackUnsentBankToWallet(persistedTransaction);
+			}
 			transactionDto.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
 			transactionDto.setResponseDescription("Error processing request");
 		} finally {
@@ -3025,6 +3118,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		var persistedTransaction = persistedTranOptional.get();
+		// As in processBankToWallet: the wallet debited and the bank credit never handed to the bank is the one
+		// failure after which the credit cannot have happened.
+		boolean moneyTaken = false;
+		boolean creditHandedOver = false;
 
 		try {
 
@@ -3035,7 +3132,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				var debitRequest = SerializationUtils.clone(transactionDto);
 				debitRequest.setTransactionType(TransactionTypeDto.WITHDRAWAL);
 				debitRequest.setParticipantId(serviceConfig.getWalletToBankParticipantId());
-				debitResponse = walletClient.postTransaction(debitRequest);
+				// a reply with nothing in it, or with no response code, is no answer at all (see answered)
+				debitResponse = answered(walletClient.postTransaction(debitRequest));
 			} catch (Exception e) {
 				// Only a request that provably never left is an ordinary failure. Anything else (a read
 				// timeout) may have debited the wallet, so the line is held and the bank is NOT credited.
@@ -3059,6 +3157,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			if (!isSuccessful(debitResponse)) {
 				return debitResponse;
 			}
+			moneyTaken = true;
 
 			// The wallet has been debited: put that on record BEFORE the bank credit is sent, or a crash
 			// between the two calls loses the only evidence the money left.
@@ -3070,11 +3169,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			creditRequest.getAdditionalData().clear();
 			TransactionDto creditResponse;
 			try {
-				creditResponse = bankClient.postTransaction(creditRequest);
+				// a reply with nothing in it, or with no response code, is no answer at all: the bank was handed
+				// the credit, and the wallet debit is never given back on the strength of it (see answered)
+				creditResponse = answered(bankClient.postTransaction(creditRequest));
 			} catch (Exception e) {
 				if (!WalletLegOutcome.mayHaveLeft(e)) {
-					throw e;                        // never sent: the outer catch's ordinary failure
+					throw e;                        // never sent: the outer catch gives the first leg back
 				}
+				creditHandedOver = true;
 				// The wallet is debited and the credit may have landed: calling it failed lists a batch child in
 				// the Failed Payments file, and a re-upload debits the wallet again. Marked exactly as a claimed
 				// credit is, so it is never enquired or re-sent and back office settles it against the bank.
@@ -3084,6 +3186,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				persistedTransaction.setCreditResponseDescription(WalletLegOutcome.BANK_CREDIT_IN_PROGRESS_DESCRIPTION);
 				return unansweredWalletLeg(transactionDto);
 			}
+			creditHandedOver = true;
 
 			persistedTransaction.setCreditResponseCode(creditResponse.getResponseCode());
 			persistedTransaction.setCreditResponseDescription(creditResponse.getResponseDescription());
@@ -3093,7 +3196,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				// refusal is known, not left to the failed-transactions sweep: that looks back two hours from
 				// when a transfer was CAPTURED, and one approved later than that would never be found.
 				if (refundsWalletDebit(persistedTransaction, creditResponse.getResponseCode())) {
-					queueWalletDebitRefund(persistedTransaction);
+					queueWalletDebitRefund(persistedTransaction, "the bank declined the credit");
 				} else {
 					walletRefundIsBackOffices(persistedTransaction, "the bank declined the credit ("
 							+ creditResponse.getResponseCode() + ")");
@@ -3102,7 +3205,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			return creditResponse;
 
 		} catch (Exception e) {
-			log.error("Error processing Wallet To Bank", e);
+			log.error("Error processing Wallet To Bank {} ({})", persistedTransaction.getId(),
+					persistedTransaction.getReference(), e);
+			if (moneyTaken && !creditHandedOver) {
+				giveBackUnsentWalletToBank(persistedTransaction);
+			}
 			transactionDto.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
 			transactionDto.setResponseDescription("Error processing request");
 		} finally {
@@ -3436,6 +3543,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			// A reply with nothing in it is no answer: the upstream received the request, and what it did is
 			// not known. Refused here, while the answer is still being awaited, so that it is held like one.
 			var tranResponse = Objects.requireNonNull(processRequest(tranRequest, Optional.of(tran)), "no response");
+			if (SingleLegOutcome.appliesTo(tran)) {
+				// ... and neither is a reply with no response code: the bank was handed the request (see answered)
+				answered(tranResponse);
+			}
 			awaitingAnswer = false;
 
 			// ZIPIT is orchestrated by zimswitch-integration across two legs, so its response

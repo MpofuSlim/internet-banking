@@ -282,6 +282,59 @@ payment last changed. ⚠️ **Keep it longer than the money rails' Feign read t
 transfer being declined — and refunded — while its second leg, sent seconds earlier by a colleague or by the
 enquiry, is still in flight. `0` switches the wait off. It applies to every kind of held payment.
 
+#### Giving the first leg back when the second was never sent
+
+```yaml
+service-config:
+  unsent-second-leg-give-back-enabled: true     # ships ON; the kill switch for this give-back
+```
+
+A bank-to-wallet or wallet-to-bank takes the money in its first leg and gives it in its second. When the first
+leg has answered and the second was then **never handed to its upstream at all** — the request provably never
+left (`WalletLegOutcome.mayHaveLeft` is false: no instance, unknown host, connection refused), or something
+failed here before it could be sent — the second leg cannot have happened. The transfer ends failed, as it
+always did, and the first leg is now given back on that fact alone; no answer list is consulted, because there
+was no answer:
+
+| First leg | Given back by | Needs |
+|---|---|---|
+| bank debit of a transfer debited on its own | the bank debit's `DEBIT_REVERSAL`, as for a refusal | nothing new |
+| a batch entry paid for by its basket's debit | its own share from the bulk pool (`BulkEntryRefund`) | `bulk-entry-refund-enabled` |
+| wallet debit of a wallet-to-bank (never a batch line) | the wallet debit's reversal, posted to the wallet platform | `wallet-debit-reversal-enabled` |
+
+Where the "needs" switch is off, nothing is queued and an ERROR names the transfer and says the customer is owed
+a manual refund. The same is logged for every case while this switch is `false` — which is the only thing
+turning it off changes; before it existed there was not even that line. One line per affected transfer: a
+payroll into a wallet platform that is down logs one for every row. Turning it off stops new give-backs being
+queued; rows already queued are still sent.
+
+⚠️ **It rests on a request being sent ONCE, and checks that at start-up.** "Never left" is read from the LAST
+failure of a call. With a retry underneath, an attempt that reached the upstream and timed out can be followed
+by one that could not connect, and the call ends looking as if it never left — refunding on that pays twice.
+`config/NeverLeftProof` therefore looks once, after start-up, and the give-back stays **off** (with an ERROR
+saying why, whatever this switch says) if any of these gives a POST a second attempt, or cannot be read:
+
+- `spring.cloud.loadbalancer.retry.retry-on-all-operations` (also under `…loadbalancer.clients.<service>.retry`)
+- a `retryer` under `spring.cloud.openfeign.client.config.default`, `.veengu-integration` or
+  `.bankers-realm-integration` (or the older `feign.client.config.` prefix), or either client's own `Retryer`
+  bean being anything but Feign's `NEVER_RETRY`
+- a Feign HTTP client other than its default on the classpath (feign-hc5, feign-okhttp, …). The default streams
+  the request body, which is what keeps the JDK from sending it again.
+
+Never enable a POST retry towards the money rails for any other reason either: a retried payment is a second
+payment.
+
+⚠️ It is NOT for a second leg that was sent and not answered: that may have been carried out, and is held for
+Unconfirmed Payments exactly as before. A reply with no response code counts as sent and not answered — an empty
+body, or any body without a code (`TransactionDto` ignores fields it does not know, so a gateway's own error
+page parses into one). That holds on all four wallet-crossing calls and on an internal, own-account or RTGS
+transfer's one request; it used to finish such a transfer with no code at all, or — for a bank credit, with the
+wallet give-back on — refund the wallet although the bank may have credited the account.
+
+⚠️ It posts a `REVERSAL` to bankers-realm even where `reverse-debit-only-response-codes` is empty. That list
+decides which wallet REFUSALS are refunded; this needs no answer. An environment that has never had a bank
+reversal go through should turn this off until it has seen one succeed.
+
 #### Audit trail
 
 ```yaml

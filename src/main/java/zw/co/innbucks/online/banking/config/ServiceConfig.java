@@ -108,6 +108,14 @@ public class ServiceConfig {
 	// not have finished. It must be longer than the money rails' Feign read timeout (90 s). "It went through"
 	// is an observation and never waits.
 	private int          heldDeclineGraceSeconds            = 180;
+	// Giving the first leg of a bank-to-wallet or wallet-to-bank back when the money was taken and the SECOND leg
+	// was then never handed to its upstream at all: the request provably never left (no instance, unknown host,
+	// connection refused — WalletLegOutcome.mayHaveLeft), or something failed here before it could be sent. Such
+	// a transfer was marked failed with the money gone and nothing to give it back. Ships ON: the second leg
+	// cannot have happened, so nobody has to be asked, and the give-back itself is the one each direction
+	// already has (a bank debit's reversal; a batch entry's refund and a wallet debit's reversal only while their
+	// own switches are on). This is a kill switch: turned off, nothing is queued and the refund owed is logged.
+	private boolean      unsentSecondLegGiveBackEnabled     = true;
 	// Handing back the money of a batch entry that was paid for by the batch's single debit and then not paid
 	// out (BulkEntryRefund). Ships OFF: the refund is a payout from the bank's bulk disbursement pool to the
 	// paying account, and bankers-realm has to accept one. While it is off nothing changes — such an entry's

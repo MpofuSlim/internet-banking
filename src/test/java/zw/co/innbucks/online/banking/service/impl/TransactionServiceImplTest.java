@@ -119,6 +119,7 @@ class TransactionServiceImplTest {
 	@Mock private VeenguClient walletClient;
 	@Mock private ZimSwitchClient zimSwitchClient;
 	@Mock private ServiceConfig serviceConfig;
+	@Mock private zw.co.innbucks.online.banking.config.NeverLeftProof neverLeftProof;
 	@Mock private ActionService actionService;
 	@Mock private ClientAccountService accountService;
 	@Mock private FileExportService fileExportService;
@@ -158,7 +159,7 @@ class TransactionServiceImplTest {
 				telegraphicTransferRequestRepository, attachmentService, reviewService, referenceSequenceService,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
 				new TransactionTemplate(transactionManager), auditEventPublisher, safTransactionService,
-				authProfileService);
+				authProfileService, neverLeftProof);
 		// Gated transfer types (telegraphic, utility payments) are on for this client unless a test says
 		// otherwise — a bare mock returns false and would trip the feature gate before initiate() runs.
 		org.mockito.Mockito.lenient()
@@ -1069,6 +1070,400 @@ class TransactionServiceImplTest {
 			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
 			assertThat(result.getResponseCode()).isEqualTo("051");
 			assertThat(result.getCreditResponseCode()).isEqualTo("051");
+		}
+	}
+
+	// The first leg took the money and the second was never handed to its upstream at all: the request provably
+	// never left this service (no instance, unknown host, connection refused), or something failed here before
+	// it could be sent. The second leg cannot have happened, so the first is given back on that fact alone. It
+	// used to end failed with the money gone and nothing to give it back.
+	@Nested
+	@DisplayName("processApprovedTransaction() — a second leg that was never sent gives the first leg back")
+	class UnsentSecondLeg {
+
+		private Transaction approved(ExtendedType type) {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(type);
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			lenient().when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			lenient().when(serviceConfig.isUnsentSecondLegGiveBackEnabled()).thenReturn(true);
+			lenient().when(neverLeftProof.holds()).thenReturn(true);
+			return tx;
+		}
+
+		private Transaction batchEntry(ExtendedType type) {
+			Transaction tx = approved(type);
+			tx.setStatus(TranStatus.BULK_DEBIT_APPROVED);
+			tx.setDebitMode(DebitMode.BULK);
+			tx.setBatchId("batch-1");
+			tx.setDebitReference("BULK-DEBIT-REF");
+			return tx;
+		}
+
+		private TransactionDto answered(String code) {
+			return TransactionDto.builder().responseCode(code).upstreamReference("UP-" + code).build();
+		}
+
+		// What a call throws when no connection was ever made: the request provably never left.
+		private RuntimeException neverLeft(Exception cause) {
+			return new RuntimeException("no connection", cause);
+		}
+
+		private RuntimeException sentAndNotAnswered() {
+			return new RuntimeException("Read timed out", new java.net.SocketTimeoutException("Read timed out"));
+		}
+
+		private zw.co.innbucks.online.banking.domain.model.SafTransaction queuedRow() {
+			var saf = ArgumentCaptor.forClass(zw.co.innbucks.online.banking.domain.model.SafTransaction.class);
+			verify(safTransactionService, org.mockito.Mockito.times(1)).post(saf.capture());
+			return saf.getValue();
+		}
+
+		private void assertFailedNotHeld(Transaction result) {
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("006");
+			assertThat(HeldWalletState.of(result)).isNull();
+		}
+
+		// ---- bank to wallet: the bank has debited the account, the wallet is never asked ----
+
+		static java.util.stream.Stream<Exception> neverLeftCauses() {
+			return java.util.stream.Stream.of(new ConnectException("Connection refused"),
+					new UnknownHostException("veengu-integration"), new java.net.NoRouteToHostException("No route to host"));
+		}
+
+		@org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+		@org.junit.jupiter.params.provider.MethodSource("neverLeftCauses")
+		void aWalletCreditThatCouldNotBeSentGivesTheBankDebitBack(Exception cause) {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+			when(walletClient.postTransaction(any())).thenThrow(neverLeft(cause));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			// Still failed, as it always was: the refund is a separate movement.
+			assertFailedNotHeld(result);
+			assertThat(result.getDebitResponseCode()).isEqualTo("000");
+			assertThat(result.getCreditResponseCode()).as("the wallet gave no answer, so none is recorded").isNull();
+			var row = queuedRow();
+			assertThat(row.getType()).isEqualTo(zw.co.innbucks.online.banking.domain.enums.SafType.DEBIT_REVERSAL);
+			assertThat(row.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(row.getTransaction().getId()).isEqualTo(tx.getId());
+		}
+
+		// Off, the transfer ends exactly as it used to: failed, nothing queued. (The refund owed is logged.)
+		@Test
+		void switchedOffNothingIsQueuedForABankToWallet() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			when(serviceConfig.isUnsentSecondLegGiveBackEnabled()).thenReturn(false);
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+			when(walletClient.postTransaction(any())).thenThrow(neverLeft(new ConnectException("Connection refused")));
+
+			assertFailedNotHeld(service.processApprovedTransaction(tx));
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// "Never left" is read from the LAST failure of a call. If a request may be sent more than once, an earlier
+		// attempt may have reached the wallet — so nothing is given back, whatever the switch says.
+		@Test
+		void whileARequestMayBeSentMoreThanOnceNothingIsGivenBack() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			when(neverLeftProof.holds()).thenReturn(false);
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+			when(walletClient.postTransaction(any())).thenThrow(neverLeft(new ConnectException("Connection refused")));
+
+			assertFailedNotHeld(service.processApprovedTransaction(tx));
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void whileARequestMayBeSentMoreThanOnceNoWalletDebitIsGivenBackEither() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			walletGiveBackIs(true);
+			when(neverLeftProof.holds()).thenReturn(false);
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenThrow(neverLeft(new ConnectException("Connection refused")));
+
+			assertFailedNotHeld(service.processApprovedTransaction(tx));
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// ---- a reply that carries no response code is no answer ----
+		// TransactionDto ignores fields it does not know, so any JSON at all parses into one: a gateway's own error
+		// page arrives as a reply with nothing in it. The upstream was handed the request either way.
+
+		private TransactionDto noCode() {
+			return TransactionDto.builder().responseDescription("Bad gateway").build();
+		}
+
+		// The dangerous one. The wallet is debited, the bank's reply to the credit has no code. Read as a refusal
+		// with no code — which is how back office's own verdict is passed — the wallet debit was given back,
+		// although the bank may have credited the account.
+		@Test
+		void aBankCreditAnsweredWithNoCodeIsHeldAndTheWalletDebitIsNotGivenBack() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			walletGiveBackIs(true);
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenReturn(noCode());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(HeldWalletState.of(result)).isEqualTo(HeldWalletState.BANK_CREDIT_UNCONFIRMED);
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// It used to finish COMPLETED with no code at all: neither paid nor failed, and nothing told anyone.
+		@Test
+		void aWalletCreditAnsweredWithNoCodeIsHeld() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+			when(walletClient.postTransaction(any())).thenReturn(noCode());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(HeldWalletState.of(result)).isEqualTo(HeldWalletState.WALLET_CREDIT_UNCONFIRMED);
+			assertThat(result.getResponseCode()).isEqualTo("009");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void aWalletDebitAnsweredWithNoCodeIsHeldAndTheBankIsNeverCredited() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			when(walletClient.postTransaction(any())).thenReturn(noCode());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(HeldWalletState.of(result)).isEqualTo(HeldWalletState.WALLET_DEBIT_UNCONFIRMED);
+			verify(bankClient, never()).postTransaction(any());
+		}
+
+		@Test
+		void aBankDebitAnsweredWithNoCodeIsHeldAndTheWalletIsNeverCredited() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			when(serviceConfig.isUnansweredTransferHoldEnabled()).thenReturn(true);
+			when(bankClient.postTransaction(any())).thenReturn(noCode());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(HeldWalletState.of(result)).isEqualTo(HeldWalletState.BANK_DEBIT_UNCONFIRMED);
+			verify(walletClient, never()).postTransaction(any());
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// The same for a transfer that is one request: an internal transfer the bank answers with no code.
+		@Test
+		void anInternalTransferAnsweredWithNoCodeIsHeld() {
+			Transaction tx = approved(ExtendedType.INTERNAL);
+			when(serviceConfig.isUnansweredTransferHoldEnabled()).thenReturn(true);
+			when(bankClient.postTransaction(any())).thenReturn(noCode());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(zw.co.innbucks.online.banking.util.SingleLegOutcome.isHeld(result)).isTrue();
+			assertThat(HeldWalletState.of(result)).isEqualTo(HeldWalletState.BANK_TRANSFER_UNCONFIRMED);
+		}
+
+		// With holding switched off such a transfer is marked failed at once, as every unanswered one is.
+		@Test
+		void withHoldingSwitchedOffATransferAnsweredWithNoCodeIsMarkedFailed() {
+			Transaction tx = approved(ExtendedType.INTERNAL);
+			when(bankClient.postTransaction(any())).thenReturn(noCode());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			assertThat(result.getResponseCode()).isEqualTo("006");
+		}
+
+		// A request that left and was not answered may have been carried out. That is a hold, never a refund.
+		@Test
+		void aWalletCreditThatWasSentAndNotAnsweredIsHeldAndNothingIsGivenBack() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+			when(walletClient.postTransaction(any())).thenThrow(sentAndNotAnswered());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(HeldWalletState.of(result)).isEqualTo(HeldWalletState.WALLET_CREDIT_UNCONFIRMED);
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// A reply with nothing in it is no answer at all: the platform was handed the credit and may have made it.
+		// It used to be read as a failure of our own, and the transfer shown failed.
+		@Test
+		void anEmptyReplyToTheWalletCreditIsHeldNotFailed() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+			when(walletClient.postTransaction(any())).thenReturn(null);
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(HeldWalletState.of(result)).isEqualTo(HeldWalletState.WALLET_CREDIT_UNCONFIRMED);
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// The debit itself never left: nothing was taken, nothing is owed.
+		@Test
+		void aBankDebitThatNeverLeftOwesNothing() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			when(bankClient.postTransaction(any())).thenThrow(neverLeft(new ConnectException("Connection refused")));
+
+			assertFailedNotHeld(service.processApprovedTransaction(tx));
+			verify(walletClient, never()).postTransaction(any());
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// Something of our own fails after the debit and before the credit is sent — here, putting the debit on
+		// record. The wallet was never asked, so the debit is given back just the same.
+		@Test
+		void aFailureOfOurOwnBetweenTheDebitAndTheCreditGivesTheDebitBack() {
+			Transaction tx = approved(ExtendedType.BANK_TO_WALLET);
+			var failedOnce = new java.util.concurrent.atomic.AtomicBoolean();
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(save -> {
+				Transaction saved = save.getArgument(0);
+				if ("000".equals(saved.getDebitResponseCode()) && failedOnce.compareAndSet(false, true)) {
+					throw new IllegalStateException("database away");
+				}
+				return saved;
+			});
+			when(bankClient.postTransaction(any())).thenReturn(answered("000"));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertFailedNotHeld(result);
+			verify(walletClient, never()).postTransaction(any());
+			assertThat(queuedRow().getType())
+					.isEqualTo(zw.co.innbucks.online.banking.domain.enums.SafType.DEBIT_REVERSAL);
+		}
+
+		// A batch entry was paid for by its basket's debit. Its share comes back from the bulk pool — while
+		// entries are refunded one by one, and not otherwise.
+		@Test
+		void aBatchEntryWhoseWalletCreditCouldNotBeSentHasItsShareHandedBack() {
+			Transaction tx = batchEntry(ExtendedType.BANK_TO_WALLET);
+			when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			when(walletClient.postTransaction(any())).thenThrow(neverLeft(new ConnectException("Connection refused")));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertFailedNotHeld(result);
+			var row = queuedRow();
+			assertThat(row.getType()).isEqualTo(zw.co.innbucks.online.banking.domain.enums.SafType.BULK_DEBIT_REVERSAL);
+			assertThat(row.getStatus()).isEqualTo(TranStatus.PENDING);
+			verifyNoInteractions(bankClient);
+		}
+
+		@Test
+		void aBatchEntryIsLeftToBackOfficeWhileEntriesAreNotRefundedOneByOne() {
+			Transaction tx = batchEntry(ExtendedType.BANK_TO_WALLET);
+			when(walletClient.postTransaction(any())).thenThrow(neverLeft(new ConnectException("Connection refused")));
+
+			assertFailedNotHeld(service.processApprovedTransaction(tx));
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// ---- wallet to bank: the wallet has been debited, the bank is never asked ----
+
+		private void walletGiveBackIs(boolean on) {
+			lenient().when(serviceConfig.isWalletDebitReversalEnabled()).thenReturn(on);
+		}
+
+		@org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+		@org.junit.jupiter.params.provider.MethodSource("neverLeftCauses")
+		void aBankCreditThatCouldNotBeSentGivesTheWalletDebitBack(Exception cause) {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			walletGiveBackIs(true);
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenThrow(neverLeft(cause));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertFailedNotHeld(result);
+			assertThat(result.getDebitResponseCode()).isEqualTo("000");
+			assertThat(result.getCreditResponseCode()).isNull();
+			var row = queuedRow();
+			assertThat(row.getType()).isEqualTo(zw.co.innbucks.online.banking.domain.enums.SafType.DEBIT_REVERSAL);
+			assertThat(row.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(row.getTransaction().getId()).isEqualTo(tx.getId());
+		}
+
+		// The wallet debit is given back by asking the wallet platform to reverse it, which it has to support
+		// first. While that is switched off (as it ships) the refund stays back office's, as for a refusal.
+		@Test
+		void withTheWalletGiveBackOffTheWalletDebitIsLeftToBackOffice() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			walletGiveBackIs(false);
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenThrow(neverLeft(new ConnectException("Connection refused")));
+
+			assertFailedNotHeld(service.processApprovedTransaction(tx));
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void switchedOffNothingIsQueuedForAWalletToBank() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			walletGiveBackIs(true);
+			when(serviceConfig.isUnsentSecondLegGiveBackEnabled()).thenReturn(false);
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenThrow(neverLeft(new ConnectException("Connection refused")));
+
+			assertFailedNotHeld(service.processApprovedTransaction(tx));
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// A batch line's reference is the whole basket's, so a reversal by reference cannot name one line.
+		@Test
+		void aBatchLinesWalletDebitIsLeftToBackOffice() {
+			Transaction tx = batchEntry(ExtendedType.WALLET_TO_BANK);
+			walletGiveBackIs(true);
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenThrow(neverLeft(new ConnectException("Connection refused")));
+
+			assertFailedNotHeld(service.processApprovedTransaction(tx));
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void aBankCreditThatWasSentAndNotAnsweredIsHeldAndNothingIsGivenBack() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			walletGiveBackIs(true);
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenThrow(sentAndNotAnswered());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(HeldWalletState.of(result)).isEqualTo(HeldWalletState.BANK_CREDIT_UNCONFIRMED);
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void anEmptyReplyToTheBankCreditIsHeldNotFailed() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			walletGiveBackIs(true);
+			when(walletClient.postTransaction(any())).thenReturn(answered("000"));
+			when(bankClient.postTransaction(any())).thenReturn(null);
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(HeldWalletState.of(result)).isEqualTo(HeldWalletState.BANK_CREDIT_UNCONFIRMED);
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// The same for the FIRST leg: an empty reply to the wallet debit means the wallet may have been debited.
+		// Held for an answer, and the bank is never credited on the strength of it.
+		@Test
+		void anEmptyReplyToTheWalletDebitIsHeldAndTheBankIsNeverCredited() {
+			Transaction tx = approved(ExtendedType.WALLET_TO_BANK);
+			when(walletClient.postTransaction(any())).thenReturn(null);
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(zw.co.innbucks.online.banking.util.WalletLegOutcome.isHeld(result)).isTrue();
+			assertThat(HeldWalletState.of(result)).isEqualTo(HeldWalletState.WALLET_DEBIT_UNCONFIRMED);
+			verify(bankClient, never()).postTransaction(any());
+			verifyNoInteractions(safTransactionService);
 		}
 	}
 
@@ -3121,14 +3516,19 @@ class TransactionServiceImplTest {
 			verifyNoInteractions(safTransactionService);
 		}
 
+		// A reply with no code is no answer at all: the bank was handed the payout, and what it did is not known.
+		// The entry is held for back office, never called refused — so nothing is queued on the strength of it.
 		@Test
-		void aReplyWithNoCodeQueuesNothing() {
+		void aReplyWithNoCodeIsNoAnswerSoTheEntryIsHeldAndNothingIsQueued() {
 			Transaction tx = dispatched(bulkEntry(ExtendedType.INTERNAL));
-			entriesMayBeRefundedOn("051");
+			lenient().when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			lenient().when(serviceConfig.getBulkEntryRefundResponseCodes()).thenReturn(List.of("051"));
+			when(serviceConfig.isUnansweredTransferHoldEnabled()).thenReturn(true);
 			when(bankClient.postTransaction(any())).thenReturn(TransactionDto.builder().build());
 
-			service.processApprovedTransaction(tx);
+			Transaction result = service.processApprovedTransaction(tx);
 
+			assertThat(zw.co.innbucks.online.banking.util.SingleLegOutcome.isHeld(result)).isTrue();
 			verifyNoInteractions(safTransactionService);
 		}
 

@@ -449,6 +449,24 @@ row written in the last two minutes wait a run while its payment still reads `PR
 primitive `debitReversed=false` from the dispatch's snapshot, so a reversal that completed before the
 payment's final save would have its "given back" mark overwritten.
 
+⚠️ **A second leg that was never SENT gives the first leg back; one that was sent and not answered is HELD.**
+`processBankToWallet` / `processWalletToBank` track `moneyTaken` and `creditHandedOver`; when the first leg
+took the money and the second provably never left (`WalletLegOutcome.mayHaveLeft` false) or something failed
+here between the two, the outer catch calls `giveBackUnsentBankToWallet` / `giveBackUnsentWalletToBank` — a
+bank debit's `DEBIT_REVERSAL`, a batch entry's refund (only with `bulkEntryRefundEnabled`), a wallet debit's
+reversal (only with `walletDebitReversalEnabled`, never a batch line), else an ERROR naming the transfer as owed.
+No answer list is read: there was no answer. Kill switch `serviceConfig.unsentSecondLegGiveBackEnabled` ships
+**ON**. Before 2026-12-01 such a transfer ended failed with the money gone, which is what a transfer approved
+while the second service was down or restarting would have met. Never widen this to a leg that MAY have left:
+an empty reply and a read timeout are holds, and a refund on top of a credit that landed pays twice.
+Two rules keep that true: (1) `config/NeverLeftProof` — "never left" is read from the LAST failure, so it
+proves nothing unless a request is sent once; it checks at start-up that nothing gives a POST to a money rail
+a second attempt (load-balancer `retry-on-all-operations`, a Feign `retryer`, another Feign HTTP client) and
+FAILS CLOSED, so `givesUnsentSecondLegBack` is false and the log says why. (2) `answered(reply)` — a reply with
+NO RESPONSE CODE is no answer (`TransactionDto` ignores unknown fields, so a gateway's error page parses into
+one): held on all four wallet-crossing calls and on a single-request transfer. Never pass a code-less upstream
+reply on as a refusal — `refundsWalletDebit(line, null)` means "back office established it" and refunds.
+
 ### Error Handling
 ```java
 // Global exception handling in GlobalControllerAdvice
