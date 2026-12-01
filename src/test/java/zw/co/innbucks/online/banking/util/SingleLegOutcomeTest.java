@@ -8,7 +8,11 @@ import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -82,6 +86,67 @@ class SingleLegOutcomeTest {
 		assertThat(SingleLegOutcome.isHeld(null)).isFalse();
 		assertThat(SingleLegOutcome.sentToWallet(null)).isFalse();
 		assertThat(SingleLegOutcome.appliesTo(Transaction.builder().type(TranType.TRANSFER).build())).isFalse();
+	}
+
+	// ---- which failures may have left the request with the upstream ----
+
+	private static RuntimeException failing(Throwable cause) {
+		return new RuntimeException("Feign wraps every transport failure", cause);
+	}
+
+	// What Feign throws for a reply with an error status: the body is whatever the far end wrote.
+	private static feign.FeignException replied(int status, String calledService, String body) {
+		var request = feign.Request.create(feign.Request.HttpMethod.POST,
+				"http://" + calledService + "/api/transactions", Map.of(), null, StandardCharsets.UTF_8, null);
+		return feign.FeignException.errorStatus("BankersRealmClient#postTransaction(TransactionDto)",
+				feign.Response.builder().status(status).reason("error").request(request).headers(Map.of())
+						.body(body, StandardCharsets.UTF_8).build());
+	}
+
+	// The request was written and no reply came, or the far end answered with an error of its own: either way
+	// it had the request, and what it did with it is not known.
+	@Test
+	void aRequestThatWasSentAndNotAnsweredMayHaveBeenCarriedOut() {
+		assertThat(SingleLegOutcome.mayHaveExecuted(failing(new SocketTimeoutException("Read timed out")))).isTrue();
+		assertThat(SingleLegOutcome.mayHaveExecuted(replied(500, "bankers-realm-integration", "boom"))).isTrue();
+		assertThat(SingleLegOutcome.mayHaveExecuted(replied(503, "bankers-realm-integration", "Service Unavailable")))
+				.isTrue();
+		assertThat(SingleLegOutcome.mayHaveExecuted(replied(400, "bankers-realm-integration", "Bad request"))).isTrue();
+		assertThat(SingleLegOutcome.mayHaveExecuted(new IllegalStateException("something we do not recognise"))).isTrue();
+		assertThat(SingleLegOutcome.mayHaveExecuted(new NullPointerException("no response"))).isTrue();
+	}
+
+	// No connection was ever opened, so not a byte of the request was written. Holding these would put every
+	// transfer attempted during a restart of the bank's service on a person's desk, for nothing.
+	@Test
+	void aConnectionThatWasNeverOpenedCannotHaveCarriedAnythingOut() {
+		assertThat(SingleLegOutcome.mayHaveExecuted(failing(new ConnectException("Connection refused")))).isFalse();
+		assertThat(SingleLegOutcome.mayHaveExecuted(failing(new SocketTimeoutException("Connect timed out")))).isFalse();
+		assertThat(SingleLegOutcome.mayHaveExecuted(failing(new SocketTimeoutException("connect timed out")))).isFalse();
+		assertThat(SingleLegOutcome.mayHaveExecuted(failing(new ConnectTimeoutException()))).isFalse();
+	}
+
+	// The load balancer's own 503: it had no instance of the service to send the request to.
+	@Test
+	void aServiceWithNoInstanceToCallCannotHaveCarriedAnythingOut() {
+		assertThat(SingleLegOutcome.mayHaveExecuted(replied(503, "bankers-realm-integration",
+				"Load balancer does not contain an instance for the service bankers-realm-integration"))).isFalse();
+		assertThat(SingleLegOutcome.mayHaveExecuted(failing(replied(503, "veengu-integration",
+				"Load balancer does not contain an instance for the service veengu-integration")))).isFalse();
+	}
+
+	// The same words about ANOTHER service were relayed by an upstream that did receive our request — what it
+	// had done by then is not known. And the words under any other status are not the load balancer's.
+	@Test
+	void theSameWordsFromFurtherDownTheLineAreStillAmbiguous() {
+		assertThat(SingleLegOutcome.mayHaveExecuted(replied(503, "bankers-realm-integration",
+				"Load balancer does not contain an instance for the service core-banking"))).isTrue();
+		assertThat(SingleLegOutcome.mayHaveExecuted(replied(500, "bankers-realm-integration",
+				"Load balancer does not contain an instance for the service bankers-realm-integration"))).isTrue();
+	}
+
+	/** Stands in for Apache HttpClient's exception of this name, which is recognised by name. */
+	private static final class ConnectTimeoutException extends java.io.IOException {
 	}
 
 	// Whose records hold the answer follows where the dispatch sent the request: an internal transfer or an
