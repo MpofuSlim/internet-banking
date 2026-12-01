@@ -869,6 +869,42 @@ except that the dispatch case now logs the refund owed at ERROR, as the other tw
 - The transfer still ends `COMPLETED` with the failing code. The refund is a separate movement; when the wallet
   platform approves it the transaction is marked `debitReversed`.
 
+#### A second leg that was never sent — the first leg is given back
+
+The first leg answered `000` (or the basket's debit paid for the entry) and the second leg was then never
+handed to its upstream: the request provably never left this service (`WalletLegOutcome.mayHaveLeft` false —
+`UnknownHostException`, which is also how "no instance" surfaces, `ConnectException`, `NoRouteToHostException`),
+or something of our own failed between the two legs (saving the debit, building the credit request). The
+transfer ends `COMPLETED` `006`, as it always did — but it used to end there with the money gone: no reversal
+row (the failed-transactions job cannot act on a credit code that is NULL), and one log line that did not
+name the transfer. `processBankToWallet` / `processWalletToBank` now track `moneyTaken` and `creditHandedOver`,
+and their outer catch gives the first leg back when the first is true and the second is not:
+
+- `giveBackUnsentBankToWallet` — the bank debit's `DEBIT_REVERSAL` for a transfer debited on its own; the
+  entry's own refund for a batch entry while `bulk-entry-refund-enabled` is on; otherwise an ERROR naming the
+  entry as owed.
+- `giveBackUnsentWalletToBank` — the wallet debit's reversal by `refundsWalletDebit` with no bank answer to
+  judge (so: `wallet-debit-reversal-enabled` on, never a batch line); otherwise `walletRefundIsBackOffices`.
+
+No answer list is read, because no answer exists: that the leg was never sent is the proof. Kill switch
+`service-config.unsent-second-leg-give-back-enabled` (ships **ON**); off, nothing is queued and the refund owed
+is logged.
+
+⚠️ **The proof holds only while a request is sent once** (`config/NeverLeftProof`, `givesUnsentSecondLegBack`).
+`mayHaveLeft` reads the LAST failure; with a retry underneath, an attempt that reached the upstream and timed
+out, followed by one that could not connect, looks exactly the same. `NeverLeftProof` checks at start-up that
+nothing gives a POST to a money rail a second attempt (load-balancer `retry-on-all-operations`, a Feign
+`retryer` in the settings or as either client's bean, another Feign HTTP client on the classpath) and fails
+closed: if anything does, or cannot be read, nothing is given back and the log says why.
+
+⚠️ This is the opposite case to a hold. A second leg that **was** sent and not answered may have been carried
+out, so it is held (below) and nothing is given back until someone settles it. **A reply with no response code
+is that case too** (`answered`): an empty body, or any body without a code — `TransactionDto` ignores unknown
+fields, so a gateway's own error page parses into one. It applies to all four wallet-crossing calls and to the
+single request of an internal, own-account or RTGS transfer. It used to end such a transfer with no code at
+all, and — on a wallet-to-bank's bank credit, where "no code" is also how back office's own verdict is passed to
+`refundsWalletDebit` — give the wallet debit back although the bank may have credited the account.
+
 #### Held wallet legs — an unknown outcome is neither paid nor failed
 
 When the wallet leg answers "still being processed" (`009`) or our call times out after the request may have

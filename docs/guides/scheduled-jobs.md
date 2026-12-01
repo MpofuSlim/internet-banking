@@ -400,9 +400,14 @@ Processes pending SAF (Store-and-Forward) reversal transactions.
      refund row, and takes the dispatch run's lock (`pending-batch-transactions-poller`) — the refund posts
      to the same pool row as every payout. Once one refund cannot be put to the bank (no answer, unreachable,
      or a dispatch run holds the lock), **no more refunds are sent in that run**
-5. If max attempts exceeded: `ABORTED`
+5. If max attempts exceeded: `ABORTED`, with an ERROR naming the payment as owed a manual refund. The row
+   was queued because the customer is owed that money; it is not given up on in silence
 6. Persist **durably** (`put()`, not the lossy async update) — a lost write would leave a claimed row
    stuck in `PROCESSING` and never re-polled
+
+A reversal the upstream answers with one of `reversal-final-response-codes` is closed (`COMPLETED`, never tried
+again) without the payment being marked as given back. That is right for "already reversed" and wrong to leave
+unseen for anything else, so it too is logged at ERROR, with the answer (`reportReversalClosedUnpaid`).
 
 **Reversal Logic:**
 ```java

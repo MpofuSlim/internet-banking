@@ -201,8 +201,9 @@ public class TransactionProcessor {
 	void warnWhenNoDebitWillBeGivenBack() {
 		if (CollectionUtils.isEmpty(serviceConfig.getReverseDebitOnlyResponseCodes())) {
 			log.error("service-config.reverse-debit-only-response-codes is empty: a bank-to-wallet transfer whose "
-					+ "wallet credit fails will NOT have its bank debit given back automatically. List the wallet "
-					+ "response codes that mean the credit definitely failed.");
+					+ "wallet credit is REFUSED will NOT have its bank debit given back automatically. List the wallet "
+					+ "response codes that mean the credit definitely failed. (A credit that could not be SENT is a "
+					+ "separate matter: service-config.unsent-second-leg-give-back-enabled.)");
 		}
 	}
 
@@ -838,6 +839,8 @@ public class TransactionProcessor {
 								mapSafResponse(reversalResponse, safTransaction, serviceConfig);
 								if (TransactionUtil.isSuccessful(reversalResponse)) {
 									recordDebitGivenBack(originalTran);
+								} else {
+									reportReversalClosedUnpaid(safTransaction, originalTran);
 								}
 							} else if (ExtendedType.WALLET_TO_BANK == originalTran.getExtendedType()) {
 								reverseWalletDebit(safTransaction, originalTran);
@@ -860,6 +863,15 @@ public class TransactionProcessor {
 										+ "customer is owed a manual refund of it", originalTran.getId(),
 								originalTran.getBatchId(), originalTran.getCurrency(), originalTran.getAmount(),
 								serviceConfig.getMaxReversalAttempts());
+					} else {
+						// A reversal the upstream kept refusing, or could not be reached for. It was queued because
+						// the customer is owed this money; giving up on it silently leaves them owed it and unseen.
+						log.error("Reversal {} of transaction {} ({}) was not carried out in {} tries and is "
+										+ "abandoned (last answer: {}) — the customer is owed a manual refund",
+								safTransaction.getId(), originalTran.getId(), originalTran.getReference(),
+								serviceConfig.getMaxReversalAttempts(),
+								StringUtils.hasText(safTransaction.getResponseCode())
+										? safTransaction.getResponseCode() : "none");
 					}
 				}
 			} catch (Exception e) {
@@ -1524,6 +1536,24 @@ public class TransactionProcessor {
 		mapSafResponse(reversalResponse, safTransaction, serviceConfig);
 		if (TransactionUtil.isSuccessful(reversalResponse)) {
 			recordDebitGivenBack(originalTran);
+		} else {
+			reportReversalClosedUnpaid(safTransaction, originalTran);
+		}
+	}
+
+	/**
+	 * A reversal that the upstream answered with one of service-config.reversal-final-response-codes is closed —
+	 * never tried again — although this request gave no money back. That is right for an answer such as "already
+	 * reversed", and wrong to leave unseen for any other: so it is said, with the answer, where back office will
+	 * see it. (A refusal that is not final is tried again, and reported when its tries run out.)
+	 */
+	private void reportReversalClosedUnpaid(SafTransaction safTransaction, Transaction originalTran) {
+		if (TranStatus.COMPLETED == safTransaction.getStatus()) {
+			log.error("Reversal {} of transaction {} ({}) was closed on the answer {} ({}) and is not tried again. "
+							+ "This request gave no money back: check the upstream's records, and refund by hand "
+							+ "unless they show it was already returned", safTransaction.getId(), originalTran.getId(),
+					originalTran.getReference(), safTransaction.getResponseCode(),
+					safTransaction.getResponseDescription());
 		}
 	}
 

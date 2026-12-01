@@ -1101,6 +1101,60 @@ class TransactionProcessorTest {
 			assertThat(saf.getStatus()).isEqualTo(TranStatus.COMPLETED);
 		}
 
+		// A reversal the upstream answers with one of the final codes is closed and never tried again, although
+		// this request gave no money back. That is right for "already reversed" and wrong to leave unseen for
+		// anything else, so it is logged for back office. The row ends as it always did, and the payment is NOT
+		// marked as given back.
+		@ParameterizedTest(name = "{0}")
+		@EnumSource(value = ExtendedType.class, names = {"BANK_TO_WALLET", "WALLET_TO_BANK"})
+		void aReversalClosedOnAFinalAnswerIsNotMarkedAsGivenBack(ExtendedType type) {
+			Transaction declined = TestFixtures.transferTransaction();
+			declined.setExtendedType(type);
+			declined.setStatus(TranStatus.COMPLETED);
+			declined.setResponseCode("006");
+			SafTransaction saf = reversalDueFor(declined, "saf-final");
+			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
+			when(serviceConfig.getReversalFinalResponseCodes()).thenReturn(List.of("025"));
+			var notFound = zw.co.innbucks.core.dto.TransactionDto.builder().responseCode("025")
+					.responseDescription("No such movement").build();
+			if (ExtendedType.WALLET_TO_BANK == type) {
+				when(serviceConfig.isWalletDebitReversalEnabled()).thenReturn(true);
+				when(walletClient.postTransaction(any())).thenReturn(notFound);
+			} else {
+				when(bankersRealmClient.postTransaction(any())).thenReturn(notFound);
+			}
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(saf.getResponseCode()).isEqualTo("025");
+			assertThat(saf.getAttempts()).isEqualTo(1);
+			verify(transactionService, never()).markDebitReversed(any());
+			verify(safTransactionService).put(saf);
+		}
+
+		// A reversal that the upstream kept refusing, or could not be reached for, until its tries ran out. The
+		// customer is still owed the money, so giving up is logged for back office, not done in silence.
+		@Test
+		void aReversalThatRunsOutOfTriesIsAbandonedForBackOffice() {
+			Transaction declined = TestFixtures.transferTransaction();
+			declined.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			declined.setStatus(TranStatus.COMPLETED);
+			declined.setResponseCode("006");
+			SafTransaction saf = reversalDueFor(declined, "saf-spent");
+			saf.setAttempts(3);
+			saf.setResponseCode("096");
+			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(saf.getResponseDescription()).isEqualTo("Reversal aborted, max attempt limit of 3 reached");
+			verify(bankersRealmClient, never()).postTransaction(any());
+			verify(transactionService, never()).markDebitReversed(any());
+			verify(safTransactionService).put(saf);
+		}
+
 		// P1-3: on a multi-node cluster a SAF already claimed by another worker (claim returns 0) must not
 		// be reversed again — the row is skipped entirely: no upstream post, no attempt increment, no write.
 		@Test

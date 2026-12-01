@@ -63,4 +63,12 @@ class ServiceConfigTest {
 		assertThat(new ServiceConfig().isUnansweredTransferHoldEnabled()).isTrue();
 	}
 
+	// A second leg that was never handed to its upstream cannot have happened, so giving the first leg back needs
+	// nobody's answer and asks nothing new of anyone. Leaving it out is how a customer stayed debited for a
+	// transfer shown as failed. So it is on unless someone turns it off.
+	@Test
+	void aSecondLegThatWasNeverSentGivesTheFirstBackUnlessToldNotTo() {
+		assertThat(new ServiceConfig().isUnsentSecondLegGiveBackEnabled()).isTrue();
+	}
+
 }
