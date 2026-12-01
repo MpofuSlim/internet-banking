@@ -665,12 +665,25 @@ public class ServiceUtils {
 	 * handling; any other line's waits PENDING for processPendingReversals.
 	 */
 	public static SafTransaction debitReversal(Transaction transaction) {
+		return debitReversal(transaction, false);
+	}
+
+	/**
+	 * The same, for a caller that knows whether a batch entry's money may be handed back
+	 * (service-config.bulk-entry-refund-enabled). Then a BULK line that was funded from the bank's bulk
+	 * disbursement pool gets a row that waits PENDING like any other: it is refunded on its own, by a payout
+	 * of its own amount (BulkEntryRefund), and the basket's debit is never reversed. Every other BULK line's
+	 * row is still written ABORTED.
+	 */
+	public static SafTransaction debitReversal(Transaction transaction, boolean refundBulkEntries) {
 
 		var saf = SafTransaction.builder().transaction(transaction).status(TranStatus.PENDING).build();
 		if (DebitMode.BULK == transaction.getDebitMode()) {
 			saf.setType(SafType.BULK_DEBIT_REVERSAL);
-			saf.setStatus(TranStatus.ABORTED);
-			saf.setResponseDescription("Bulk debit reversals are disabled");
+			if (!refundBulkEntries || !BulkEntryRefund.fundedFromTheBanksPool(transaction)) {
+				saf.setStatus(TranStatus.ABORTED);
+				saf.setResponseDescription("Bulk debit reversals are disabled");
+			}
 		} else {
 			saf.setType(SafType.DEBIT_REVERSAL);
 		}

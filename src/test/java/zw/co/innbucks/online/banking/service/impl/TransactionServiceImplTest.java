@@ -2864,6 +2864,370 @@ class TransactionServiceImplTest {
 		}
 	}
 
+	// One batch entry's share of its batch's single debit, handed back when the entry is known NOT to have been
+	// paid out (BulkEntryRefund). These tests are about WHEN its refund row is written — and when it must not be.
+	// What the bank is then asked for, and that it is asked once, is TransactionProcessorTest's.
+	@Nested
+	@DisplayName("a batch entry that was paid for and not paid out has its refund queued")
+	class BulkEntryRefunds {
+
+		private Transaction bulkEntry(ExtendedType type) {
+			Transaction tx = TestFixtures.transferTransaction();        // paid from bank account 1000000001
+			tx.setExtendedType(type);
+			tx.setStatus(TranStatus.BULK_DEBIT_APPROVED);
+			tx.setDebitMode(DebitMode.BULK);
+			tx.setBatchId("batch-1");
+			tx.setDebitReference("BULK-DEBIT-REF");
+			return tx;
+		}
+
+		private Transaction dispatched(Transaction tx) {
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			return tx;
+		}
+
+		private void entriesMayBeRefundedOn(String... bankAnswers) {
+			when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			lenient().when(serviceConfig.getBulkEntryRefundResponseCodes()).thenReturn(List.of(bankAnswers));
+		}
+
+		private zw.co.innbucks.online.banking.domain.model.SafTransaction queuedRow() {
+			var saf = ArgumentCaptor.forClass(zw.co.innbucks.online.banking.domain.model.SafTransaction.class);
+			verify(safTransactionService, org.mockito.Mockito.times(1)).post(saf.capture());
+			return saf.getValue();
+		}
+
+		private void bankAnswersThePayout(String code) {
+			when(bankClient.postTransaction(any())).thenReturn(TransactionDto.builder().responseCode(code)
+					.responseDescription("Answered " + code).build());
+		}
+
+		// ---- at dispatch: the bank refuses the payout ----
+
+		@Test
+		void aPayoutTheBankRefusesWithAnAnswerOnTheListHasItsRefundQueued() {
+			Transaction tx = dispatched(bulkEntry(ExtendedType.INTERNAL));
+			entriesMayBeRefundedOn("051", "014");
+			bankAnswersThePayout("051");
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("051");
+			var row = queuedRow();
+			assertThat(row.getType()).isEqualTo(zw.co.innbucks.online.banking.domain.enums.SafType.BULK_DEBIT_REVERSAL);
+			assertThat(row.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(row.getTransaction().getId()).isEqualTo(tx.getId());
+		}
+
+		// After an answer that is not on the list — "outcome unknown" above all — the payout may still have
+		// landed. A refund on top of it pays twice, so nothing is queued and the entry stays a person's to check.
+		@Test
+		void anAnswerThatIsNotOnTheListQueuesNothing() {
+			Transaction tx = dispatched(bulkEntry(ExtendedType.INTERNAL));
+			entriesMayBeRefundedOn("051");
+			bankAnswersThePayout("096");
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("096");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void aReplyWithNoCodeQueuesNothing() {
+			Transaction tx = dispatched(bulkEntry(ExtendedType.INTERNAL));
+			entriesMayBeRefundedOn("051");
+			when(bankClient.postTransaction(any())).thenReturn(TransactionDto.builder().build());
+
+			service.processApprovedTransaction(tx);
+
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// Off — as it ships — a refused payout leaves the entry exactly as it always has.
+		@Test
+		void whileEntriesMayNotBeRefundedARefusedPayoutQueuesNothing() {
+			Transaction tx = dispatched(bulkEntry(ExtendedType.INTERNAL));
+			bankAnswersThePayout("051");
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("051");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		@Test
+		void aPayoutThatWentThroughQueuesNothing() {
+			Transaction tx = dispatched(bulkEntry(ExtendedType.INTERNAL));
+			lenient().when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			lenient().when(serviceConfig.getBulkEntryRefundResponseCodes()).thenReturn(List.of("000", "051"));
+			bankAnswersThePayout("000");
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("000");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// A transfer debited on its own was refused its ONLY movement: nothing was taken, nothing is owed.
+		@Test
+		void aTransferDebitedOnItsOwnAndRefusedOwesNothing() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			dispatched(tx);
+			entriesMayBeRefundedOn("051");
+			bankAnswersThePayout("051");
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("051");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// ---- at dispatch: the wallet platform declines a bank-to-wallet entry's credit ----
+		// Its refund is queued as the answer arrives — not left to the failed-transfers job, which looks back two
+		// hours from when the batch was UPLOADED and so never finds an entry of a batch approved later than that.
+
+		private void walletAnswersTheCredit(String code) {
+			when(walletClient.postTransaction(any())).thenReturn(TransactionDto.builder().responseCode(code)
+					.responseDescription("Answered " + code).build());
+		}
+
+		private void walletDeclinesThatAreRefunded(String... walletAnswers) {
+			lenient().when(serviceConfig.getReverseDebitOnlyResponseCodes()).thenReturn(List.of(walletAnswers));
+		}
+
+		@Test
+		void aBankToWalletEntryTheWalletDeclinesHasItsRefundQueuedBeforeTheAnswerIsSaved() {
+			Transaction tx = bulkEntry(ExtendedType.BANK_TO_WALLET);
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			// The failed-transfers job finds a declined credit by its SAVED answer. The refund row has to exist
+			// before that answer is saved, or the job can see the entry without its row and write a second one.
+			var answerSaved = new java.util.concurrent.atomic.AtomicBoolean();
+			var rowWrittenFirst = new java.util.concurrent.atomic.AtomicBoolean();
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(save -> {
+				Transaction saved = save.getArgument(0);
+				if ("051".equals(saved.getCreditResponseCode())) {
+					answerSaved.set(true);
+				}
+				return saved;
+			});
+			when(safTransactionService.post(any())).thenAnswer(row -> {
+				rowWrittenFirst.set(!answerSaved.get());
+				return row.getArgument(0);
+			});
+			when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			walletDeclinesThatAreRefunded("051");
+			walletAnswersTheCredit("051");
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("051");
+			var row = queuedRow();
+			assertThat(row.getType()).isEqualTo(zw.co.innbucks.online.banking.domain.enums.SafType.BULK_DEBIT_REVERSAL);
+			assertThat(row.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(row.getTransaction().getId()).isEqualTo(tx.getId());
+			assertThat(rowWrittenFirst).as("the refund row is written before the wallet's answer is saved").isTrue();
+			assertThat(answerSaved).isTrue();
+			verifyNoInteractions(bankClient);   // a batch entry has no bank debit of its own
+		}
+
+		// The wallet's answer is judged on the list that decides a single bank-to-wallet's refund. After any
+		// other answer the credit may still land, and a refund on top of it pays twice.
+		@Test
+		void aWalletAnswerThatIsNotOnTheListQueuesNothing() {
+			Transaction tx = dispatched(bulkEntry(ExtendedType.BANK_TO_WALLET));
+			lenient().when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			walletDeclinesThatAreRefunded("051");
+			walletAnswersTheCredit("096");
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("096");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// The bank's "not paid" answers are for a payout the BANK refuses. They say nothing about a wallet credit.
+		@Test
+		void theBanksListDoesNotDecideAWalletCredit() {
+			Transaction tx = dispatched(bulkEntry(ExtendedType.BANK_TO_WALLET));
+			lenient().when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			lenient().when(serviceConfig.getBulkEntryRefundResponseCodes()).thenReturn(List.of("051"));
+			walletDeclinesThatAreRefunded("004");
+			walletAnswersTheCredit("051");
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("051");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// Off — as it ships — the dispatch queues nothing, and the failed-transfers job writes the entry off as
+		// it always has.
+		@Test
+		void whileEntriesMayNotBeRefundedADeclinedWalletCreditQueuesNothing() {
+			Transaction tx = dispatched(bulkEntry(ExtendedType.BANK_TO_WALLET));
+			walletDeclinesThatAreRefunded("051");
+			walletAnswersTheCredit("051");
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("051");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// A bank-to-wallet debited on its own is not a batch entry: its debit is reversed, by the
+		// failed-transfers job, exactly as before. Nothing is queued for it from here.
+		@Test
+		void aBankToWalletDebitedOnItsOwnIsStillLeftToTheFailedTransfersJob() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			dispatched(tx);
+			lenient().when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			walletDeclinesThatAreRefunded("051");
+			when(bankClient.postTransaction(any())).thenReturn(TransactionDto.builder().responseCode("000")
+					.upstreamReference("BR-DEBIT-1").build());
+			walletAnswersTheCredit("051");
+
+			assertThat(service.processApprovedTransaction(tx).getResponseCode()).isEqualTo("051");
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// ---- at a hand settle: back office finds a held entry was not paid ----
+
+		private Transaction held(Transaction entry) {
+			entry.setStatus(TranStatus.PROCESSING);
+			entry.setResponseCode("009");
+			entry.setProcessed(java.time.LocalDateTime.now());
+			entry.setReference("BULK-DEBIT-REF");
+			return entry;
+		}
+
+		// The row as the guarded UPDATE left it, which the service reloads.
+		private Transaction settledAs(Transaction held, String code) {
+			Transaction tx = bulkEntry(held.getExtendedType());
+			tx.setId(held.getId());
+			tx.setReference(held.getReference());
+			tx.setDebitResponseCode(held.getDebitResponseCode());
+			tx.setStatus(TranStatus.COMPLETED);
+			tx.setResponseCode(code);
+			return tx;
+		}
+
+		private void loads(Transaction... versions) {
+			var rest = java.util.Arrays.stream(versions).skip(1).map(Optional::of).toArray(Optional[]::new);
+			when(repository.findById(versions[0].getId())).thenReturn(Optional.of(versions[0]), rest);
+		}
+
+		@SuppressWarnings("unchecked")
+		private java.util.Map<String, Object> auditedSettle() {
+			ArgumentCaptor<java.util.Map<String, Object>> details = ArgumentCaptor.forClass(java.util.Map.class);
+			verify(auditEventPublisher).publishSuccess(eq(AuditAction.WALLET_OUTCOME_SETTLED), eq("Transaction"),
+					any(), details.capture());
+			return details.getValue();
+		}
+
+		// The refund row commits WITH the outcome: the entry never reads "failed" without its money on the way back.
+		@Test
+		void aHeldEntrySettledAsNotCarriedOutHasItsRefundWrittenWithTheOutcome() {
+			Transaction tx = held(bulkEntry(ExtendedType.INTERNAL));
+			loads(tx, settledAs(tx, "006"));
+			when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			when(repository.settleHeldSingleLeg(eq(tx.getId()), eq("006"), any(), any(), any())).thenReturn(1);
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED,
+					"Not on the bank statement", true, HeldWalletState.BANK_TRANSFER_UNCONFIRMED);
+
+			var row = queuedRow();
+			assertThat(row.getType()).isEqualTo(zw.co.innbucks.online.banking.domain.enums.SafType.BULK_DEBIT_REVERSAL);
+			assertThat(row.getStatus()).isEqualTo(TranStatus.PENDING);
+			var inOrder = org.mockito.Mockito.inOrder(transactionManager, repository, safTransactionService);
+			inOrder.verify(transactionManager).getTransaction(any());
+			inOrder.verify(repository).settleHeldSingleLeg(any(), any(), any(), any(), any());
+			inOrder.verify(safTransactionService).post(any());
+			inOrder.verify(transactionManager).commit(any());
+			assertThat(result.isBankRefundAutomatic()).isTrue();
+			assertThat(auditedSettle()).containsEntry("refundQueued", true).doesNotContainKey("owedManualRefund");
+			assertThat(AuditSanitizer.sanitize(auditedSettle())).containsEntry("refundQueued", true);
+		}
+
+		// A colleague settled it first: this write lands on nothing, and no refund is queued on the strength of it.
+		@Test
+		void aSettleThatLosesTheRaceQueuesNoRefund() {
+			Transaction tx = held(bulkEntry(ExtendedType.INTERNAL));
+			loads(tx);
+			when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			when(repository.settleHeldSingleLeg(any(), any(), any(), any(), any())).thenReturn(0);
+
+			assertThatThrownBy(() -> service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED,
+					"Not on the bank statement", true, HeldWalletState.BANK_TRANSFER_UNCONFIRMED))
+					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class);
+			verifyNoInteractions(safTransactionService);
+		}
+
+		// An entry confirmed as PAID owes nothing back.
+		@Test
+		void aHeldEntrySettledAsPaidQueuesNoRefund() {
+			Transaction tx = held(bulkEntry(ExtendedType.INTERNAL));
+			loads(tx, settledAs(tx, "000"));
+			lenient().when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			when(repository.settleHeldSingleLeg(eq(tx.getId()), eq("000"), any(), any(), any())).thenReturn(1);
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.PAID,
+					"On the bank statement", true, HeldWalletState.BANK_TRANSFER_UNCONFIRMED);
+
+			assertThat(result.isBankRefundAutomatic()).isFalse();
+			verifyNoInteractions(safTransactionService);
+			assertThat(auditedSettle()).doesNotContainKeys("refundQueued", "owedManualRefund");
+		}
+
+		// A bank-to-wallet entry whose wallet credit back office found was never made. Its row used to be written
+		// off (ABORTED) because reversing a basket's debit unwinds the basket; refunded on its own, it waits.
+		@Test
+		void aBankToWalletEntryDeclinedByHandWaitsForItsOwnRefund() {
+			Transaction tx = held(bulkEntry(ExtendedType.BANK_TO_WALLET));
+			tx.setDebitResponseCode("000");
+			loads(tx, tx, settledAs(tx, "006"));
+			when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			when(repository.settleHeldBankToWallet(eq(tx.getId()), eq("006"), any(), any(), any())).thenReturn(1);
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED,
+					"Not on the wallet platform", true, HeldWalletState.WALLET_CREDIT_UNCONFIRMED);
+
+			var row = queuedRow();
+			assertThat(row.getType()).isEqualTo(zw.co.innbucks.online.banking.domain.enums.SafType.BULK_DEBIT_REVERSAL);
+			assertThat(row.getStatus()).isEqualTo(TranStatus.PENDING);
+			assertThat(result.isBankRefundAutomatic()).isTrue();
+			assertThat(auditedSettle()).containsEntry("refundQueued", true).doesNotContainKey("owedManualRefund");
+		}
+
+		@Test
+		void whileEntriesMayNotBeRefundedThatRowIsWrittenOffAndTheRefundIsOwedByHand() {
+			Transaction tx = held(bulkEntry(ExtendedType.BANK_TO_WALLET));
+			tx.setDebitResponseCode("000");
+			loads(tx, tx, settledAs(tx, "006"));
+			when(repository.settleHeldBankToWallet(eq(tx.getId()), eq("006"), any(), any(), any())).thenReturn(1);
+
+			var result = service.settleHeldWalletLegByHand(tx.getId(), WalletLegVerdict.DECLINED,
+					"Not on the wallet platform", true, HeldWalletState.WALLET_CREDIT_UNCONFIRMED);
+
+			var row = queuedRow();
+			assertThat(row.getStatus()).isEqualTo(TranStatus.ABORTED);
+			assertThat(row.getResponseDescription()).isEqualTo("Bulk debit reversals are disabled");
+			assertThat(result.isBankRefundAutomatic()).isFalse();
+			assertThat(auditedSettle()).containsEntry("owedManualRefund", true).doesNotContainKey("refundQueued");
+		}
+
+		// ---- the queue says beforehand which it will be ----
+
+		@Test
+		void theQueueTellsTheOfficerWhetherABatchEntrysRefundWillBeAutomatic() {
+			Transaction entry = held(bulkEntry(ExtendedType.INTERNAL));
+			Transaction onItsOwn = TestFixtures.transferTransaction();
+			held(onItsOwn);
+			when(serviceConfig.isBulkEntryRefundEnabled()).thenReturn(true);
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			when(repository.findHeldPayments(pageable))
+					.thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(entry, onItsOwn)));
+
+			var rows = service.getHeldWalletTransfers(pageable).getContent();
+
+			assertThat(rows.get(0).isBulkDebit()).isTrue();
+			assertThat(rows.get(0).isBankRefundAutomatic()).isTrue();
+			assertThat(rows.get(1).isBankRefundAutomatic()).isFalse();
+		}
+	}
+
 	@Nested
 	@DisplayName("processApprovedTransaction() — a utility payment the provider has not confirmed is held")
 	class UtilityPaymentHold {

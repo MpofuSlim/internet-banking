@@ -651,6 +651,16 @@ public void sendEmail(String[] destinations, String subject, String message) {
   `ABORTED`**, and the job that would have posted the bulk credit has its `@Scheduled` **commented out**.
   Reversing a basket debit unwinds the whole basket, so a child that fails after it strands its funds in
   the suspense until back office moves them by hand.
+- **One entry of an INTERNAL basket CAN be refunded — ships OFF**
+  (`service-config.bulk-entry-refund-enabled`, `util/BulkEntryRefund`). ⚠️ **Prerequisite:** bankers-realm must
+  accept a payout whose destination is the account the basket was debited from: `TRANSFER` +
+  `BULK_DISBURSEMENT`, `REQUEST`, the basket's debit reference, the entry's amount, the paying account as both
+  `sourceAccount` (as every payout names it) and `destinationAccount`, narration `Refund of unpaid batch
+  entry - <batch reference>`. It must pay it from the same pool the basket's debit funded, and answer `000`
+  only once the paying account is credited. It **should** refuse to pay out of a basket more than that basket's
+  debit put in: payouts of a basket share one reference, so that limit — not the reference — is what stops a
+  repeated refund paying twice. online-banking for its part sends each refund once, and never again after a
+  refusal or an unanswered request. Until a bankers-realm build does this, leave the switch off.
 - **Credit reversal is an unimplemented TODO.** `reverseCreditResponseCodes` is configured but nothing
   acts on it.
 - **ZIPIT reversals are owned by zimswitch-integration**, not by this application.

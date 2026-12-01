@@ -315,6 +315,13 @@ Creates Store-and-Forward (SAF) reversal entries for failed transactions.
 never attempted. Reversing the basket debit would unwind the **whole** basket, so a child that fails
 after the basket debit strands its funds in the suspense until back office moves them by hand.
 
+**This job never queues a batch entry's refund**, whatever `service-config.bulk-entry-refund-enabled` says.
+With that switch on, the refund of a bank-to-wallet entry the wallet declined is queued by the dispatch itself,
+as the answer arrives and before it is saved (`processBankToWallet`) — so this job does not see such an entry
+without its row. It must not write a second one: it has no claim (two schedulers would each write a row), and
+it only looks back two hours from when a batch was uploaded. An entry it does find without a row is written
+`ABORTED` ("The entry's refund was not queued …") with an ERROR.
+
 **SAF Types:**
 - `DEBIT_REVERSAL` — individual debits; the only type that is actually posted upstream
 - `BULK_DEBIT_REVERSAL` — created `ABORTED`; manual intervention
@@ -361,7 +368,15 @@ Processes pending SAF (Store-and-Forward) reversal transactions.
    - ⛔ A `WALLET_TO_BANK` row found while `wallet-debit-reversal-enabled` is **off** (the switch was turned
      off after it was queued) is set `ABORTED` ("Wallet debit reversals are switched off") and logged at
      ERROR: nothing is sent, and the refund is back office's
-   - `BULK_DEBIT_REVERSAL` — set `ABORTED` ("Bulk debit reversals are disabled"); manual intervention
+   - `BULK_DEBIT_REVERSAL` — set `ABORTED` ("Bulk debit reversals are disabled"); manual intervention.
+     With `bulk-entry-refund-enabled` on, an entry of an INTERNAL basket is instead refunded on its own
+     (`refundBulkEntry`): a `BULK_DISBURSEMENT` of its amount from the pool to the paying account, sent
+     **once** — `000` completes it; a refusal, an empty reply or silence ends it `ABORTED` with the reason
+     and an ERROR; only a request that provably never left is tried again. First it reads the entry again
+     (an entry whose outcome is not saved yet makes the row wait), refuses an entry with more than one
+     refund row, and takes the dispatch run's lock (`pending-batch-transactions-poller`) — the refund posts
+     to the same pool row as every payout. Once one refund cannot be put to the bank (no answer, unreachable,
+     or a dispatch run holds the lock), **no more refunds are sent in that run**
 4. If max attempts exceeded: `ABORTED`
 5. Persist **durably** (`put()`, not the lossy async update) — a lost write would leave a claimed row
    stuck in `PROCESSING` and never re-polled
@@ -565,6 +580,10 @@ bulk reversal is disabled end-to-end and consistently:
 A child that fails after the basket debit strands its funds in the relevant suspense until **back office
 moves them by hand** (ZIPIT logs a loud error naming child, batch, amount and source). It never reaches
 this job, because nothing ever leaves a `BULK_DEBIT_REVERSAL` in `INITIATED` for it to find.
+
+**The per-entry refund is not this job.** `BulkEntryRefund` (ships OFF) hands one entry's share back with a
+payout of that entry's amount, run by **Pending Reversals**. It never sends `INTERNAL_BULK_CREDIT`, and it
+leaves this job exactly as it is: unscheduled.
 
 **What it WOULD do if re-enabled** (kept for reference — do not turn it on without redesigning the
 per-entry refund path):

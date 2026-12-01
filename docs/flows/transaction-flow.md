@@ -1112,6 +1112,13 @@ When a transaction leg fails, the system creates a SAF transaction to reverse th
 > suspense** (bulk pool / RTGS suspense / ZimSwitch suspense) until back office moves them by hand. This
 > is why a failed child must still appear in the recon extract — recon is who finds that money, and it
 > cannot find what it is never shown.
+>
+> **The exception, when switched on:** `service-config.bulk-entry-refund-enabled` (ships OFF) hands ONE
+> entry's share back out of the bulk disbursement pool — a payout of that entry's amount to the paying account,
+> never a reversal of the basket's debit. Then a `BULK_DEBIT_REVERSAL` for an entry of an INTERNAL basket is
+> written `PENDING` where the entry is known unpaid (by the dispatch or the settle — never by
+> `processFailedTransactions`) and `processPendingReversals` sends it once. See
+> [batch-payment-flow](batch-payment-flow.md#per-entry-refund-from-the-bulk-disbursement-pool-ships-off).
 
 ### SAF Entity Model
 
@@ -1566,7 +1573,7 @@ Load-bearing invariants — do not "tidy" these away:
 
 Outstanding gaps:
 - ⚠️ Wallet-to-bank credit failure does not yet trigger a debit reversal
-- ⚠️ No per-entry refund from a basket debit (bulk reversals disabled; manual intervention)
+- ⚠️ No per-entry refund from a basket debit (bulk reversals disabled; manual intervention) — except the INTERNAL-basket entry refund, which ships OFF
 - ⚠️ Batch failure tracking does not set the processed timestamp
 
 

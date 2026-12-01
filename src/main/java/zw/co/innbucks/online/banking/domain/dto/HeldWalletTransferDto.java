@@ -64,8 +64,11 @@ public class HeldWalletTransferDto {
 	 */
 	private boolean         walletRefundAutomatic;
 	/**
-	 * Only on the answer to a settle that confirmed a bank-to-wallet's BANK DEBIT and then had its wallet credit
-	 * refused: the bank debit's reversal is queued. False there means the customer is owed a refund by hand.
+	 * Money the BANK holds is given back by itself. On a queue row: this is a batch entry whose share of the
+	 * batch's single debit will be handed back if it is settled as not paid (service-config.bulk-entry-refund-
+	 * enabled). On the answer to a settle: a refund IS on its way — that share, or the bank debit of a
+	 * bank-to-wallet whose wallet credit was refused after the debit was confirmed by hand. False means the
+	 * refund is a person's to make.
 	 */
 	private boolean         bankRefundAutomatic;
 	/**

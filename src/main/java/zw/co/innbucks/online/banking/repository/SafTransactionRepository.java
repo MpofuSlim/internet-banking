@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.domain.enums.SafType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 
@@ -29,5 +30,13 @@ public interface SafTransactionRepository extends JpaCrudRepository<SafTransacti
 	@Transactional
 	@Query("UPDATE SafTransaction s SET s.status = :to WHERE s.id = :id AND s.status = :from")
 	int claimForReversal(@Param("id") String id, @Param("from") TranStatus from, @Param("to") TranStatus to);
+
+	/**
+	 * How many rows of one kind a transaction has, whatever became of them. The table's unique constraint
+	 * leads with {@code deleted}, which is NULL on every live row — and NULLs never collide — so it does NOT
+	 * stop a second row for the same transaction. A caller that must act once per transaction counts first.
+	 */
+	@Query("SELECT COUNT(s) FROM SafTransaction s WHERE s.transaction.id = :transactionId AND s.type = :type")
+	long countByTransactionAndType(@Param("transactionId") String transactionId, @Param("type") SafType type);
 
 }

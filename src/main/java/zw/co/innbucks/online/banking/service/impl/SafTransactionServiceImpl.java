@@ -8,6 +8,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.domain.enums.SafType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.repository.SafTransactionRepository;
@@ -41,6 +42,12 @@ public class SafTransactionServiceImpl extends AbstractJpaCrudService<SafTransac
 	public int claimForReversal(String id, TranStatus from, TranStatus to) {
 
 		return repository.claimForReversal(id, from, to);
+	}
+
+	@Override
+	public long countFor(String transactionId, SafType type) {
+
+		return repository.countByTransactionAndType(transactionId, type);
 	}
 
 	@Override

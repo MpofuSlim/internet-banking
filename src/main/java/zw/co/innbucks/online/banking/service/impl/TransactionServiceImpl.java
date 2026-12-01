@@ -104,6 +104,7 @@ import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.BulkEntryRefund;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.SingleLegOutcome;
 import zw.co.innbucks.online.banking.util.UtilityPaymentOutcome;
@@ -1742,6 +1743,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					checkingAutomatically(line));
 			// What answering "the bank account was not credited" will do, so the screen can say it first.
 			row.setWalletRefundAutomatic(refundsWalletDebit(line, null));
+			// And what answering "not paid" will do for a batch entry: its share of the basket's debit is handed
+			// back by itself, or is back office's to move by hand.
+			row.setBankRefundAutomatic(refundsBulkEntry(line));
 			return row;
 		});
 	}
@@ -2004,9 +2008,23 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var declinedTransfer = !stillHeld && WalletLegVerdict.DECLINED == verdict
 				&& (HeldWalletState.BANK_TRANSFER_UNCONFIRMED == state || HeldWalletState.WALLET_TRANSFER_UNCONFIRMED == state);
 		if (declinedTransfer && DebitMode.BULK == settled.getDebitMode()) {
-			details.put("owedManualRefund", true);
-			log.error("Transfer {} ({}): a batch line paid from the batch's single debit was settled as not carried "
-					+ "out — the customer is owed a manual refund of it", settled.getId(), settled.getReference());
+			// ... which is handed back from the pool when entries may be refunded one by one (the row was written
+			// with the outcome, in settleHeldSingleLegByHand), and is owed by hand when they may not.
+			var entryRefundQueued = refundsBulkEntry(settled);
+			details.put(entryRefundQueued ? "refundQueued" : "owedManualRefund", true);
+			bankRefundQueued = bankRefundQueued || entryRefundQueued;
+			if (!entryRefundQueued) {
+				log.error("Transfer {} ({}): a batch line paid from the batch's single debit was settled as not "
+						+ "carried out — the customer is owed a manual refund of it", settled.getId(), settled.getReference());
+			}
+		}
+		// The same for a batch entry that was a bank-to-wallet credit: declined, its share of the basket's debit
+		// is still in the bank's pool.
+		if (!stillHeld && HeldWalletState.WALLET_CREDIT_UNCONFIRMED == state && WalletLegVerdict.DECLINED == verdict
+				&& DebitMode.BULK == settled.getDebitMode()) {
+			var entryRefundQueued = refundsBulkEntry(settled);
+			details.put(entryRefundQueued ? "refundQueued" : "owedManualRefund", true);
+			bankRefundQueued = bankRefundQueued || entryRefundQueued;
 		}
 		// A standing order advanced past this occurrence when it was held (a retry would have paid twice). Now
 		// that it is known NOT to have been paid, nothing pays it again: say so where someone will see it.
@@ -2105,7 +2123,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			Integer result = transactionTemplate.execute(status -> {
 				int rows = repository.settleHeldBankToWallet(line.getId(), code, text, ref, LocalDateTime.now());
 				if (rows == 1) {
-					safTransactionService.post(debitReversal(line));
+					// a batch entry's row waits PENDING when entries may be refunded one by one (BulkEntryRefund)
+					safTransactionService.post(debitReversal(line, serviceConfig.isBulkEntryRefundEnabled()));
 				}
 				return rows;
 			});
@@ -2258,10 +2277,25 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				&& systemSettingService.isRtgsNotificationsEnabled()
 				? NotificationStatus.PENDING : NotificationStatus.NOT_REQUIRED;
 
-		if (repository.settleHeldSingleLeg(transfer.getId(),
-				paid ? ResponseCodes.TRAN_SUCCESS : ResponseCodes.TRAN_PROCESSING_ERROR,
-				paid ? WALLET_LEG_PAID_DESCRIPTION : TRANSFER_FAILED_DESCRIPTION, notification,
-				LocalDateTime.now()) == 0) {
+		var code = paid ? ResponseCodes.TRAN_SUCCESS : ResponseCodes.TRAN_PROCESSING_ERROR;
+		var text = paid ? WALLET_LEG_PAID_DESCRIPTION : TRANSFER_FAILED_DESCRIPTION;
+		int written;
+		if (!paid && refundsBulkEntry(transfer)) {
+			// A batch entry, paid for by its basket's debit and now known NOT to have been paid out: its refund
+			// row commits WITH the outcome, so the money is on its way back the moment the entry reads failed.
+			Integer rows = transactionTemplate.execute(status -> {
+				int settledRows = repository.settleHeldSingleLeg(transfer.getId(), code, text, notification,
+						LocalDateTime.now());
+				if (settledRows == 1) {
+					safTransactionService.post(BulkEntryRefund.pending(transfer));
+				}
+				return settledRows;
+			});
+			written = rows == null ? 0 : rows;
+		} else {
+			written = repository.settleHeldSingleLeg(transfer.getId(), code, text, notification, LocalDateTime.now());
+		}
+		if (written == 0) {
 			return notHeld(transfer.getId());
 		}
 		var settled = repository.findById(transfer.getId()).orElseThrow();
@@ -2382,6 +2416,60 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				&& ExtendedType.WALLET_TO_BANK == line.getExtendedType()
 				&& DebitMode.BULK != line.getDebitMode()
 				&& (bankAnswer == null || serviceConfig.getReverseWalletDebitResponseCodes().contains(bankAnswer));
+	}
+
+	/**
+	 * May a batch entry's share of its basket's single debit be handed back by itself, once the entry is known
+	 * not to have been paid? Only while service-config.bulk-entry-refund-enabled is on (it ships off: the bank
+	 * must accept a payout to the paying account), and only for an entry whose money IS in the bank's bulk
+	 * disbursement pool (BulkEntryRefund.fundedFromTheBanksPool). The one place that decides it, for the dispatch,
+	 * the hand settle, the queue's wording and the audit record alike.
+	 */
+	private boolean refundsBulkEntry(Transaction entry) {
+		return serviceConfig.isBulkEntryRefundEnabled() && BulkEntryRefund.fundedFromTheBanksPool(entry);
+	}
+
+	/**
+	 * Did the BANK refuse this batch entry's payout with an answer that means it was not paid? Only an internal
+	 * transfer is paid out by the bank — a bank-to-wallet entry's credit is the wallet platform's, and its refund
+	 * follows the wallet's answer, on that answer's own list (refundsDeclinedBulkCredit) — and only an answer
+	 * listed in service-config.bulk-entry-refund-response-codes counts: after any other (096, a 009 of the bank's
+	 * own, no code at all) the payout may still have landed, and a refund on top of it pays twice.
+	 */
+	private boolean refundsRefusedBulkPayout(Transaction entry, String bankAnswer) {
+		return ExtendedType.INTERNAL == entry.getExtendedType()
+				&& refundsBulkEntry(entry)
+				&& StringUtils.hasText(bankAnswer)
+				&& serviceConfig.getBulkEntryRefundResponseCodes().contains(bankAnswer);
+	}
+
+	/**
+	 * Did the WALLET platform decline this batch entry's credit with an answer that means it was not credited?
+	 * The same list that decides a single bank-to-wallet's refund (service-config.reverse-debit-only-response-codes):
+	 * after any other answer, or none, the credit may still land, and a refund on top of it pays twice.
+	 */
+	private boolean refundsDeclinedBulkCredit(Transaction entry, String walletAnswer) {
+		return ExtendedType.BANK_TO_WALLET == entry.getExtendedType()
+				&& refundsBulkEntry(entry)
+				&& StringUtils.hasText(walletAnswer)
+				&& serviceConfig.getReverseDebitOnlyResponseCodes().contains(walletAnswer);
+	}
+
+	/**
+	 * Queues a batch entry's refund at dispatch, where the entry's outcome is still being written and cannot
+	 * share a transaction with it — the row therefore exists a beat before the entry reads as failed, and
+	 * TransactionProcessor.refundBulkEntry waits for that. This is the ONLY place a dispatch queues one: an entry
+	 * must never come by two rows. If the row cannot be written the refund falls to back office, loudly.
+	 */
+	private void queueBulkEntryRefund(Transaction entry, String why) {
+		try {
+			safTransactionService.post(BulkEntryRefund.pending(entry));
+			log.info("Batch entry {} of batch {}: {} — its refund from the batch's debit is queued", entry.getId(),
+					entry.getBatchId(), why);
+		} catch (Exception e) {
+			log.error("Batch entry {} of batch {}: {}, and its refund could not be queued — the customer is owed a "
+					+ "manual refund of it", entry.getId(), entry.getBatchId(), why, e);
+		}
 	}
 
 	/**
@@ -2844,6 +2932,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			persistedTransaction.setCreditResponseCode(creditResponse.getResponseCode());
 			persistedTransaction.setCreditResponseDescription(creditResponse.getResponseDescription());
 			persistedTransaction.setCreditReference(creditResponse.getUpstreamReference());
+			if (!isSuccessful(creditResponse)
+					&& refundsDeclinedBulkCredit(persistedTransaction, creditResponse.getResponseCode())) {
+				// A batch entry, paid for when its basket was debited, whose credit the wallet platform has
+				// declined: its share is handed back (BulkEntryRefund). Queued HERE, as the answer arrives, and
+				// not left to the failed-transfers job: that looks back two hours from when a batch was
+				// UPLOADED, and one approved later than that would never be found. And queued BEFORE the answer
+				// is saved (the finally below): that job finds a declined credit by its saved answer, so it can
+				// never see this entry without its row and write a second one.
+				queueBulkEntryRefund(persistedTransaction, "the wallet platform declined its credit ("
+						+ creditResponse.getResponseCode() + ")");
+			}
 			return creditResponse;
 
 		} catch (Exception e) {
@@ -3321,6 +3420,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				}
 
 				sendTransactionConfirmation(tran);
+			} else if (refundsRefusedBulkPayout(tran, tranResponse.getResponseCode())) {
+				// A batch entry was paid for when its basket was debited, and the bank has now REFUSED to pay it
+				// out, with an answer that means it was not paid. Its share is handed back (BulkEntryRefund) —
+				// queued here, as the refusal is known, and before the entry's own outcome is saved: a refund row
+				// with no outcome yet is harmless, an outcome with no refund is money left in the pool.
+				queueBulkEntryRefund(tran, "the bank refused its payout (" + tranResponse.getResponseCode() + ")");
 			}
 
 		} catch (Exception e) {

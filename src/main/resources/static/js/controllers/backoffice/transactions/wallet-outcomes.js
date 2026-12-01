@@ -13,8 +13,13 @@ const transferPaidEffect = (row) => row.extendedType === 'RTGS'
 
 // A batch line paid from the batch's single debit was paid for — into the bank's pool — whether or not the
 // bank then paid it out. Telling an officer "nothing moved" about it would leave that money where it is.
+// The server says (row.bankRefundAutomatic) whether such a line's share of the batch debit is handed back by
+// itself; telling an officer "by hand" about a refund that is already on its way is how one gets made twice.
+const batchLineRefund = (row) => row.bankRefundAutomatic
+    ? 'It was paid from a batch debit, so its share of that debit will be refunded to the paying account automatically.'
+    : 'It was paid from a batch debit, so the customer is owed a refund of this line, which must be made by hand.';
 const transferDeclinedEffect = (row) => row.bulkDebit
-    ? 'The transfer will be marked failed. It was paid from a batch debit, so the customer is owed a refund of this line, which must be made by hand.'
+    ? 'The transfer will be marked failed. ' + batchLineRefund(row)
     : 'The transfer will be marked failed. Nothing moved, so there is nothing to refund.';
 
 // What the officer checks, and what each answer does, per held state. Keys are HeldWalletState names.
@@ -37,7 +42,7 @@ const SETTLE_WORDING = {
         declined: {
             label: 'The wallet was not credited',
             effect: (row) => row.bulkDebit
-                ? 'The transfer will be marked failed. It was paid from a batch debit, so the bank debit must be refunded by hand.'
+                ? 'The transfer will be marked failed. ' + batchLineRefund(row)
                 : 'The transfer will be marked failed and the bank debit will be refunded automatically.'
         }
     },

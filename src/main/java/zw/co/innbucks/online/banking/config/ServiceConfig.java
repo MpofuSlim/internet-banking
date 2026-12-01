@@ -108,6 +108,17 @@ public class ServiceConfig {
 	// not have finished. It must be longer than the money rails' Feign read timeout (90 s). "It went through"
 	// is an observation and never waits.
 	private int          heldDeclineGraceSeconds            = 180;
+	// Handing back the money of a batch entry that was paid for by the batch's single debit and then not paid
+	// out (BulkEntryRefund). Ships OFF: the refund is a payout from the bank's bulk disbursement pool to the
+	// paying account, and bankers-realm has to accept one. While it is off nothing changes — such an entry's
+	// money stays in the pool until back office moves it by hand. Switched off again later, anything already
+	// queued is aborted for back office rather than sent.
+	private boolean      bulkEntryRefundEnabled             = false;
+	// Which answers FROM THE BANK to an entry's payout mean "definitely not paid", and so hand its money back.
+	// Empty means none. As with every such list, an ambiguous answer (096, a 009 of the bank's own) must never
+	// be on it: after one the payout may still have landed, and a refund on top of it pays twice. An ArrayList
+	// because it is asked about replies that carry no code at all.
+	private List<String> bulkEntryRefundResponseCodes       = new ArrayList<>();
 	// Giving a wallet-to-bank's WALLET debit back once its bank credit is known not to have happened
 	// (TransactionServiceImpl.refundsWalletDebit, TransactionProcessor.reverseWalletDebit). Ships OFF: it posts a
 	// REVERSAL of the withdrawal to the wallet platform, and that platform has to support one first. While it is
