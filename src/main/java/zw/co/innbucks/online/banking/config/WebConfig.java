@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -9,12 +10,14 @@ import zw.co.innbucks.online.banking.security.interceptor.LoginRedirectIntercept
 import zw.co.innbucks.online.banking.security.interceptor.MultiFactorAuthInterceptor;
 import zw.co.innbucks.online.banking.security.interceptor.TermsAcceptanceInterceptor;
 import zw.co.innbucks.online.banking.service.ProfileSwitchService;
+import zw.co.innbucks.online.banking.web.PageDataInterceptor;
 
 @Configuration
 @RequiredArgsConstructor
 public class WebConfig implements WebMvcConfigurer {
 
 	private final ProfileSwitchService profileSwitchService;
+	private final ObjectMapper         objectMapper;
 
 	@Override
 	public void addInterceptors(InterceptorRegistry registry) {
@@ -47,5 +50,11 @@ public class WebConfig implements WebMvcConfigurer {
 				.excludePathPatterns("/", "/error", "/error/**", "/auth/**", "/api/auth/**",
 						"/api/multi-factor-auth/**", "/actuator/**",
 						"/api/user/acceptTerms", "/css/**", "/js/**", "/img/**", "/svg/**", "/vendor/**");
+
+		// A staff page asked for as JSON answers with its data instead of the page (the admin portal reads them
+		// this way). Last, so every gate above has already let the request through; staff pages only.
+		registry.addInterceptor(new PageDataInterceptor(objectMapper))
+				.order(5)
+				.addPathPatterns("/", "/back-office/**", "/admin/**", "/user/profile", "/exchange-rates", "/support");
 	}
 }
