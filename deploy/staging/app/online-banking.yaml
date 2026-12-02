@@ -1,0 +1,130 @@
+# online-banking on the staging box (staff only, every upstream a stand-in).
+#
+# Passed as --spring.config.location, which REPLACES the jar's own application.yaml: that file imports
+# "configserver:", which does not exist here. Everything the app needs is in this one file; the two
+# secrets come from the environment (.env on the box). Property names and defaults are in
+# docs/guides/configuration.md.
+
+spring:
+  application:
+    name: online-banking
+  cloud:
+    config:
+      enabled: false
+      discovery:
+        enabled: false
+      import-check:
+        enabled: false
+      fail-fast: false
+    bootstrap:
+      enabled: false
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 10000
+            read-timeout: 60000
+          # The two money services are waited on for 90 seconds, longer than their own worst case,
+          # so their answer is never missed.
+          veengu-integration:
+            connect-timeout: 10000
+            read-timeout: 90000
+          bankers-realm-integration:
+            connect-timeout: 10000
+            read-timeout: 90000
+    # The seven upstream services, found by NAME with no Eureka. All are the stand-ins, which share
+    # this container's network. To use a real service instead, change that name's address only.
+    discovery:
+      client:
+        simple:
+          instances:
+            bankers-realm-integration:    # core banking        POST /api/transactions
+              - uri: http://127.0.0.1:9001
+            veengu-integration:           # wallet              POST /api/transactions
+              - uri: http://127.0.0.1:9002
+            zimswitch-integration:        # ZIPIT               POST /api/transactions
+              - uri: http://127.0.0.1:9003
+            utility-aggregator:           # airtime, ZIMRA      POST /api/transactions
+              - uri: http://127.0.0.1:9004
+            trustlink-integration:        # RTGS, SWIFT messages, holidays
+              - uri: http://127.0.0.1:9005
+            messenger-interface:          # SMS                 POST /api/notifications
+              - uri: http://127.0.0.1:9006
+            auth-profile-interface:       # banks, exchange rates
+              - uri: http://127.0.0.1:9007
+  datasource:
+    url: jdbc:postgresql://postgres:5432/online_banking
+    username: online_banking
+    password: ${OB_DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      # A fresh database whose tables come from the entities, as v1's did.
+      ddl-auto: update
+    show-sql: false
+  mail:
+    # The mail catcher (Mailpit): takes everything, delivers nothing onward.
+    host: mail
+    port: 1025
+    properties:
+      mail:
+        smtp:
+          localhost: localhost
+
+server:
+  port: 7095
+  # nginx terminates HTTPS and says so in X-Forwarded-Proto; without this the app would build
+  # http:// redirects and session cookies without the Secure flag.
+  forward-headers-strategy: native
+  servlet:
+    session:
+      timeout: 30m
+
+management:
+  server:
+    port: 6095
+
+eureka:
+  client:
+    enabled: false
+    register-with-eureka: false
+    fetch-registry: false
+
+# Without this NO scheduled job runs (batches, RTGS notices, standing orders, give-backs).
+app:
+  scheduling:
+    enabled: true
+
+service-config:
+  app-base-url: "https://ib-admin-staging.innbucks.co.zw/"
+  # The admin portal's backend: only back-office staff can sign in.
+  staff-only: true
+  # Only read when the database has no back-office participant yet: creates the first admin.
+  default-admin-password: ${OB_ADMIN_PASSWORD}
+  # Sign-in codes are NEVER written to the log here; they arrive in the mail catcher.
+  log-clear-token: false
+  # Cloudflare, then nginx on this box, which overwrites CF-Connecting-IP and X-Forwarded-For with
+  # the address it has verified.
+  behind-cloud-flare: true
+  behind-reverse-proxy: true
+  # The same settings as the local run against the stand-ins (online-banking-local.yaml): the
+  # give-backs that ship OFF are on, because the stand-ins accept them, and the response-code lists
+  # are the stand-ins' definite refusals. None of these are production values.
+  wallet-outcome-enquiry-enabled: true
+  unanswered-transfer-hold-enabled: true
+  held-decline-grace-seconds: 180
+  unsent-second-leg-give-back-enabled: true
+  bulk-entry-refund-enabled: true
+  bulk-entry-refund-response-codes: ["006", "012", "014", "030"]
+  wallet-debit-reversal-enabled: true
+  reverse-wallet-debit-response-codes: ["006", "012", "014", "030"]
+  reverse-debit-only-response-codes: ["006", "012", "014", "030"]
+  reverse-credit-response-codes: []
+  reversal-final-response-codes: ["025", "094"]
+  audit-fallback-file: /app/data/logs/audit-fallback.jsonl
+
+attachments:
+  fs:
+    root: /app/data/blobs
+  upload:
+    root: /app/data/uploads

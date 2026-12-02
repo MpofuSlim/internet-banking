@@ -1,0 +1,85 @@
+# Staging: the admin portal's backend on cbs-staging
+
+online-banking runs here as the backend for the new admin portal frontend, at
+**https://ib-admin-staging.innbucks.co.zw**. It is staff-only (`service-config.staff-only: true`).
+
+**No real money moves.** Every upstream (bank, wallet, ZIPIT, utilities, RTGS, SMS, banks and
+rates) is a stand-in from `online-banking-stand-ins`. The stand-ins keep their books in memory and
+start again from their seed whenever their container restarts.
+
+## What runs where
+
+The box is `innbucks-cbs-staging` (Amazon Linux, Docker). It also runs Fineract and the middleware,
+and this stack leaves them alone. The stack is in `~/internet-banking` and its Compose project is
+named `internet-banking`.
+
+| Container | What it is | Reachable from |
+|---|---|---|
+| `app` | online-banking, built from the commit in `VERSION` | nginx, through `127.0.0.1:17095` |
+| `stand-ins` | the seven upstream stand-ins | the app only (they share one network) |
+| `postgres` | the app's own database, volume `pgdata` | the stack only |
+| `mail` | Mailpit: catches every email and sends nothing on | `/mailpit/` on the site |
+
+nginx (`/etc/nginx/conf.d/ib-admin-staging.conf`, a copy of `nginx/` here) ends HTTPS and lets
+through only the addresses in `/etc/nginx/ib-admin-staging/allow.conf`. Everyone else gets 403.
+Cloudflare proxies the name; the visitor's own address is read from Cloudflare's header only when
+the connection comes from Cloudflare.
+
+## Deploy or update
+
+From a clean checkout of the commit to ship (normally `main`), on the machine that has the in-house
+core in its Maven repository:
+
+```bash
+STAND_INS_JAR=../online-banking-stand-ins/target/online-banking-stand-ins-0.1.0-SNAPSHOT.jar sh deploy/staging/deploy.sh
+```
+
+It builds the jar, uploads it with this folder, and runs `box.sh up` on the box. `box.sh` makes the
+secrets the first time, rebuilds the images, restarts what changed, and waits for the app to report
+UP. The first time only, it also switches the audit trail on and gives the seeded admin an email
+address the mail catcher accepts.
+
+## Signing in
+
+- Username `admin.OnlineBanking`. The password is `OB_ADMIN_PASSWORD` in `~/internet-banking/.env`
+  on the box. Nothing prints it, so read it there.
+- The sign-in code arrives by email. Open `https://ib-admin-staging.innbucks.co.zw/mailpit/` as user
+  `staff` with `MAILPIT_UI_PASSWORD` from the same file.
+- On a fresh database, the first sign-in asks the admin to accept the terms before any page opens.
+- Make each person their own user (Users screen). Their welcome link arrives in the mail catcher.
+
+## Allow an address
+
+```bash
+ssh innbucks-cbs-staging
+echo 'allow 203.0.113.7;   # who, why' | sudo tee -a /etc/nginx/ib-admin-staging/allow.conf
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+## Everyday commands (on the box, in ~/internet-banking)
+
+```bash
+docker compose ps
+docker compose logs --tail 200 app
+docker compose restart app            # restart the app only
+docker compose restart stand-ins app  # the app shares the stand-ins' network, so restart both
+```
+
+## Roll back
+
+Each deploy tags the app image with its commit. To run an earlier one that is still on the box:
+
+```bash
+cd ~/internet-banking && docker images internet-banking/online-banking
+APP_TAG=<earlier commit> STAND_INS_TAG=$(sha256sum stand-ins/online-banking-stand-ins.jar | cut -c1-12) docker compose up -d --no-build app
+```
+
+Or check out the earlier commit here and run `deploy.sh` again. The database is never rolled back.
+
+## Start again from an empty database
+
+This deletes all of staging's data:
+
+```bash
+cd ~/internet-banking && docker compose down -v && rm -f .first-start-done && sh box.sh up
+```
