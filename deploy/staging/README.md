@@ -20,10 +20,33 @@ named `internet-banking`.
 | `postgres` | the app's own database, volume `pgdata` | the stack only |
 | `mail` | Mailpit: catches every email and sends nothing on | `/mailpit/` on the site |
 
-nginx (`/etc/nginx/conf.d/ib-admin-staging.conf`, a copy of `nginx/` here) ends HTTPS and lets
-through only the addresses in `/etc/nginx/ib-admin-staging/allow.conf`. Everyone else gets 403.
-Cloudflare proxies the name; the visitor's own address is read from Cloudflare's header only when
-the connection comes from Cloudflare.
+nginx (`/etc/nginx/conf.d/ib-admin-staging.conf`, a copy of `nginx/` here) ends HTTPS. A request
+reaches the app only if it comes from an address in `/etc/nginx/ib-admin-staging/allow.conf` OR
+carries the gateway key in the `X-IB-Gateway-Key` header. Everything else gets 403. Cloudflare
+proxies the name; the visitor's own address is read from Cloudflare's header only when the
+connection comes from Cloudflare. The mail catcher's inbox (`/mailpit/`) is guarded by its own
+password instead, because whoever signs in through the frontend needs their code.
+
+## The admin frontend (Vercel) and the gateway key
+
+The admin frontend runs on Vercel, whose servers have no fixed addresses, so they cannot be put on
+the address list. Instead, the frontend's SERVER sends the gateway key on every call to this
+backend:
+
+```
+X-IB-Gateway-Key: <the key>
+```
+
+- Keep it in a server-only Vercel environment variable (never `NEXT_PUBLIC_...`). A key in browser
+  code is public, and the backend would then be open to everyone.
+- The key lives on the box in `/etc/nginx/ib-admin-staging/gateway-key.conf` (root only). Read it
+  there and pass it on privately: `sudo grep -o '"[0-9a-f]*"' /etc/nginx/ib-admin-staging/gateway-key.conf`
+- nginx removes the header before the app; the app never sees it.
+- To change it, put a new 32-character value in that file (`openssl rand -hex 16`; longer values
+  overflow nginx's default map size), then `sudo nginx -t && sudo systemctl reload nginx`, and update
+  Vercel.
+- Calls the browser makes straight to this backend can't carry the key. They get through only from
+  a listed address.
 
 ## The certificate
 
@@ -73,9 +96,11 @@ prints only PASS or FAIL lines. Signing in ends any other session the admin has 
 
 ## Allow an address
 
+For a person opening the backend directly (not through the frontend):
+
 ```bash
 ssh innbucks-cbs-staging
-echo 'allow 203.0.113.7;   # who, why' | sudo tee -a /etc/nginx/ib-admin-staging/allow.conf
+echo '203.0.113.7 1;   # who, why' | sudo tee -a /etc/nginx/ib-admin-staging/allow.conf
 sudo nginx -t && sudo systemctl reload nginx
 ```
 

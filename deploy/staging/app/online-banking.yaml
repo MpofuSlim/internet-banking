@@ -79,6 +79,9 @@ server:
   servlet:
     session:
       timeout: 30m
+      # Left unset, the session cookie goes out without HttpOnly. No page script reads it.
+      cookie:
+        http-only: true
 
 management:
   server:
