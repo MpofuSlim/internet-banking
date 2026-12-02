@@ -33,7 +33,11 @@ export APP_TAG STAND_INS_TAG
 APP_TAG=$(cat VERSION)
 STAND_INS_TAG=$(sha256sum stand-ins/online-banking-stand-ins.jar | cut -c1-12)
 
-docker compose up -d --build --remove-orphans
+# Built with plain "docker build": this Compose (v5) builds only with buildx 0.17 or later, and the
+# box has 0.12, which the other stacks here rely on. Compose then only runs the images.
+docker build -q -t "internet-banking/online-banking:$APP_TAG" app
+docker build -q -t "internet-banking/stand-ins:$STAND_INS_TAG" stand-ins
+docker compose up -d --no-build --remove-orphans
 
 echo "Waiting for the app to report UP ..."
 i=0
