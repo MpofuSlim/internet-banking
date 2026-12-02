@@ -135,11 +135,33 @@ with forwarding off.
 A person's sign-in codes go to the email on their own user, so each person needs their own user. The
 app allows one session per user, so two people sharing a user keep signing each other out.
 
+## Staff on staging (as of 2 December 2026)
+
+| Username | Email (sign-in codes) | Rights |
+|---|---|---|
+| `admin.OnlineBanking` | tmpofu@innbucks.co.zw | `ROLE_ADMIN` (the seeded first admin) |
+| `snyanyiwa` | snyanyiwa@innbucks.co.zw | `ROLE_ADMIN`, granted by hand (below) |
+
+Both passwords were set through the app's own calls: the welcome-link call for `snyanyiwa`, and the
+change-password call for the admin. `.env`'s `OB_ADMIN_PASSWORD` was kept in step, so `check.py` still
+works. The app gives `ROLE_ADMIN` only to the first admin it seeds. The Users screen can only assign
+roles, and no role carries it. So the second admin got it with one database row, which the audit
+trail does not record. Do this on staging only:
+
+```sql
+INSERT INTO user_permissions (user_id, permissions_id)
+SELECT u.id, p.id FROM users u, permissions p
+WHERE u.email = '<their email>' AND p.name = 'ROLE_ADMIN';
+```
+
+Restart the app afterwards (`docker compose restart app`), because it caches users.
+
 ## Check it
 
 On the box, `cd ~/internet-banking && python3 check.py` signs in as the admin straight to the app,
 reads the code from the mail catcher, checks the session and the home page, and signs out. It
-prints only PASS or FAIL lines. Signing in ends any other session the admin has open.
+prints only PASS or FAIL lines. Signing in ends any other session the admin has open. Set
+`IB_USERNAME` and `IB_PASSWORD` to sign in as someone else; their code goes to their own email.
 
 ## Allow an address
 

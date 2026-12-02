@@ -8,6 +8,9 @@ and nginx, with the gateway key taken from IB_GATEWAY_KEY:
 
     IB_GATEWAY_KEY=... python3 check.py https://dtx-staging.innbucks.co.zw/ib-admin
 
+It signs in as admin.OnlineBanking with OB_ADMIN_PASSWORD from .env, or as IB_USERNAME with
+IB_PASSWORD when both are set. The code goes to that user's own email address.
+
 Prints statuses only: never the password, the code or the session. Signing in ends any other session
 the admin has open, because the app allows one per user.
 """
@@ -94,7 +97,9 @@ def step(name, ok, detail=""):
 
 status, _, page = call("/auth/login")
 step("sign-in page", status == 200)
-form = urllib.parse.urlencode({"username": "admin.OnlineBanking", "password": SECRETS["OB_ADMIN_PASSWORD"],
+USERNAME = os.environ.get("IB_USERNAME") or "admin.OnlineBanking"
+PASSWORD = os.environ.get("IB_PASSWORD") if os.environ.get("IB_USERNAME") else SECRETS["OB_ADMIN_PASSWORD"]
+form = urllib.parse.urlencode({"username": USERNAME, "password": PASSWORD,
                                "_csrf": attr(page, "input", "name", "_csrf", "value")}).encode()
 status, headers, _ = call("/auth/login", form)
 step("password accepted", status == 302 and (headers.get("Location") or "").endswith("/auth/multi-factor-auth"),
