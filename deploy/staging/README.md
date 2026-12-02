@@ -48,6 +48,12 @@ address the mail catcher accepts.
 - On a fresh database, the first sign-in asks the admin to accept the terms before any page opens.
 - Make each person their own user (Users screen). Their welcome link arrives in the mail catcher.
 
+## Check it
+
+On the box, `cd ~/internet-banking && python3 check.py` signs in as the admin straight to the app,
+reads the code from the mail catcher, checks the session and the home page, and signs out. It
+prints only PASS or FAIL lines. Signing in ends any other session the admin has open.
+
 ## Allow an address
 
 ```bash

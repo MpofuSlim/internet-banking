@@ -25,7 +25,7 @@ echo "Building online-banking at $SHA ..."
 BUNDLE="$(mktemp -d)"
 trap 'rm -rf "$BUNDLE"' EXIT
 mkdir -p "$BUNDLE/app" "$BUNDLE/stand-ins" "$BUNDLE/db/init" "$BUNDLE/db/after-first-start" "$BUNDLE/nginx"
-cp "$HERE/docker-compose.yml" "$HERE/box.sh" "$HERE/README.md" "$BUNDLE/"
+cp "$HERE/docker-compose.yml" "$HERE/box.sh" "$HERE/check.py" "$HERE/README.md" "$BUNDLE/"
 cp "$HERE/app/Dockerfile" "$HERE/app/online-banking.yaml" "$BUNDLE/app/"
 cp "$HERE/stand-ins/Dockerfile" "$BUNDLE/stand-ins/"
 cp "$HERE/nginx/ib-admin-staging.conf" "$BUNDLE/nginx/"
