@@ -25,6 +25,23 @@ through only the addresses in `/etc/nginx/ib-admin-staging/allow.conf`. Everyone
 Cloudflare proxies the name; the visitor's own address is read from Cloudflare's header only when
 the connection comes from Cloudflare.
 
+## The certificate
+
+nginx's site file in this folder expects a Let's Encrypt certificate, issued the way cbs-staging's
+was (certbot's Cloudflare DNS check, using the token in `/home/ec2-user/.secrets/cloudflare.ini`).
+On 2 December 2026 Cloudflare refused that token as invalid (cbs-staging's own certificate expired on
+22 October 2026, and the box has no renewal timer). Until that is fixed, the box runs this site with
+a temporary self-signed certificate from `/etc/nginx/ib-admin-staging/` (60 days). Cloudflare
+accepts that only if the zone's SSL mode is Full, not Full (strict).
+
+Once the token is valid again:
+
+```bash
+sudo certbot certonly --dns-cloudflare --dns-cloudflare-credentials /home/ec2-user/.secrets/cloudflare.ini -d ib-admin-staging.innbucks.co.zw
+sudo cp ~/internet-banking/nginx/ib-admin-staging.conf /etc/nginx/conf.d/ib-admin-staging.conf
+sudo nginx -t && sudo systemctl reload nginx
+```
+
 ## Deploy or update
 
 From a clean checkout of the commit to ship (normally `main`), on the machine that has the in-house
