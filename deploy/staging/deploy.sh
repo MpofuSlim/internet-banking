@@ -28,7 +28,7 @@ mkdir -p "$BUNDLE/app" "$BUNDLE/stand-ins" "$BUNDLE/db/init" "$BUNDLE/db/after-f
 cp "$HERE/docker-compose.yml" "$HERE/box.sh" "$HERE/check.py" "$HERE/README.md" "$BUNDLE/"
 cp "$HERE/app/Dockerfile" "$HERE/app/online-banking.yaml" "$BUNDLE/app/"
 cp "$HERE/stand-ins/Dockerfile" "$BUNDLE/stand-ins/"
-cp "$HERE/nginx/ib-admin-staging.conf" "$BUNDLE/nginx/"
+cp "$HERE"/nginx/*.conf "$BUNDLE/nginx/"
 cp "$HERE"/db/after-first-start/*.sql "$BUNDLE/db/after-first-start/"
 cp "$REPO/target/online-banking.jar" "$BUNDLE/app/"
 cp "$STAND_INS_JAR" "$BUNDLE/stand-ins/online-banking-stand-ins.jar"
