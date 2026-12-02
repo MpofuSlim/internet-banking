@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Checks the staging app from the box itself (python3 check.py, in ~/internet-banking).
 
-Signs in as the seeded admin straight to the app (127.0.0.1:17095, no nginx), reads the sign-in code
-from the mail catcher, asks /api/auth/session who it is, fetches the home page as JSON, and signs out.
+Signs in as the seeded admin, reads the sign-in code from the mail catcher, asks /api/auth/session who
+it is, fetches the home page as JSON, and signs out. By default it talks straight to the app
+(127.0.0.1:17095, no nginx). Give a base URL to go the way the admin frontend does, through Cloudflare
+and nginx, with the gateway key taken from IB_GATEWAY_KEY:
+
+    IB_GATEWAY_KEY=... python3 check.py https://dtx-staging.innbucks.co.zw/ib-admin
+
 Prints statuses only: never the password, the code or the session. Signing in ends any other session
 the admin has open, because the app allows one per user.
 """
@@ -16,8 +21,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-BASE = "http://127.0.0.1:17095"
-MAIL = "http://127.0.0.1:18025/mailpit"
+import os
+
+BASE = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else "http://127.0.0.1:17095"
+KEY = os.environ.get("IB_GATEWAY_KEY", "") if len(sys.argv) > 1 else ""
+MAIL = "http://127.0.0.1:18025/ib-admin/mailpit"
 
 
 def env(path=".env"):
@@ -42,7 +50,10 @@ MAIL_AUTH = "Basic " + base64.b64encode(("staff:" + SECRETS["MAILPIT_UI_PASSWORD
 
 
 def call(path, data=None, headers=None):
-    request = urllib.request.Request(BASE + path, data=data, headers=headers or {})
+    headers = dict(headers or {})
+    if KEY:
+        headers["X-IB-Gateway-Key"] = KEY
+    request = urllib.request.Request(BASE + path, data=data, headers=headers)
     try:
         with APP.open(request, timeout=30) as response:
             return response.status, response.headers, response.read().decode("utf-8", "replace")

@@ -26,13 +26,13 @@ services:
       retries: 12
 
   # Catches every email (sign-in codes, welcome links) and delivers nothing onward. Its inbox is at
-  # /mailpit/ on the site, behind nginx's allowlist and its own password (mailpit-users).
+  # /ib-admin/mailpit/ (the same path on every route in), guarded by its own password (mailpit-users).
   mail:
     image: axllent/mailpit:v1.34.0
     restart: unless-stopped
     mem_limit: 256m
     environment:
-      MP_WEBROOT: /mailpit/
+      MP_WEBROOT: /ib-admin/mailpit/
       MP_UI_AUTH_FILE: /etc/mailpit/users
       MP_MAX_MESSAGES: "5000"
     volumes:

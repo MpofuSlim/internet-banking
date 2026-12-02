@@ -19,13 +19,13 @@ Every container is capped, so the stack can never take more than about 5.3 GB.
 | `app` | online-banking, built from the commit in `VERSION` | nginx, through `127.0.0.1:17095` |
 | `stand-ins` | the seven upstream stand-ins | the app only (they share one network) |
 | `postgres` | the app's own database, volume `pgdata` | the stack only |
-| `mail` | Mailpit: catches every email and sends nothing on | `/mailpit/` on the site |
+| `mail` | Mailpit: catches every email and sends nothing on | `/ib-admin/mailpit/` on the site |
 
 nginx (`/etc/nginx/conf.d/ib-admin-staging.conf`, a copy of `nginx/` here) ends HTTPS. A request
 reaches the app only if it comes from an address in `/etc/nginx/ib-admin-staging/allow.conf` OR
 carries the gateway key in the `X-IB-Gateway-Key` header. Everything else gets 403. Cloudflare
 proxies the name; the visitor's own address is read from Cloudflare's header only when the
-connection comes from Cloudflare. The mail catcher's inbox (`/mailpit/`) is guarded by its own
+connection comes from Cloudflare. The mail catcher's inbox (`/ib-admin/mailpit/`) is guarded by its own
 password instead, because whoever signs in through the frontend needs their code.
 
 ## The admin frontend (Vercel) and the gateway key
@@ -48,6 +48,39 @@ X-IB-Gateway-Key: <the key>
   Vercel.
 - Calls the browser makes straight to this backend can't carry the key. They get through only from
   a listed address.
+
+## Until the name has DNS: the dtx-staging path (temporary)
+
+`ib-admin-staging.innbucks.co.zw` has no DNS record yet; only the cyber security team can add one.
+Until then the backend is also served under the ticketing staging site, which already points at this
+box:
+
+- **Base URL for the admin frontend's server:** `https://dtx-staging.innbucks.co.zw/ib-admin`. Every
+  backend path goes under it, for example `/ib-admin/auth/login` and `/ib-admin/api/auth/session`.
+- **The gateway key is the only way in on this path;** the address list is not checked there.
+- **JSON only.** nginx strips the prefix and puts it back on the app's redirects and cookie path. But
+  the old back-office HTML screens call root paths from their scripts, so they don't work under the
+  prefix. Use the SSH tunnel (below) for those.
+- **The inbox** is at `https://dtx-staging.innbucks.co.zw/ib-admin/mailpit/`.
+- **How it's wired:** `nginx/dtx-staging-ib-admin.conf` is installed as
+  `/etc/nginx/ib-admin-staging/dtx-staging-locations.conf` and included by one line in the
+  dtx-staging HTTPS block of `/etc/nginx/conf.d/dtx.conf`. To take it away, delete that line, then run
+  `sudo nginx -t && sudo systemctl reload nginx`.
+- **Check it from the box,** through Cloudflare, the way the frontend goes:
+  ```bash
+  IB_GATEWAY_KEY=$(sudo sed -n 's/^ *"\([0-9a-f]\{32\}\)" 1;$/\1/p' /etc/nginx/ib-admin-staging/gateway-key.conf) python3 check.py https://dtx-staging.innbucks.co.zw/ib-admin
+  ```
+
+## From your Mac: the SSH tunnel
+
+For people with the box's SSH key. Nothing is opened to the internet:
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 17095:127.0.0.1:17095 -L 18025:127.0.0.1:18025 innbucks-ticketing-staging
+```
+
+Then open http://localhost:17095/auth/login (every screen works) and
+http://localhost:18025/ib-admin/mailpit/ for the codes.
 
 ## The certificate
 
@@ -76,7 +109,7 @@ address the mail catcher accepts.
 
 - Username `admin.OnlineBanking`. The password is `OB_ADMIN_PASSWORD` in `~/internet-banking/.env`
   on the box. Nothing prints it, so read it there.
-- The sign-in code arrives by email. Open `https://ib-admin-staging.innbucks.co.zw/mailpit/` as user
+- The sign-in code arrives by email. Open `/ib-admin/mailpit/` on whichever route you use (below) as user
   `staff` with `MAILPIT_UI_PASSWORD` from the same file.
 - On a fresh database, the first sign-in asks the admin to accept the terms before any page opens.
 - Make each person their own user (Users screen). Their welcome link arrives in the mail catcher.
