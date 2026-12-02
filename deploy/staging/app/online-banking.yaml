@@ -83,6 +83,12 @@ server:
 management:
   server:
     port: 6095
+  # Adds /actuator/health/readiness, which is UP only once start-up (seeding included) has finished.
+  # box.sh waits on it.
+  endpoint:
+    health:
+      probes:
+        enabled: true
 
 eureka:
   client:

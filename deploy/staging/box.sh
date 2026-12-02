@@ -39,30 +39,39 @@ docker build -q -t "internet-banking/online-banking:$APP_TAG" app
 docker build -q -t "internet-banking/stand-ins:$STAND_INS_TAG" stand-ins
 docker compose up -d --no-build --remove-orphans
 
-echo "Waiting for the app to report UP ..."
-i=0
-until curl -fsS -m 5 http://127.0.0.1:16095/actuator/health 2>/dev/null | grep -q '"status":"UP"'; do
-  i=$((i + 1))
-  if [ "$i" -ge 60 ]; then
-    echo "The app did not report UP within 5 minutes. Look at: docker compose logs --tail 200 app" >&2
-    exit 1
-  fi
-  sleep 5
-done
+# Readiness, not plain health: health is UP as soon as the web server starts, a few seconds BEFORE
+# the app has finished seeding (CommandLineRunner). Restarting it in that gap loses the first admin
+# for good, because the app never seeds twice.
+wait_until_ready() {
+  i=0
+  until curl -fsS -m 5 http://127.0.0.1:16095/actuator/health/readiness 2>/dev/null | grep -q '"status":"UP"'; do
+    i=$((i + 1))
+    if [ "$i" -ge 60 ]; then
+      echo "The app was not ready within 5 minutes. Look at: docker compose logs --tail 200 app" >&2
+      exit 1
+    fi
+    sleep 5
+  done
+}
+
+echo "Waiting for the app to be ready ..."
+wait_until_ready
 
 # Once, after the very first start: the steps that need the app's own tables (audit switch, the
 # first admin's email). The app caches users, so it is restarted afterwards.
 if [ ! -f .first-start-done ]; then
+  admins=$(docker compose exec -T postgres psql -At -U online_banking -d online_banking \
+    -c "select count(*) from users" 2>/dev/null || echo 0)
+  if [ "${admins:-0}" -lt 1 ]; then
+    echo "The app started but made no admin. Look at: docker compose logs app | grep -i admin" >&2
+    exit 1
+  fi
   for f in db/after-first-start/*.sql; do
     echo "Running $f"
     docker compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U online_banking -d online_banking < "$f"
   done
   docker compose restart app
-  i=0
-  until curl -fsS -m 5 http://127.0.0.1:16095/actuator/health 2>/dev/null | grep -q '"status":"UP"'; do
-    i=$((i + 1)); [ "$i" -lt 60 ] || { echo "The app did not come back UP." >&2; exit 1; }
-    sleep 5
-  done
+  wait_until_ready
   touch .first-start-done
 fi
 
