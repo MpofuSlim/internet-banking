@@ -29,6 +29,28 @@ if [ ! -s mailpit-users ]; then
   chmod 644 mailpit-users
 fi
 
+# Real email for a chosen few. With MAIL_RELAY_USERNAME, MAIL_RELAY_PASSWORD (Amazon SES SMTP credentials)
+# and MAIL_RELAY_TO (comma-separated addresses) in .env, the mail catcher also forwards every email
+# addressed to one of MAIL_RELAY_TO, and refuses to send anything anywhere else, even when someone
+# releases a caught email by hand. If any of the three is missing, nothing leaves the box.
+env_value() { sed -n "s/^$1=//p" .env | tail -1; }
+export MAIL_RELAY_CONFIG="" MAIL_RELAY_MATCHING=""
+: > mailpit-relay.yaml
+if [ -n "$(env_value MAIL_RELAY_USERNAME)" ] && [ -n "$(env_value MAIL_RELAY_PASSWORD)" ] && [ -n "$(env_value MAIL_RELAY_TO)" ]; then
+  MAIL_RELAY_MATCHING="^($(env_value MAIL_RELAY_TO | tr ',' '\n' | sed 's/^ *//; s/ *$//; /^$/d; s/[.]/\\./g' | paste -sd'|' -))\$"
+  {
+    echo "host: ${MAIL_RELAY_HOST:-email-smtp.eu-west-1.amazonaws.com}"
+    echo "port: ${MAIL_RELAY_PORT:-587}"
+    echo "starttls: true"
+    echo "auth: plain"
+    echo "username: '$(env_value MAIL_RELAY_USERNAME)'"
+    echo "password: '$(env_value MAIL_RELAY_PASSWORD)'"
+    echo "allowed-recipients: '$MAIL_RELAY_MATCHING'"
+  } > mailpit-relay.yaml
+  MAIL_RELAY_CONFIG=/etc/mailpit/relay.yaml
+  echo "Real email is on for: $(env_value MAIL_RELAY_TO)"
+fi
+
 export APP_TAG STAND_INS_TAG
 APP_TAG=$(cat VERSION)
 STAND_INS_TAG=$(sha256sum stand-ins/online-banking-stand-ins.jar | cut -c1-12)

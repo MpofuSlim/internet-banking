@@ -114,6 +114,27 @@ address the mail catcher accepts.
 - On a fresh database, the first sign-in asks the admin to accept the terms before any page opens.
 - Make each person their own user (Users screen). Their welcome link arrives in the mail catcher.
 
+## Real email for a chosen few
+
+Every email lands in the test inbox. Emails addressed to the people listed in `MAIL_RELAY_TO` in
+`~/internet-banking/.env` (comma-separated) are also forwarded for real, through Amazon SES
+(`email-smtp.eu-west-1.amazonaws.com:587`, as `banking@innbucks.co.zw`). Forwarding goes ONLY to those
+addresses: SES refuses any other, even an email someone releases by hand from the inbox.
+
+It needs SES SMTP credentials. Add them on the box with this command, which asks for them without
+showing them and then restarts the mail catcher:
+
+```bash
+ssh -t innbucks-ticketing-staging 'cd ~/internet-banking && read -r -p "SES SMTP username: " u && stty -echo && read -r -p "SES SMTP password: " p; stty echo; echo; printf "MAIL_RELAY_USERNAME=%s\nMAIL_RELAY_PASSWORD=%s\n" "$u" "$p" >> .env && unset u p && sh box.sh up'
+```
+
+Without the credentials, or with an empty `MAIL_RELAY_TO`, nothing leaves the box. Always restart through
+`sh box.sh up`: it writes the forwarding settings. A bare `docker compose up` starts the mail catcher
+with forwarding off.
+
+A person's sign-in codes go to the email on their own user, so each person needs their own user. The
+app allows one session per user, so two people sharing a user keep signing each other out.
+
 ## Check it
 
 On the box, `cd ~/internet-banking && python3 check.py` signs in as the admin straight to the app,
