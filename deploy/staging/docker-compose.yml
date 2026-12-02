@@ -7,6 +7,9 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    # Every container here is capped, so this stack can never take more than about 5.3 GB from the
+    # box it shares (the ticketing services on k3s; the box has no swap).
+    mem_limit: 1g
     environment:
       POSTGRES_DB: online_banking
       POSTGRES_USER: online_banking
@@ -27,6 +30,7 @@ services:
   mail:
     image: axllent/mailpit:v1.34.0
     restart: unless-stopped
+    mem_limit: 256m
     environment:
       MP_WEBROOT: /mailpit/
       MP_UI_AUTH_FILE: /etc/mailpit/users

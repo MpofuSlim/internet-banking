@@ -1,4 +1,4 @@
-# Staging: the admin portal's backend on cbs-staging
+# Staging: the admin portal's backend on ticketing staging
 
 online-banking runs here as the backend for the new admin portal frontend, at
 **https://ib-admin-staging.innbucks.co.zw**. It is staff-only (`service-config.staff-only: true`).
@@ -9,9 +9,10 @@ start again from their seed whenever their container restarts.
 
 ## What runs where
 
-The box is `innbucks-cbs-staging` (Amazon Linux, Docker). It also runs Fineract and the middleware,
-and this stack leaves them alone. The stack is in `~/internet-banking` and its Compose project is
-named `internet-banking`.
+The box is `innbucks-ticketing-staging`: Amazon Linux, 31 GB, no swap. It also runs ticketing
+staging on k3s, and nginx for `dtx-staging` and a few internal sites. This stack leaves all of
+those alone. It is in `~/internet-banking`, and its Compose project is named `internet-banking`.
+Every container is capped, so the stack can never take more than about 5.3 GB.
 
 | Container | What it is | Reachable from |
 |---|---|---|
@@ -50,20 +51,12 @@ X-IB-Gateway-Key: <the key>
 
 ## The certificate
 
-nginx's site file in this folder expects a Let's Encrypt certificate, issued the way cbs-staging's
-was (certbot's Cloudflare DNS check, using the token in `/home/ec2-user/.secrets/cloudflare.ini`).
-On 2 December 2026 Cloudflare refused that token as invalid (cbs-staging's own certificate expired on
-22 October 2026, and the box has no renewal timer). Until that is fixed, the box runs this site with
-a temporary self-signed certificate from `/etc/nginx/ib-admin-staging/` (60 days). Cloudflare
-accepts that only if the zone's SSL mode is Full, not Full (strict).
+The site uses InnBucks' DigiCert wildcard for `*.innbucks.co.zw`, which is already on the box:
+`/etc/digicert/certificates/2026_06_24_10_06_49/_.innbucks.co.zw/`. It is trusted, so Cloudflare's strictest SSL mode accepts it.
 
-Once the token is valid again:
-
-```bash
-sudo certbot certonly --dns-cloudflare --dns-cloudflare-credentials /home/ec2-user/.secrets/cloudflare.ini -d ib-admin-staging.innbucks.co.zw
-sudo cp ~/internet-banking/nginx/ib-admin-staging.conf /etc/nginx/conf.d/ib-admin-staging.conf
-sudo nginx -t && sudo systemctl reload nginx
-```
+**It expires on 6 January 2027.** Whoever renews it gets a new dated folder under
+`/etc/digicert/certificates/`. Point both paths in `/etc/nginx/conf.d/ib-admin-staging.conf` (and
+`nginx/` here) at it, then run `sudo nginx -t && sudo systemctl reload nginx`.
 
 ## Deploy or update
 
@@ -99,7 +92,7 @@ prints only PASS or FAIL lines. Signing in ends any other session the admin has 
 For a person opening the backend directly (not through the frontend):
 
 ```bash
-ssh innbucks-cbs-staging
+ssh innbucks-ticketing-staging
 echo '203.0.113.7 1;   # who, why' | sudo tee -a /etc/nginx/ib-admin-staging/allow.conf
 sudo nginx -t && sudo systemctl reload nginx
 ```

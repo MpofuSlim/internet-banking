@@ -4,14 +4,14 @@
 #
 #   sh deploy/staging/deploy.sh
 #
-# Needs the SSH alias innbucks-cbs-staging (or OB_STAGING_HOST) and the stand-ins jar, built from
+# Needs the SSH alias innbucks-ticketing-staging (or OB_STAGING_HOST) and the stand-ins jar, built from
 # online-banking-stand-ins (STAND_INS_JAR, default: ../online-banking-stand-ins/target beside this repo).
 # Builds here because the in-house core is only in this machine's Maven repository.
 set -eu
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-HOST="${OB_STAGING_HOST:-innbucks-cbs-staging}"
+HOST="${OB_STAGING_HOST:-innbucks-ticketing-staging}"
 STAND_INS_JAR="${STAND_INS_JAR:-$(ls "$REPO"/../online-banking-stand-ins/target/online-banking-stand-ins-*.jar 2>/dev/null | head -1)}"
 
 # Ship only what is committed, so what runs there can always be traced to a commit.
