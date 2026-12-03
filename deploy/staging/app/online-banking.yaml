@@ -110,6 +110,10 @@ service-config:
   staff-only: true
   # Only read when the database has no back-office participant yet: creates the first admin.
   default-admin-password: ${OB_ADMIN_PASSWORD}
+  # The second-person check on client changes (the Client approvals queue). Off by default; on here
+  # so the admin portal's approvals screens have real requests. With it on, every client change answers
+  # "003" and waits for a second staff member; the one who made it cannot approve it.
+  onboarding-maker-checker-enabled: true
   # Sign-in codes are NEVER written to the log here; they arrive in the mail catcher.
   log-clear-token: false
   # Cloudflare, then nginx on this box, which overwrites CF-Connecting-IP and X-Forwarded-For with
