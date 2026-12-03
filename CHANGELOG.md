@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A separate customer frontend can now use online banking too, the same way the admin frontend does
+  - Every customer screen's data can now be read as JSON from the screen's own address, under the same sign-in and the same rules as the screen. Every action already had its own address
+  - As for staff screens, records straight from the database are left out and named, and are read through their own addresses instead
+  - Nothing about how a customer signs in, pays or approves changes
 - Clients are now emailed when a change to their online banking profile is approved and applied
   - A new client, or a new corporate user, still gets their Welcome email with the link to set a password; that is their notice
   - For every other change the client is told what changed: their details, their profile being deactivated or reactivated, an account linked or removed (named by its last four digits only), approval tiers, a user added or removed, a user's details, permissions or access, access to another profile, or the profile being closed

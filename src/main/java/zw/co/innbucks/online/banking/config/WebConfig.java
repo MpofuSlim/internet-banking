@@ -51,10 +51,23 @@ public class WebConfig implements WebMvcConfigurer {
 						"/api/multi-factor-auth/**", "/actuator/**",
 						"/api/user/acceptTerms", "/css/**", "/js/**", "/img/**", "/svg/**", "/vendor/**");
 
-		// A staff page asked for as JSON answers with its data instead of the page (the admin portal reads them
-		// this way). Last, so every gate above has already let the request through; staff pages only.
+		// A page asked for as JSON answers with its data instead of the page (the separate frontends read them this
+		// way). Last, so every gate above has already let the request through.
 		registry.addInterceptor(new PageDataInterceptor(objectMapper))
 				.order(5)
-				.addPathPatterns("/", "/back-office/**", "/admin/**", "/user/profile", "/exchange-rates", "/support");
+				.addPathPatterns(PAGE_DATA_PATHS);
 	}
+
+	/**
+	 * The pages whose data can be read as JSON: every staff page and every customer page, so a separate frontend
+	 * shows exactly what these pages show. Each still answers only to whoever may open it as HTML — the security
+	 * rules are not touched. WebConfigTest fails if a page controller's address is not covered here.
+	 */
+	static final String[] PAGE_DATA_PATHS = {
+			// staff
+			"/", "/back-office/**", "/admin/**", "/user/profile", "/exchange-rates", "/support",
+			// customers
+			"/accounts/**", "/batch-payments/**", "/batches/**", "/beneficiaries/**", "/invoice-confirmations/**",
+			"/invoice-discounting/**", "/payment/**", "/profiles/**", "/service-request-batches/**",
+			"/service-requests/**", "/standing-orders/**", "/transactions/**", "/transfer/**"};
 }

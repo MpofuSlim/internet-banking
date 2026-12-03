@@ -1,7 +1,7 @@
 # Staging: the admin portal's backend on ticketing staging
 
 online-banking runs here as the backend for the new admin portal frontend, at
-**https://ib-admin-staging.innbucks.co.zw**. It is staff-only (`service-config.staff-only: true`).
+**https://ib-admin-staging.innbucks.co.zw**. Staff and customers both sign in to it, as online banking always worked (`service-config.staff-only` is off); the admin frontend and the customer frontend share it.
 
 **No real money moves.** Every upstream (bank, wallet, ZIPIT, utilities, RTGS, SMS, banks and
 rates) is a stand-in from `online-banking-stand-ins`. The stand-ins keep their books in memory and

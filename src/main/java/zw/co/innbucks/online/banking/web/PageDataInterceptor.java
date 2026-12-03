@@ -16,16 +16,16 @@ import java.util.Collection;
 import java.util.Map;
 
 /**
- * Lets a staff page's data be read as JSON, from the page's own address, for a frontend that is not this
- * application's own pages (the admin portal).
+ * Lets a page's data be read as JSON, from the page's own address, for a frontend that is not this
+ * application's own pages (the admin portal, and the customer frontend).
  *
  * <p>Ask for the page with {@code Accept: application/json} and the response is the data the page's controller
  * put together for it, instead of the page. Nothing else changes: the same address, the same security rule,
  * the same checks in the controller, the same service calls. The page controllers are not touched, which is the
- * point — the admin portal shows exactly what the back office shows, decided by the same code.
+ * point — each frontend shows exactly what these pages show, decided by the same code.
  *
- * <p>Only the staff pages registered in WebConfig; a browser asking for HTML gets the page as before, and a
- * controller that redirects still redirects.
+ * <p>Only the pages registered in WebConfig (staff and customer pages); a browser asking for HTML gets the page as
+ * before, and a controller that redirects still redirects.
  *
  * <p>A database entity is never written out, whatever a controller put in the page: an entity can carry what
  * the template chose not to show (a user's password hash, for one). Such an entry is left out and named in
