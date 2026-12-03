@@ -151,8 +151,10 @@ app allows one session per user, so two people sharing a user keep signing each 
 | `snyanyiwa` | snyanyiwa@innbucks.co.zw | `ROLE_ADMIN`, granted by hand (below) |
 
 Both passwords were set through the app's own calls: the welcome-link call for `snyanyiwa`, and the
-change-password call for the admin. `.env`'s `OB_ADMIN_PASSWORD` was kept in step, so `check.py` still
-works. The app gives `ROLE_ADMIN` only to the first admin it seeds. The Users screen can only assign
+change-password call for the admin. `.env`'s `OB_ADMIN_PASSWORD` was kept in step. Scripts and
+`check.py` never sign in as either of them: each sign-in emails that person a real code. They use
+`check.maker` and `check.checker` (staff, `ROLE_ADMIN`, codes to `@ib-staging.test`, which stays in the
+mail catcher), whose shared password is `.env`'s `IB_CHECK_PASSWORD`. The app gives `ROLE_ADMIN` only to the first admin it seeds. The Users screen can only assign
 roles, and no role carries it. So the second admin got it with one database row, which the audit
 trail does not record. Do this on staging only:
 
@@ -166,10 +168,10 @@ Restart the app afterwards (`docker compose restart app`), because it caches use
 
 ## Check it
 
-On the box, `cd ~/internet-banking && python3 check.py` signs in as the admin straight to the app,
+On the box, `cd ~/internet-banking && python3 check.py` signs in as `check.maker` straight to the app,
 reads the code from the mail catcher, checks the session and the home page, and signs out. It
-prints only PASS or FAIL lines. Signing in ends any other session the admin has open. Set
-`IB_USERNAME` and `IB_PASSWORD` to sign in as someone else; their code goes to their own email.
+prints only PASS or FAIL lines, and stops if `.env` has no `IB_CHECK_PASSWORD`. Set `IB_USERNAME` and
+`IB_PASSWORD` to sign in as someone else; their code goes to their own email.
 
 ## Allow an address
 
