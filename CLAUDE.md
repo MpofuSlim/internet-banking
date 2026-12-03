@@ -212,12 +212,15 @@ the rules are below.
    Tawanda asks for directly (a process doc, a summary) is sent as asked.
 10. **Deploy:** this repo's own release procedure, with `CHANGELOG.md` updated in its house style; note what is running before you deploy, so the rollback is known.
     - **Staging: Claude runs it** (owner rule, 2026-12-02), with the functional
-      checks the PR lists, on
-      `innbucks-cbs-staging` (`~/internet-banking`, Compose project
-      `internet-banking`), through the Remote Control folder on Tawanda's Mac:
-      `docker build` there (Compose cannot build on that box), then
-      `docker compose up -d --no-build` and `python3 check.py`. Leave the other
-      stacks on that box alone.
+      checks the PR lists, on `innbucks-ticketing-staging` (`~/internet-banking`,
+      Compose project `internet-banking`; it moved there from `innbucks-cbs-staging`
+      on 2026-12-02, and nothing of it is left on cbs-staging). Work through the
+      Remote Control folder on Tawanda's Mac. From a clean checkout of `main`, run
+      `sh deploy/staging/deploy.sh`: it builds, uploads, and runs `box.sh up`, which
+      builds with plain `docker build` (Compose cannot build on that box) and
+      starts the stack. Then run `python3 check.py` on the box.
+      `deploy/staging/README.md` has the rest. Leave the other stacks on that box
+      (ticketing's k3s and its nginx sites) alone.
       Nothing else on the box changes without Tawanda's yes, and no secret is
       ever printed.
     - **Production: Tawanda runs it**, from the commands Claude hands over, at a
