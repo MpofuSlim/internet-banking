@@ -39,7 +39,9 @@ import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.IndividualOnboardingService;
+import zw.co.innbucks.online.banking.service.ClientNotice;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.impl.ClientChangeNotices;
 import zw.co.innbucks.online.banking.service.impl.UserService;
 
 import java.util.List;
@@ -65,6 +67,7 @@ import static org.mockito.Mockito.when;
 class BulkOnboardingChangeHandlersTest {
 
 	@Mock private PlatformTransactionManager  transactionManager;
+	@Mock private ClientChangeNotices clientNotices;
 	@Mock private ClientAccountService        clientAccountService;
 	@Mock private ClientAccountMapper         clientAccountMapper;
 	@Mock private IndividualOnboardingService onboardingService;
@@ -89,7 +92,8 @@ class BulkOnboardingChangeHandlersTest {
 				auditEventPublisher, onboardingService, userService, pendingGuard);
 		corporates = new BulkOnboardingChangeHandlers.BulkOnboardCorporates(objectMapper, transactionManager,
 				clientAccountService, clientAccountMapper, clientAccountRepository, requestRepository,
-				auditEventPublisher, participantService, participantMapper, participantRepository, pendingGuard);
+				auditEventPublisher, participantService, participantMapper, participantRepository, pendingGuard,
+				clientNotices);
 		lenient().when(clientAccountMapper.mapToDomain(any(ClientAccountDto.class))).thenReturn(new ClientAccount());
 	}
 
@@ -288,6 +292,8 @@ class BulkOnboardingChangeHandlersTest {
 			var mapped = new Participant();
 			when(participantMapper.mapToDomain(any(ParticipantDto.class))).thenReturn(mapped);
 			when(participantService.post(mapped)).thenReturn(participant("corp-2"));
+			var registered = ClientNotice.to("Acme (Pvt) Ltd", "Your company has been registered.", "ops@example.com");
+			when(clientNotices.corporateRegistered(any(), any(), any())).thenReturn(registered);
 			var request = request(BackOfficeOperation.BULK_ONBOARD_CORPORATES, BulkCorporateOnboardingPayload.builder()
 					.rows(List.of(company(2, "Acme (Pvt) Ltd", "1000000001", "1000000002"))).build());
 
@@ -308,6 +314,10 @@ class BulkOnboardingChangeHandlersTest {
 				assertThat(row.isApplied()).isTrue();
 				assertThat(row.getClientId()).isEqualTo("corp-2");
 			});
+			// The company has no user yet, so this is the only email it gets — sent when its row commits.
+			verify(clientNotices).corporateRegistered("Acme (Pvt) Ltd", "ops@example.com",
+					List.of("1000000001", "1000000002"));
+			verify(clientNotices).sendAfterCommit(List.of(registered));
 		}
 
 		@Test
@@ -345,6 +355,7 @@ class BulkOnboardingChangeHandlersTest {
 			verify(auditEventPublisher, never()).publish(any());
 			verify(auditEventPublisher, times(12)).publishFailure(eq(AuditAction.BULK_ONBOARDING_ROW_FAILED),
 					eq("Participant with name already exists"), any());
+			verify(clientNotices, never()).sendAfterCommit(any());
 		}
 	}
 }

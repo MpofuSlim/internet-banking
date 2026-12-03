@@ -43,6 +43,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -904,6 +905,34 @@ public class ServiceUtils {
 	}
 
 	/** Security line, the site address as PLAIN TEXT (never an anchor — see above), and the logo. */
+	/**
+	 * Tells a client what the bank changed on their online banking profile once a back office change
+	 * has been approved and applied. Every value is escaped: names and emails were typed by staff, and
+	 * some came from an uploaded file.
+	 */
+	public static String getClientChangeEmailNotification(String name, String headline, Map<String, String> details) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>");
+		emailBuilder.append(name == null || name.isBlank()
+				? "Good day,<br/><br/>"
+				: String.format("Hello %s,<br/><br/>", escapeEmailHtml(name.trim())));
+		emailBuilder.append(escapeEmailHtml(headline));
+
+		if (details != null && !details.isEmpty()) {
+			emailBuilder.append("<ul>");
+			details.forEach((label, value) -> emailBuilder.append(String.format("<li>%s: <b>%s</b></li>",
+					escapeEmailHtml(label), escapeEmailHtml(value))));
+			emailBuilder.append("</ul>");
+		} else {
+			emailBuilder.append("<br/><br/>");
+		}
+
+		emailBuilder.append("<p>If you did not expect this change, please contact InnBucks support straight away.<br/><br/>");
+		emailBuilder.append(backOfficeChangeFooter());
+		return emailBuilder.toString();
+	}
+
 	private static String backOfficeChangeFooter() {
 
 		return "For your security, do not share your login credentials or any verification codes with "

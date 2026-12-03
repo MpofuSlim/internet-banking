@@ -31,6 +31,7 @@ import zw.co.innbucks.online.banking.repository.ParticipantRepository;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.IndividualOnboardingService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.impl.ClientChangeNotices;
 import zw.co.innbucks.online.banking.service.impl.UserService;
 
 import java.util.ArrayList;
@@ -330,19 +331,22 @@ public final class BulkOnboardingChangeHandlers {
 		private final ParticipantMapper     participantMapper;
 		private final ParticipantRepository participantRepository;
 		private final PendingUsernameGuard  pendingNames;
+		private final ClientChangeNotices   clientNotices;
 
 		BulkOnboardCorporates(ObjectMapper objectMapper, PlatformTransactionManager transactionManager,
 		                      ClientAccountService clientAccountService, ClientAccountMapper clientAccountMapper,
 		                      ClientAccountRepository clientAccountRepository,
 		                      BackOfficeChangeRequestRepository requestRepository, AuditEventPublisher auditEventPublisher,
 		                      ParticipantService participantService, ParticipantMapper participantMapper,
-		                      ParticipantRepository participantRepository, PendingUsernameGuard pendingNames) {
+		                      ParticipantRepository participantRepository, PendingUsernameGuard pendingNames,
+		                      ClientChangeNotices clientNotices) {
 			super(objectMapper, transactionManager, clientAccountService, clientAccountMapper, clientAccountRepository,
 					requestRepository, auditEventPublisher);
 			this.participantService = participantService;
 			this.participantMapper = participantMapper;
 			this.participantRepository = participantRepository;
 			this.pendingNames = pendingNames;
+			this.clientNotices = clientNotices;
 		}
 
 		@Override
@@ -380,6 +384,11 @@ public final class BulkOnboardingChangeHandlers {
 							.build()));
 					publishOnboarded(created.getId(), row);
 					linkAccounts(created.getId(), new BulkOnboardingRow(row.getRow(), row.getName(), row.getAccounts()));
+					// Registered inside the row's own transaction, so it goes out when THIS row commits —
+					// a company whose row rolls back is never told it was registered.
+					clientNotices.sendAfterCommit(List.of(clientNotices.corporateRegistered(row.getName(), row.getEmail(),
+							row.getAccounts() == null ? List.of()
+									: row.getAccounts().stream().map(BulkAccountDto::getAccountNumber).toList())));
 					return created.getId();
 				}));
 				recordProgress(request, outcomes);

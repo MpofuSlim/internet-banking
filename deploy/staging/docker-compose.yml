@@ -35,8 +35,8 @@ services:
       MP_WEBROOT: /ib-admin/mailpit/
       MP_UI_AUTH_FILE: /etc/mailpit/users
       MP_MAX_MESSAGES: "5000"
-      # Real email for a chosen few (box.sh sets these, see README): every email addressed to one of
-      # MAIL_RELAY_TO is also forwarded through Amazon SES. Empty = nothing leaves the box.
+      # Real email (box.sh sets these, see README): email addressed as MAIL_RELAY_TO says is also
+      # forwarded through Amazon SES. Empty = nothing leaves the box.
       MP_SMTP_RELAY_CONFIG: ${MAIL_RELAY_CONFIG:-}
       MP_SMTP_RELAY_MATCHING: ${MAIL_RELAY_MATCHING:-}
     volumes:

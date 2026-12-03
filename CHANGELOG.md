@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Clients are now emailed when a change to their online banking profile is approved and applied
+  - A new client, or a new corporate user, still gets their Welcome email with the link to set a password; that is their notice
+  - For every other change the client is told what changed: their details, their profile being deactivated or reactivated, an account linked or removed (named by its last four digits only), approval tiers, a user added or removed, a user's details, permissions or access, access to another profile, or the profile being closed
+  - A changed email address is told at the old address as well as the new one, so a client learns if their profile was pointed somewhere else
+  - A company onboarded from a file is told it has been registered and which accounts were linked
+  - The email goes out only once the change has been saved. A change that is rejected, or approved but not applied, tells the client nothing
+  - The same happens with the second-person check switched off
 - Back office can now onboard many clients at once from a CSV or Excel (.xlsx) file, for individuals and for corporates
   - Download the template, fill in one client per row with their account numbers, and upload it. Every row is checked first, by the same rules as onboarding one client, and each account is looked up at the bank
   - An account is only accepted from a file if the bank's holder matches the client (for a person, the same mobile number or the same name; for a company, the same company name) and it is not linked to any client yet. Anything else is refused with the bank's holder name, and can still be linked by hand on the client's Accounts screen
