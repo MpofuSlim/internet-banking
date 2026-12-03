@@ -168,6 +168,31 @@ class TransactionServiceImplTest {
 	}
 
 	@Nested
+	@DisplayName("initiateApproval() — another client's transaction")
+	class InitiateApprovalOwnership {
+
+		// The transaction is read by id alone, but its approval is matched on the transaction AND the signed-in
+		// profile. A customer who sends another client's transaction id is told it was not found, and no code is
+		// generated or sent.
+		@Test
+		void anotherClientsTransactionCannotStartAnApproval() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setClientId("another-client");
+			tx.setStatus(TranStatus.INITIATED);
+
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(actionService.getActionByResource(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.empty());
+
+			var result = service.initiateApproval(tx.getId());
+
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(result.getActionId()).isNull();
+			verify(authorizationService, never()).initiateActionApproval(any());
+		}
+	}
+
+	@Nested
 	@DisplayName("cancelTransaction()")
 	class Cancel {
 

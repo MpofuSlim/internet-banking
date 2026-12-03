@@ -45,6 +45,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -288,6 +290,24 @@ class FileExportServiceImplTest {
 				// the rejected instruction is filtered out — only the COMPLETED one reaches the PDF
 				assertThat(captor.getValue()).containsExactly(completed);
 			}
+		}
+	}
+
+	@Nested
+	@DisplayName("generateTransactionConfirmation() ownership")
+	class ReceiptOwnership {
+
+		// The receipt is looked up by id AND the signed-in profile: another client's transaction is simply not
+		// found, with the same answer as an id that does not exist.
+		@Test
+		void anotherClientsReceiptIsRefused() {
+			when(transactionService.getClientTransaction(TestFixtures.PARTICIPANT_ID, "tx-of-another-client"))
+					.thenReturn(Optional.empty());
+
+			assertThatThrownBy(() -> service.generateTransactionConfirmation("tx-of-another-client"))
+					.isInstanceOf(ResponseStatusException.class)
+					.hasMessageContaining("Failed to locate requested transaction");
+			verify(transactionService, never()).get(anyString());
 		}
 	}
 }
