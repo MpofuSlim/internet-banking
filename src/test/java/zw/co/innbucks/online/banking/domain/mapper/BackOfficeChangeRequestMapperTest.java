@@ -221,4 +221,22 @@ class BackOfficeChangeRequestMapperTest {
 					.isFalse();
 		}
 	}
+
+	@Test
+	@DisplayName("a file request's outcome reaches the screen as written (one entry per row); others have none")
+	void carriesTheOutcome() throws Exception {
+		var request = request("{}", null, "user-1");
+		request.setOutcome("{\"rows\":[{\"row\":2,\"displayName\":\"Jane Moyo (jane.moyo)\",\"applied\":true,"
+				+ "\"clientId\":\"client-9\",\"message\":null}]}");
+
+		var outcome = parse(mapper.toDto(request, "John Smith").getOutcome());
+
+		assertThat(outcome.get("rows")).asList().singleElement()
+				.satisfies(row -> {
+					@SuppressWarnings("unchecked")
+					var entry = (Map<String, Object>) row;
+					assertThat(entry).containsEntry("clientId", "client-9").containsEntry("applied", true);
+				});
+		assertThat(mapper.toDto(request("{}", null, "user-1"), "John Smith").getOutcome()).isNull();
+	}
 }

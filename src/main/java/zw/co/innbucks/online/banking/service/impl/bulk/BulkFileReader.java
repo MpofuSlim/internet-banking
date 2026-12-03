@@ -43,6 +43,26 @@ public class BulkFileReader {
 	public static final long MAX_BYTES = 1024 * 1024;
 
 	/**
+	 * An .xlsx is a zip: 1 MB on the wire can expand to gigabytes. A real 200-row workbook expands to well
+	 * under 1 MB, so anything past this is refused before the workbook is parsed — measured by actually
+	 * inflating, because the sizes a zip declares for its entries are only what its author claims.
+	 */
+	static final long MAX_XLSX_EXPANDED_BYTES = 20L * 1024 * 1024;
+	static final int  MAX_XLSX_ENTRIES        = 500;
+
+	/**
+	 * The workbook reader makes room for every column up to the one a cell names, so one cell claiming
+	 * to sit in column "AZZZZZ" would ask for hundreds of millions of slots from a tiny file. The template
+	 * has under ten columns; cells past this one are refused before the reader sees them.
+	 */
+	static final int MAX_XLSX_COLUMN = 50;
+	/** Rows the reader will hold, blank ones included, before giving up on a file. */
+	static final int MAX_RAW_ROWS    = MAX_ROWS * 10;
+
+	private static final java.util.regex.Pattern CELL_REFERENCE =
+			java.util.regex.Pattern.compile("<c\\s[^>]*?\\br=\"([A-Za-z]+)[0-9]+\"");
+
+	/**
 	 * One column the file may carry. {@code header} is what the template prints; any of the
 	 * {@code aliases} is accepted too. Both are compared with case, spaces and punctuation ignored, so
 	 * "First name", "first_name" and "FirstName" are one column.
@@ -104,7 +124,7 @@ public class BulkFileReader {
 			// Excel's "CSV UTF-8" starts with a byte-order mark; left in, it becomes part of the first header.
 			text = text.substring(1);
 		}
-		var firstLine = text.lines().findFirst().orElse("");
+		var firstLine = text.lines().filter(line -> !line.isBlank()).findFirst().orElse("");
 		// Excel writes ';' instead of ',' where the decimal separator is a comma. Whichever the header
 		// uses more of is the delimiter, so either kind of CSV reads the same.
 		char delimiter = count(firstLine, ';') > count(firstLine, ',') ? ';' : ',';
@@ -130,21 +150,94 @@ public class BulkFileReader {
 
 	@SneakyThrows
 	private List<RawRow> readXlsx(byte[] bytes) {
+		requireReasonableExpansion(bytes);
 		var rows = new ArrayList<RawRow>();
 		try (var workbook = new ReadableWorkbook(new ByteArrayInputStream(bytes));
 		     var stream = workbook.getFirstSheet().openStream()) {
-			stream.forEach(row -> {
+			var iterator = stream.iterator();
+			while (iterator.hasNext()) {
+				var row = iterator.next();
+				if (rows.size() >= MAX_RAW_ROWS) {
+					throw new ValidationException(String.format(
+							"The file has more than %d rows. One file may hold at most %d: split it", MAX_ROWS, MAX_ROWS));
+				}
 				var cells = new ArrayList<String>();
-				for (int i = 0; i < row.getCellCount(); i++) {
+				for (int i = 0; i < Math.min(row.getCellCount(), MAX_XLSX_COLUMN); i++) {
 					cells.add(text(row.getCell(i)));
 				}
 				rows.add(new RawRow(row.getRowNum(), cells));
-			});
+			}
+		} catch (ValidationException e) {
+			throw e;
 		} catch (Exception e) {
 			log.info("Unreadable .xlsx upload: {}", e.getMessage());
 			throw new ValidationException("The Excel file could not be read. Check that it is a .xlsx workbook");
 		}
 		return rows;
+	}
+
+	/**
+	 * Reads the archive through its central directory (as Excel and every workbook reader does — a
+	 * streaming zip reader cannot follow entries whose sizes come after their data, which is how many
+	 * tools write .xlsx), inflating each entry and counting the bytes that actually come out.
+	 */
+	@SneakyThrows
+	private static void requireReasonableExpansion(byte[] bytes) {
+		long expanded = 0;
+		int entries = 0;
+		var buffer = new byte[8192];
+		try (var zip = org.apache.commons.compress.archivers.zip.ZipFile.builder()
+				.setSeekableByteChannel(new org.apache.commons.compress.utils.SeekableInMemoryByteChannel(bytes))
+				.get()) {
+			var all = zip.getEntries();
+			while (all.hasMoreElements()) {
+				var entry = all.nextElement();
+				if (++entries > MAX_XLSX_ENTRIES) {
+					throw new ValidationException("The Excel file is not an ordinary workbook. Save it again as .xlsx or CSV");
+				}
+				var sheetXml = entry.getName().startsWith("xl/worksheets/") ? new java.io.ByteArrayOutputStream() : null;
+				try (var in = zip.getInputStream(entry)) {
+					int read;
+					while ((read = in.read(buffer)) > 0) {
+						expanded += read;
+						if (expanded > MAX_XLSX_EXPANDED_BYTES) {
+							throw new ValidationException("The Excel file is far larger inside than a client list. "
+									+ "Save it again as .xlsx or CSV");
+						}
+						if (sheetXml != null) {
+							sheetXml.write(buffer, 0, read);
+						}
+					}
+				}
+				if (sheetXml != null) {
+					requireOrdinaryColumns(sheetXml.toString(StandardCharsets.UTF_8));
+				}
+			}
+		} catch (ValidationException e) {
+			throw e;
+		} catch (Exception e) {
+			log.info("Unreadable .xlsx upload (zip): {}", e.getMessage());
+			throw new ValidationException("The Excel file could not be read. Check that it is a .xlsx workbook");
+		}
+		if (entries == 0) {
+			throw new ValidationException("The Excel file could not be read. Check that it is a .xlsx workbook");
+		}
+	}
+
+	@SneakyThrows
+	private static void requireOrdinaryColumns(String sheetXml) {
+		var matcher = CELL_REFERENCE.matcher(sheetXml);
+		while (matcher.find()) {
+			var letters = matcher.group(1).toUpperCase(Locale.ROOT);
+			int column = 0;
+			for (int i = 0; i < letters.length() && column <= MAX_XLSX_COLUMN; i++) {
+				column = column * 26 + (letters.charAt(i) - 'A' + 1);
+			}
+			if (letters.length() > 3 || column > MAX_XLSX_COLUMN) {
+				throw new ValidationException(String.format("The Excel file has data in column %s; a client list uses "
+						+ "only the template's columns. Save it again with only those columns", letters));
+			}
+		}
 	}
 
 	/**

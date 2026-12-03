@@ -46,4 +46,7 @@ public interface ClientAccountRepository extends JpaCrudRepository<ClientAccount
 	boolean existsByParticipantIdAndReadOnlyAccountIsTrue(String participantId);
 
 	List<ClientAccount> findAllByParticipantIdAndZimraTaxAccountTrue(String participantId);
+
+	/** Every client the account is linked to, whichever client that is. */
+	List<ClientAccount> findAllByAccountNumber(String accountNumber);
 }

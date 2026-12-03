@@ -151,4 +151,47 @@ class BulkFileReaderTest {
 				.isInstanceOf(ValidationException.class)
 				.hasMessageContaining("could not be read");
 	}
+
+	@Test
+	@DisplayName("an .xlsx that inflates far beyond a client list (a zip bomb) is refused before it is parsed")
+	void refusesAZipBomb() throws Exception {
+		var out = new ByteArrayOutputStream();
+		try (var zip = new java.util.zip.ZipOutputStream(out)) {
+			zip.putNextEntry(new java.util.zip.ZipEntry("xl/sharedStrings.xml"));
+			var zeros = new byte[1024 * 1024];
+			for (int i = 0; i < 21; i++) {
+				zip.write(zeros);
+			}
+			zip.closeEntry();
+		}
+		assertThat(out.size()).isLessThan((int) BulkFileReader.MAX_BYTES);
+
+		assertThatThrownBy(() -> reader.read(new MockMultipartFile("file", "c.xlsx", null, out.toByteArray()), COLUMNS))
+				.isInstanceOf(ValidationException.class)
+				.hasMessageContaining("far larger inside than a client list");
+	}
+
+	@Test
+	@DisplayName("an .xlsx with a cell far to the right (which would make the reader allocate wildly) is refused")
+	void refusesFarOffColumns() throws Exception {
+		var out = new ByteArrayOutputStream();
+		var workbook = new Workbook(out, "test", "1.0");
+		var sheet = workbook.newWorksheet("Clients");
+		sheet.value(0, 0, "First name");
+		sheet.value(1, 0, "Jane");
+		sheet.value(1, 60, "x");
+		workbook.finish();
+
+		assertThatThrownBy(() -> reader.read(new MockMultipartFile("file", "c.xlsx", null, out.toByteArray()), COLUMNS))
+				.isInstanceOf(ValidationException.class)
+				.hasMessageContaining("data in column BI");
+	}
+
+	@Test
+	@DisplayName("the delimiter comes from the first line with something on it")
+	void delimiterFromTheFirstNonBlankLine() {
+		var sheet = reader.read(csv("c.csv", "\n\nFirst name;Surname;Account numbers\nJane;Moyo;1\n"), COLUMNS);
+
+		assertThat(sheet.rows()).singleElement().satisfies(row -> assertThat(row.number()).isEqualTo(4));
+	}
 }

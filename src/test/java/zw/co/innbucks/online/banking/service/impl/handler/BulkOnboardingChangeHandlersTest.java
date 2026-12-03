@@ -34,6 +34,8 @@ import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeChangeRequest;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.Participant;
+import zw.co.innbucks.online.banking.repository.BackOfficeChangeRequestRepository;
+import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.IndividualOnboardingService;
@@ -46,6 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -71,6 +74,8 @@ class BulkOnboardingChangeHandlersTest {
 	@Mock private ParticipantMapper           participantMapper;
 	@Mock private ParticipantRepository       participantRepository;
 	@Mock private AuditEventPublisher         auditEventPublisher;
+	@Mock private ClientAccountRepository     clientAccountRepository;
+	@Mock private BackOfficeChangeRequestRepository requestRepository;
 
 	private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
@@ -80,10 +85,11 @@ class BulkOnboardingChangeHandlersTest {
 	@BeforeEach
 	void setUp() {
 		individuals = new BulkOnboardingChangeHandlers.BulkOnboardIndividuals(objectMapper, transactionManager,
-				clientAccountService, clientAccountMapper, onboardingService, userService, pendingGuard);
+				clientAccountService, clientAccountMapper, clientAccountRepository, requestRepository,
+				auditEventPublisher, onboardingService, userService, pendingGuard);
 		corporates = new BulkOnboardingChangeHandlers.BulkOnboardCorporates(objectMapper, transactionManager,
-				clientAccountService, clientAccountMapper, participantService, participantMapper,
-				participantRepository, pendingGuard, auditEventPublisher);
+				clientAccountService, clientAccountMapper, clientAccountRepository, requestRepository,
+				auditEventPublisher, participantService, participantMapper, participantRepository, pendingGuard);
 		lenient().when(clientAccountMapper.mapToDomain(any(ClientAccountDto.class))).thenReturn(new ClientAccount());
 	}
 
@@ -114,8 +120,10 @@ class BulkOnboardingChangeHandlersTest {
 		return participant;
 	}
 
+	/** The outcome is an object, {"rows": [...]}, so the request mapper (which reads objects) can show it. */
 	private List<BulkRowOutcomeDto> outcome(BackOfficeChangeRequest request) throws Exception {
-		return objectMapper.readValue(request.getOutcome(), new TypeReference<>() {
+		var rows = objectMapper.readTree(request.getOutcome()).get("rows");
+		return objectMapper.readValue(rows.traverse(), new TypeReference<>() {
 		});
 	}
 
@@ -208,6 +216,53 @@ class BulkOnboardingChangeHandlersTest {
 		}
 
 		@Test
+		@DisplayName("a refusal arriving wrapped by a Spring proxy still reaches the officer, and the trail")
+		void unwrapsProxiedRefusals() throws Exception {
+			when(onboardingService.onboardIndividual(any())).thenThrow(new java.lang.reflect.UndeclaredThrowableException(
+					new ValidationException("The username user.two is already taken")));
+			var request = request(BackOfficeOperation.BULK_ONBOARD_INDIVIDUALS, BulkIndividualOnboardingPayload.builder()
+					.rows(List.of(person(2, "user.two", "1000000001"))).build());
+
+			assertThatThrownBy(() -> individuals.execute(request)).hasMessageEndingWith("The username user.two is already taken");
+			assertThat(outcome(request)).singleElement()
+					.satisfies(row -> assertThat(row.getMessage()).isEqualTo("The username user.two is already taken"));
+			verify(auditEventPublisher).publishFailure(eq(AuditAction.BULK_ONBOARDING_ROW_FAILED),
+					eq("The username user.two is already taken"), any());
+		}
+
+		@Test
+		@DisplayName("an account linked elsewhere since the check refuses the row BEFORE the login (and its email) exists")
+		void refusesLinkedAccountsBeforeCreatingTheLogin() throws Exception {
+			when(clientAccountRepository.findAllByAccountNumber("1000000001")).thenReturn(List.of(new ClientAccount()));
+			var request = request(BackOfficeOperation.BULK_ONBOARD_INDIVIDUALS, BulkIndividualOnboardingPayload.builder()
+					.rows(List.of(person(2, "user.two", "1000000001"))).build());
+
+			assertThatThrownBy(() -> individuals.execute(request))
+					.hasMessageContaining("has been linked to another client since the file was checked");
+			verify(onboardingService, never()).onboardIndividual(any());
+		}
+
+		@Test
+		@DisplayName("a queued request's outcome is saved after every row, so an interrupted file still says what landed")
+		void recordsProgressAfterEveryRow() throws Exception {
+			when(onboardingService.onboardIndividual(any())).thenReturn(participant("client-2"), participant("client-3"));
+			var request = request(BackOfficeOperation.BULK_ONBOARD_INDIVIDUALS, BulkIndividualOnboardingPayload.builder()
+					.rows(List.of(person(2, "user.two", "1000000001"), person(3, "user.three", "1000000003"))).build());
+			request.setId("request-1");
+
+			individuals.execute(request);
+
+			var saved = ArgumentCaptor.forClass(String.class);
+			verify(requestRepository, times(2)).updateOutcome(eq("request-1"), saved.capture());
+			assertThat(objectMapper.readTree(saved.getAllValues().get(0)).get("rows")).hasSize(1);
+			assertThat(objectMapper.readTree(saved.getAllValues().get(1)).get("rows")).hasSize(2);
+			var events = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher, times(2)).publish(events.capture());
+			assertThat(events.getAllValues()).extracting(AuditEvent::getAction)
+					.containsOnly(AuditAction.CLIENT_ACCOUNTS_LINKED);
+		}
+
+		@Test
 		@DisplayName("a file request with no rows is refused at capture")
 		void refusesAnEmptyFile() throws Exception {
 			var request = request(BackOfficeOperation.BULK_ONBOARD_INDIVIDUALS, BulkIndividualOnboardingPayload.builder().build());
@@ -245,9 +300,10 @@ class BulkOnboardingChangeHandlersTest {
 			assertThat(dto.getValue().getParticipantType()).isEqualTo(ParticipantType.CORPORATE);
 			verify(clientAccountService, times(2)).post(any());
 			var event = ArgumentCaptor.forClass(AuditEvent.class);
-			verify(auditEventPublisher).publish(event.capture());
-			assertThat(event.getValue().getAction()).isEqualTo(AuditAction.CLIENT_ONBOARDED);
-			assertThat(event.getValue().getResourceId()).isEqualTo("corp-2");
+			verify(auditEventPublisher, times(2)).publish(event.capture());
+			assertThat(event.getAllValues()).extracting(AuditEvent::getAction, AuditEvent::getResourceId)
+					.containsExactly(org.assertj.core.groups.Tuple.tuple(AuditAction.CLIENT_ONBOARDED, "corp-2"),
+							org.assertj.core.groups.Tuple.tuple(AuditAction.CLIENT_ACCOUNTS_LINKED, "corp-2"));
 			assertThat(outcome(request)).singleElement().satisfies(row -> {
 				assertThat(row.isApplied()).isTrue();
 				assertThat(row.getClientId()).isEqualTo("corp-2");
@@ -287,6 +343,8 @@ class BulkOnboardingChangeHandlersTest {
 					.hasMessageStartingWith("12 of 12 rows were not applied")
 					.hasMessageEndingWith("; and 2 more");
 			verify(auditEventPublisher, never()).publish(any());
+			verify(auditEventPublisher, times(12)).publishFailure(eq(AuditAction.BULK_ONBOARDING_ROW_FAILED),
+					eq("Participant with name already exists"), any());
 		}
 	}
 }

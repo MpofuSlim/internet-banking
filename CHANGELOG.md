@@ -13,10 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Back office can now onboard many clients at once from a CSV or Excel (.xlsx) file, for individuals and for corporates
   - Download the template, fill in one client per row with their account numbers, and upload it. Every row is checked first, by the same rules as onboarding one client, and each account is looked up at the bank
+  - An account is only accepted from a file if the bank's holder matches the client (for a person, the same mobile number or the same name; for a company, the same company name) and it is not linked to any client yet. Anything else is refused with the bank's holder name, and can still be linked by hand on the client's Accounts screen
   - If any row has a problem, nothing is submitted, and the answer lists every problem on every row, so the file can be fixed in one go
   - A file that passes becomes one request in Client approvals. A second officer sees each client and each account holder's name as the bank gave it, and approves the whole file with one code
   - Each client is then onboarded with their accounts, and the first account is the default. The request shows what happened to every row. In the rare case a row cannot be applied, the others still are, and the request names that row
-  - At most 200 rows per file. Corporate users are still added on the company's Users screen
+  - At most 200 rows and 300 accounts per file. Corporate users are still added on the company's Users screen
 - A separate admin frontend can now use everything the back office does, without any change to how it works
   - Its server signs in exactly as the back office does (password, then the one-time code), and can now ask where the sign-in stands: whether a code is due, and once it is passed, who is signed in and what they may do
   - Every back-office screen's data can now be read as JSON from the screen's own address, so the new frontend shows exactly what the back office shows, under the same permissions. Every action already had its own address
