@@ -108,8 +108,10 @@ service-config:
   # Where the set-password link in Welcome and password-reset emails points: the admin frontend on Vercel,
   # which serves /auth/change-password/{token} and sets the password through this backend.
   app-base-url: "https://ibz-admin.vercel.app/"
-  # The admin portal's backend: only back-office staff can sign in.
-  staff-only: true
+  # Off, as the code ships: one backend for staff AND customers, exactly as online banking always ran. The admin
+  # frontend and the customer frontend both use it. Keeping the admin site to the bank's own network is done in
+  # front of it (Cloudflare), not here.
+  staff-only: false
   # Only read when the database has no back-office participant yet: creates the first admin.
   default-admin-password: ${OB_ADMIN_PASSWORD}
   # The second-person check on client changes (the Client approvals queue). Off by default; on here
