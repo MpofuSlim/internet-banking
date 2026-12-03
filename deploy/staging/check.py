@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Checks the staging app from the box itself (python3 check.py, in ~/internet-banking).
 
-Signs in as the seeded admin, reads the sign-in code from the mail catcher, asks /api/auth/session who
+Signs in as the check login, reads the sign-in code from the mail catcher, asks /api/auth/session who
 it is, fetches the home page as JSON, and signs out. By default it talks straight to the app
 (127.0.0.1:17095, no nginx). Give a base URL to go the way the admin frontend does, through Cloudflare
 and nginx, with the gateway key taken from IB_GATEWAY_KEY:
 
     IB_GATEWAY_KEY=... python3 check.py https://dtx-staging.innbucks.co.zw/ib-admin
 
-It signs in as admin.OnlineBanking with OB_ADMIN_PASSWORD from .env, or as IB_USERNAME with
-IB_PASSWORD when both are set. The code goes to that user's own email address.
+It signs in as check.maker, a staff login kept for checks, with IB_CHECK_PASSWORD from .env; its code goes
+to maker@ib-staging.test, which stays in the mail catcher. Set IB_USERNAME and IB_PASSWORD to sign in as
+someone else. It never signs in as a real person by default: every sign-in emails that person a code,
+which reads to them as someone else signing in. Without IB_CHECK_PASSWORD it stops.
 
 Prints statuses only: never the password, the code or the session. Signing in ends any other session
-the admin has open, because the app allows one per user.
+check.maker has open, because the app allows one per user.
 """
 import base64
 import http.cookiejar
@@ -97,8 +99,11 @@ def step(name, ok, detail=""):
 
 status, _, page = call("/auth/login")
 step("sign-in page", status == 200)
-USERNAME = os.environ.get("IB_USERNAME") or "admin.OnlineBanking"
-PASSWORD = os.environ.get("IB_PASSWORD") if os.environ.get("IB_USERNAME") else SECRETS["OB_ADMIN_PASSWORD"]
+USERNAME = os.environ.get("IB_USERNAME") or "check.maker"
+PASSWORD = os.environ.get("IB_PASSWORD") if os.environ.get("IB_USERNAME") else SECRETS.get("IB_CHECK_PASSWORD")
+if not PASSWORD:
+    print("FAIL no password for " + USERNAME + ": set IB_CHECK_PASSWORD in .env, or IB_USERNAME and IB_PASSWORD")
+    sys.exit(1)
 form = urllib.parse.urlencode({"username": USERNAME, "password": PASSWORD,
                                "_csrf": attr(page, "input", "name", "_csrf", "value")}).encode()
 status, headers, _ = call("/auth/login", form)
