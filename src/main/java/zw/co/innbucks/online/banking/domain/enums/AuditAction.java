@@ -59,9 +59,17 @@ public enum AuditAction {
 	USER_DELETED(USER_MANAGEMENT),
 	ROLE_ASSIGNED(USER_MANAGEMENT),
 	ROLE_REVOKED(USER_MANAGEMENT),
-	/** A client profile created by back office — today only individuals. The login it is created with
-	 *  is recorded separately as USER_CREATED. */
+	/** A client profile created by back office — individuals, and corporates onboarded from a file. The
+	 *  login an individual is created with is recorded separately as USER_CREATED. */
 	CLIENT_ONBOARDED(USER_MANAGEMENT),
+	/** The accounts back office linked to a client it onboarded from a file — which accounts its users
+	 *  can now see and pay from. */
+	CLIENT_ACCOUNTS_LINKED(USER_MANAGEMENT),
+	/** A row of an approved onboarding file that could not be applied (rolled back), and why. */
+	BULK_ONBOARDING_ROW_FAILED(USER_MANAGEMENT),
+	/** An onboarding file checked: every account in it was looked up at the bank, so holder names and
+	 *  mobile numbers were read in bulk. Recorded with the counts. */
+	BULK_ONBOARDING_FILE_CHECKED(USER_MANAGEMENT),
 	/** A corporate profile converted to an individual (retail) profile — changes who can move the
 	 *  client's money and how it is approved, so it belongs beside onboarding. */
 	CORPORATE_CONVERTED_TO_INDIVIDUAL(USER_MANAGEMENT),

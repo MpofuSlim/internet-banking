@@ -49,6 +49,8 @@ public class BackOfficeChangeRequestDto {
 	private String rejectedReason;
 	private String createdResourceId;
 	private String failureMessage;
+	/** Bulk onboarding only: JSON, one entry per row of the file (applied or not, and the client created). */
+	private String outcome;
 
 	private LocalDateTime processed;
 	/** Full names of who approved / rejected, newest first. */

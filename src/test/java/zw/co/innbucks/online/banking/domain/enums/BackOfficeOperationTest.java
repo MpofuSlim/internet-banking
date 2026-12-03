@@ -62,6 +62,11 @@ class BackOfficeOperationTest {
 		// no client at all (a fresh individual) falls back to the operation's own permission
 		assertThat(BackOfficeOperation.CREATE_INDIVIDUAL_CLIENT.legacyPermission(null))
 				.isEqualTo(SystemPermission.INDIVIDUALS_MANAGE);
+		// files of clients answer to the permission of the profile each row creates
+		assertThat(BackOfficeOperation.BULK_ONBOARD_INDIVIDUALS.legacyPermission(null))
+				.isEqualTo(SystemPermission.INDIVIDUALS_MANAGE);
+		assertThat(BackOfficeOperation.BULK_ONBOARD_CORPORATES.legacyPermission(null))
+				.isEqualTo(SystemPermission.CORPORATE_DETAILS_MANAGE);
 	}
 
 	@Test

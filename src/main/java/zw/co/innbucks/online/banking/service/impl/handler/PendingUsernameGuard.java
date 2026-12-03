@@ -23,18 +23,23 @@ import java.util.List;
  * good faith, and it dies at apply time as "Approved but not applied" — an approval spent on a
  * request that could never have succeeded, and a failure surface lit for nothing.
  *
- * <p>Both create operations are scanned, whichever one is capturing: usernames are one namespace,
- * so a corporate user and an individual profile queued under the same name collide just the same.
+ * <p>Every create operation is scanned, whichever one is capturing: usernames are one namespace,
+ * so a corporate user and an individual profile queued under the same name collide just the same —
+ * and so does a username inside a file of individuals waiting for its one approval.
+ *
+ * <p>Corporate names get the same treatment for files of corporates: a name already on its way in
+ * through another pending file would only fail on the second file's apply.
  * Pending creates are few and the payload is already JSON, so reading each one is cheaper than a
  * second column to keep in step with the payload.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-class PendingUsernameGuard {
+public class PendingUsernameGuard {
 
 	private static final List<BackOfficeOperation> CREATES =
-			List.of(BackOfficeOperation.CREATE_CORPORATE_USER, BackOfficeOperation.CREATE_INDIVIDUAL_CLIENT);
+			List.of(BackOfficeOperation.CREATE_CORPORATE_USER, BackOfficeOperation.CREATE_INDIVIDUAL_CLIENT,
+					BackOfficeOperation.BULK_ONBOARD_INDIVIDUALS);
 
 	private final BackOfficeChangeRequestRepository repository;
 	private final ObjectMapper                      objectMapper;
@@ -44,7 +49,7 @@ class PendingUsernameGuard {
 	 * refused at apply time is the one that would be refused here.
 	 */
 	@SneakyThrows
-	void requireNotPending(String username) throws ValidationException {
+	public void requireNotPending(String username) throws ValidationException {
 
 		if (username == null || username.isBlank()) {
 			return;
@@ -54,7 +59,7 @@ class PendingUsernameGuard {
 		var pending = repository.findAllByOperationInAndStatus(CREATES,
 				BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION);
 		for (var request : pending) {
-			if (wanted.equalsIgnoreCase(usernameOf(request))) {
+			if (usernamesOf(request).stream().anyMatch(wanted::equalsIgnoreCase)) {
 				throw new ValidationException(String.format(
 						"A request to create the user %s is already awaiting approval — wait for it to be "
 								+ "decided or cancelled", wanted));
@@ -63,22 +68,72 @@ class PendingUsernameGuard {
 	}
 
 	/**
-	 * Where each create keeps its username. Read as a tree rather than through the DTOs so an
+	 * Refuses a corporate name already on its way in through another pending file of corporates.
+	 * Compared without regard to case, like the file's own duplicate check.
+	 */
+	@SneakyThrows
+	public void requireCorporateNameNotPending(String name) throws ValidationException {
+
+		if (name == null || name.isBlank()) {
+			return;
+		}
+		var wanted = name.trim();
+		var pending = repository.findAllByOperationInAndStatus(List.of(BackOfficeOperation.BULK_ONBOARD_CORPORATES),
+				BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION);
+		for (var request : pending) {
+			if (rowValues(request, "/name").stream().anyMatch(wanted::equalsIgnoreCase)) {
+				throw new ValidationException(String.format(
+						"A file onboarding the corporate %s is already awaiting approval — wait for it to be "
+								+ "decided or cancelled", wanted));
+			}
+		}
+	}
+
+	/**
+	 * Where each create keeps its username(s). Read as a tree rather than through the DTOs so an
 	 * unreadable payload (which the approval path reports on its own request) cannot block every
 	 * other maker's capture: it simply has no username to collide with.
 	 */
-	private String usernameOf(BackOfficeChangeRequest request) {
+	private List<String> usernamesOf(BackOfficeChangeRequest request) {
+
+		return switch (request.getOperation()) {
+			case CREATE_CORPORATE_USER -> valueAt(request, "/credential/username");
+			case BULK_ONBOARD_INDIVIDUALS -> rowValues(request, "/username");
+			default -> valueAt(request, "/username");
+		};
+	}
+
+	private List<String> valueAt(BackOfficeChangeRequest request, String pointer) {
 
 		try {
-			var root = objectMapper.readTree(request.getPayload());
-			var node = request.getOperation() == BackOfficeOperation.CREATE_CORPORATE_USER
-					? root.at("/credential/username")
-					: root.at("/username");
-			return node.isMissingNode() || node.isNull() ? null : node.asText();
+			var node = objectMapper.readTree(request.getPayload()).at(pointer);
+			return node.isMissingNode() || node.isNull() ? List.of() : List.of(node.asText());
 		} catch (Exception e) {
 			log.warn("Unreadable payload on pending change request {} ({}); skipped by the username guard",
 					request.getId(), request.getOperation());
-			return null;
+			return List.of();
+		}
+	}
+
+	/** One value from every row of a file request's payload ({@code rows[*]} + pointer). */
+	private List<String> rowValues(BackOfficeChangeRequest request, String pointer) {
+
+		try {
+			var rows = objectMapper.readTree(request.getPayload()).at("/rows");
+			var values = new java.util.ArrayList<String>();
+			if (rows.isArray()) {
+				rows.forEach(row -> {
+					var node = row.at(pointer);
+					if (!node.isMissingNode() && !node.isNull()) {
+						values.add(node.asText());
+					}
+				});
+			}
+			return values;
+		} catch (Exception e) {
+			log.warn("Unreadable payload on pending change request {} ({}); skipped by the pending guard",
+					request.getId(), request.getOperation());
+			return List.of();
 		}
 	}
 }

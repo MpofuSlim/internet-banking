@@ -45,6 +45,8 @@ const changeRequest = {
     OPERATION_LABELS: {
         CREATE_CORPORATE_USER: 'Add a corporate user',
         CREATE_INDIVIDUAL_CLIENT: 'Onboard an individual client',
+        BULK_ONBOARD_INDIVIDUALS: 'Onboard individual clients from a file',
+        BULK_ONBOARD_CORPORATES: 'Onboard corporate clients from a file',
         LINK_CLIENT_ACCOUNT: 'Link an account',
         UNLINK_CLIENT_ACCOUNT: 'Unlink an account',
         CONFIGURE_APPROVAL_TIERS: 'Set approval tiers',

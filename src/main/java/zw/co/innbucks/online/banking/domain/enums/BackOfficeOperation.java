@@ -29,6 +29,16 @@ public enum BackOfficeOperation {
 	CONFIGURE_APPROVAL_TIERS("Set approval tiers", APPROVAL_TIERS_MANAGE),
 	/** Participant + user + credentials in one call, so the CREATE itself is gated. */
 	CREATE_INDIVIDUAL_CLIENT("Onboard an individual client", INDIVIDUALS_MANAGE),
+	/**
+	 * A file of individuals, each with their accounts: one request, one approval, one row at a time on
+	 * apply. Each row is exactly CREATE_INDIVIDUAL_CLIENT followed by LINK_CLIENT_ACCOUNT per account.
+	 */
+	BULK_ONBOARD_INDIVIDUALS("Onboard individual clients from a file", INDIVIDUALS_MANAGE),
+	/**
+	 * A file of corporates, each with their accounts. Unlike the single corporate shell (inert, so not
+	 * gated), a row here also links accounts — which IS gated on its own — so the whole file is.
+	 */
+	BULK_ONBOARD_CORPORATES("Onboard corporate clients from a file", CORPORATE_DETAILS_MANAGE),
 
 	// ----- maintenance (Action.CLIENT_MAINTENANCE) -----
 	UPDATE_CLIENT_DETAILS("Change client details", CORPORATE_DETAILS_MANAGE),

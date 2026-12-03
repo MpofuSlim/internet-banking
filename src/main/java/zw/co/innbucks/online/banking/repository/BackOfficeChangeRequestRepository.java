@@ -165,4 +165,14 @@ public interface BackOfficeChangeRequestRepository extends JpaCrudRepository<Bac
 			+ "AND r.processed > :failedSince)) ORDER BY r.created DESC")
 	List<BackOfficeChangeRequest> findOutstandingForClient(@Param("clientId") String clientId,
 	                                                       @Param("failedSince") LocalDateTime failedSince);
+
+	/**
+	 * Bulk onboarding: records a file's per-row outcome while it is being applied, touching nothing else,
+	 * so a file interrupted part-way (a restart) still says which rows landed.
+	 */
+	@org.springframework.data.jpa.repository.Modifying
+	@org.springframework.data.jpa.repository.Query(
+			"update BackOfficeChangeRequest r set r.outcome = :outcome where r.id = :id")
+	int updateOutcome(@org.springframework.data.repository.query.Param("id") String id,
+	                  @org.springframework.data.repository.query.Param("outcome") String outcome);
 }

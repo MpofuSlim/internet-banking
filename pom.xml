@@ -78,6 +78,25 @@
             <version>1.10.0</version>
             <scope>compile</scope>
         </dependency>
+        <!-- Bulk client onboarding: reads uploaded .xlsx files and writes the .xlsx template. Small,
+             streaming, Apache-2.0; chosen over Apache POI, which the old .xls format would need. -->
+        <dependency>
+            <groupId>org.dhatim</groupId>
+            <artifactId>fastexcel-reader</artifactId>
+            <version>0.19.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.dhatim</groupId>
+            <artifactId>fastexcel</artifactId>
+            <version>0.19.0</version>
+        </dependency>
+        <!-- Used directly by BulkFileReader to measure an uploaded .xlsx before parsing it (zip-bomb guard).
+             Same version fastexcel-reader brings, declared so it cannot vanish with that library. -->
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-compress</artifactId>
+            <version>1.27.1</version>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-devtools</artifactId>

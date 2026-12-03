@@ -120,7 +120,7 @@ class PendingUsernameGuardTest {
 	}
 
 	@Test
-	@DisplayName("only the two create operations are consulted")
+	@DisplayName("only the create operations are consulted — the two single creates and the file of individuals")
 	void scansOnlyCreates() {
 		when(repository.findAllByOperationInAndStatus(any(), eq(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION)))
 				.thenReturn(List.of());
@@ -128,7 +128,35 @@ class PendingUsernameGuardTest {
 		assertThatCode(() -> guard.requireNotPending("qa.dupe")).doesNotThrowAnyException();
 
 		verify(repository).findAllByOperationInAndStatus(
-				List.of(BackOfficeOperation.CREATE_CORPORATE_USER, BackOfficeOperation.CREATE_INDIVIDUAL_CLIENT),
+				List.of(BackOfficeOperation.CREATE_CORPORATE_USER, BackOfficeOperation.CREATE_INDIVIDUAL_CLIENT,
+						BackOfficeOperation.BULK_ONBOARD_INDIVIDUALS),
 				BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION);
+	}
+
+	@Test
+	@DisplayName("a username inside a pending file of individuals is refused too — the file is one more create")
+	void refusesUsernamePendingInsideAFile() {
+		pendingCreates(pending(BackOfficeOperation.BULK_ONBOARD_INDIVIDUALS,
+				"{\"fileName\":\"f.csv\",\"rows\":[{\"username\":\"a.one\"},{\"username\":\"B.Two\"}]}"));
+
+		assertThatThrownBy(() -> guard.requireNotPending("b.two"))
+				.isInstanceOf(ValidationException.class)
+				.hasMessageContaining("already awaiting approval");
+	}
+
+	@Test
+	@DisplayName("a company name inside a pending file of corporates is refused, ignoring case; other names pass")
+	void refusesCorporateNamePendingInsideAFile() throws Exception {
+		when(repository.findAllByOperationInAndStatus(anyCollection(),
+				eq(BackOfficeChangeRequestStatus.PENDING_AUTHORIZATION))).thenReturn(List.of(
+				pending(BackOfficeOperation.BULK_ONBOARD_CORPORATES, "{\"rows\":[{\"name\":\"Acme (Pvt) Ltd\"}]}"),
+				pending(BackOfficeOperation.BULK_ONBOARD_CORPORATES, "not json")));
+
+		assertThatThrownBy(() -> guard.requireCorporateNameNotPending("  acme (pvt) ltd "))
+				.isInstanceOf(ValidationException.class)
+				.hasMessageContaining("acme (pvt) ltd")
+				.hasMessageContaining("already awaiting approval");
+		guard.requireCorporateNameNotPending("Other Co");
+		guard.requireCorporateNameNotPending(" ");
 	}
 }
