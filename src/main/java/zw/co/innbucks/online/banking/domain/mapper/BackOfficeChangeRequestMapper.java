@@ -65,6 +65,7 @@ public class BackOfficeChangeRequestMapper {
 				.rejectedReason(request.getRejectedReason())
 				.createdResourceId(request.getCreatedResourceId())
 				.failureMessage(request.getFailureMessage())
+				.outcome(request.getOutcome() == null ? null : mask(request.getOutcome()))
 				.processed(request.getProcessed())
 				.approvedBy(request.getApprovedBy())
 				.rejectedBy(request.getRejectedBy())

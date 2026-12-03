@@ -196,6 +196,11 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.POST, "/api/back-office/onboarding/client/*/user",
 								"/api/back-office/onboarding/client/*/account")
 							.hasAnyAuthority("ROLE_ADMIN", "ONBOARDING_INITIATE")
+						// Onboarding from a file (template, check, submit) is the same capture, many rows at
+						// once. The check also asks the bank about every account, so it is a capture's
+						// authority, not a viewer's.
+						.requestMatchers("/api/back-office/onboarding/bulk/**")
+							.hasAnyAuthority("ROLE_ADMIN", "ONBOARDING_INITIATE")
 						.requestMatchers(HttpMethod.POST, "/api/back-office/onboarding/requests/initiate/approval",
 								"/api/back-office/onboarding/requests/approve",
 								"/api/back-office/onboarding/requests/reject",

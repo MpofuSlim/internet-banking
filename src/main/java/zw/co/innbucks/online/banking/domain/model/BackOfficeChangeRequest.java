@@ -117,6 +117,13 @@ public class BackOfficeChangeRequest extends AbstractEntity {
 	@Column(columnDefinition = "text")
 	private String failureMessage;
 
+	/**
+	 * What became of each row of a file request (bulk onboarding), as JSON: one entry per row, applied
+	 * or not, with the client it created. Null for every single-record operation.
+	 */
+	@Column(columnDefinition = "text")
+	private String outcome;
+
 	/** When the approval callback ran — decision time and execution time are not the same instant. */
 	private LocalDateTime processed;
 
