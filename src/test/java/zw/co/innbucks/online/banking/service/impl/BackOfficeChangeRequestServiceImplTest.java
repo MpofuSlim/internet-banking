@@ -41,6 +41,7 @@ import zw.co.innbucks.online.banking.repository.BackOfficeChangeRequestRepositor
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BackOfficeChangeHandler;
+import zw.co.innbucks.online.banking.service.ClientNotice;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
@@ -87,6 +88,7 @@ class BackOfficeChangeRequestServiceImplTest {
 	private static final String AFFECTED_ID = "created-entity-1";
 
 	@Mock private BackOfficeChangeRequestRepository repository;
+	@Mock private ClientChangeNotices clientNotices;
 	@Mock private ActionService                     actionService;
 	@Mock private AuthorizationService              authorizationService;
 	@Mock private AuditEventPublisher               auditEventPublisher;
@@ -162,7 +164,7 @@ class BackOfficeChangeRequestServiceImplTest {
 		service = new BackOfficeChangeRequestServiceImpl(repository, List.of(handler), actionService,
 				authorizationService, approvalDelegator, auditEventPublisher, notificationService,
 				userService, participantService, new BackOfficeChangeRequestMapper(new ObjectMapper()),
-				serviceConfig, systemSettingService, new ObjectMapper());
+				serviceConfig, systemSettingService, new ObjectMapper(), clientNotices);
 
 		// The crud base's put() re-reads by id before merging, so findById must hand back whatever was
 		// last saved — a stand-in for the row the database would hold.
@@ -426,6 +428,26 @@ class BackOfficeChangeRequestServiceImplTest {
 			assertAudited(AuditAction.CLIENT_MAINTENANCE_REQUEST_COMPLETED);
 		}
 
+		@Test
+		@DisplayName("with dual control switched off the client is still told, read before the change applies")
+		void killSwitchStillTellsTheClient() throws Exception {
+
+			when(serviceConfig.isOnboardingMakerCheckerEnabled()).thenReturn(false);
+			MockSecurityContext.setUserWithIdAndPermissions(MAKER_ID,
+					SystemPermission.CLIENT_MAINTAIN_INITIATE, SystemPermission.CORPORATE_USERS_MANAGE);
+			var notices = List.of(ClientNotice.to("Jane", "Your online banking details have been changed.",
+					"jane@client.test"));
+			when(clientNotices.prepare(any(BackOfficeChangeRequest.class))).thenAnswer(inv -> {
+				assertThat(handler.executions).as("read from the record BEFORE it changes").isZero();
+				return notices;
+			});
+
+			service.submit(BackOfficeOperation.UPDATE_USER_DETAILS, CLIENT_ID, TARGET_ID, "Jane Doe",
+					Map.of("firstName", "Jane"));
+
+			verify(clientNotices).sendAfterCommit(notices);
+		}
+
 		/**
 		 * The capture authority is granted in the deploy window to every role that held ANY of the old
 		 * manage permissions, because the URL demands it whether or not dual control is on. With the
@@ -678,6 +700,30 @@ class BackOfficeChangeRequestServiceImplTest {
 		}
 
 		/**
+		 * The client hears about a change to their own profile from the bank, not by noticing it. The
+		 * facts are read before the handler runs (a removed account cannot be read afterwards) and the
+		 * email is handed over only once the change applied.
+		 */
+		@Test
+		@DisplayName("tells the client once the approved change has applied")
+		void tellsTheClientOnceApplied() {
+
+			approvalSucceeds(approvedAction());
+			var notices = List.of(ClientNotice.to("Jane", "Your online banking details have been changed.",
+					"jane@client.test"));
+			when(clientNotices.prepare(any(BackOfficeChangeRequest.class))).thenAnswer(inv -> {
+				assertThat(handler.executions).as("read from the record BEFORE it changes").isZero();
+				return notices;
+			});
+
+			service.processApproval(ActionApprovalRequest.builder()
+					.actionId("action-1").reference("REF001").token("123456")
+					.status(ApprovalStatus.APPROVED).build());
+
+			verify(clientNotices).sendAfterCommit(notices);
+		}
+
+		/**
 		 * A request waits in the queue for as long as it takes somebody to look at it, and in that time
 		 * another officer may have changed the very record it edits. Applying the stale capture would
 		 * silently undo their change with no trace that anything was overwritten.
@@ -783,6 +829,24 @@ class BackOfficeChangeRequestServiceImplTest {
 			assertThat(failure).isPresent();
 			// A failure recorded as a success is a failure nobody will ever search for.
 			assertThat(failure.get().getResult()).isEqualTo(AuditResult.FAILURE);
+		}
+
+		@Test
+		@DisplayName("a change that did not apply tells the client nothing")
+		void aFailedChangeTellsTheClientNothing() {
+
+			approvalSucceeds(approvedAction());
+			handler.executeFailure = new IllegalStateException("bank rejected the account");
+			when(clientNotices.prepare(any(BackOfficeChangeRequest.class))).thenReturn(List.of(
+					ClientNotice.to("Jane", "An account has been linked to your online banking profile.",
+							"jane@client.test")));
+
+			var result = service.processApproval(ActionApprovalRequest.builder()
+					.actionId("action-1").reference("REF001").token("123456")
+					.status(ApprovalStatus.APPROVED).build());
+
+			assertThat(result.getStatus()).isEqualTo(BackOfficeChangeRequestStatus.FAILED);
+			verify(clientNotices, never()).sendAfterCommit(any());
 		}
 
 		/**
@@ -1171,6 +1235,6 @@ class BackOfficeChangeRequestServiceImplTest {
 		service = new BackOfficeChangeRequestServiceImpl(repository, List.of(replacement), actionService,
 				authorizationService, approvalDelegator, auditEventPublisher, notificationService,
 				userService, participantService, new BackOfficeChangeRequestMapper(new ObjectMapper()),
-				serviceConfig, systemSettingService, new ObjectMapper());
+				serviceConfig, systemSettingService, new ObjectMapper(), clientNotices);
 	}
 }

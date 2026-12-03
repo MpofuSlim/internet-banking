@@ -119,6 +119,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	private final ServiceConfig                 serviceConfig;
 	private final SystemSettingService          systemSettingService;
 	private final ObjectMapper                  objectMapper;
+	private final ClientChangeNotices           clientNotices;
 
 	public BackOfficeChangeRequestServiceImpl(BackOfficeChangeRequestRepository repository,
 	                                          List<BackOfficeChangeHandler> handlerBeans,
@@ -132,7 +133,8 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	                                          BackOfficeChangeRequestMapper mapper,
 	                                          ServiceConfig serviceConfig,
 	                                          SystemSettingService systemSettingService,
-	                                          ObjectMapper objectMapper) {
+	                                          ObjectMapper objectMapper,
+	                                          ClientChangeNotices clientNotices) {
 
 		this.repository = repository;
 		this.actionService = actionService;
@@ -146,6 +148,7 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 		this.serviceConfig = serviceConfig;
 		this.systemSettingService = systemSettingService;
 		this.objectMapper = objectMapper;
+		this.clientNotices = clientNotices;
 		handlerBeans.forEach(handler -> handlers.put(handler.operation(), handler));
 	}
 
@@ -403,6 +406,8 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 	private ActionResponseDto applyDirectly(OperationProfile profile, BackOfficeChangeHandler handler,
 	                                        BackOfficeChangeRequest request) throws ValidationException {
 
+		// Read before the change: a removed account or a replaced email cannot be read afterwards.
+		var notices = clientNotices.prepare(request);
 		var affectedId = handler.execute(request);
 
 		var event = AuditEvent.builder()
@@ -416,6 +421,8 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 		event.with("displayName", request.getDisplayName());
 		event.with("approvalRequired", false);
 		auditEventPublisher.publish(event);
+
+		clientNotices.sendAfterCommit(notices);
 
 		return ActionResponseDto.builder()
 				.resourceId(affectedId)
@@ -794,6 +801,9 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 					throw new ValidationException(TARGET_MOVED);
 				}
 
+				// The client's email is worked out from the record as it stands now and sent only once the
+				// change commits — last in this block, so a change that ends FAILED tells the client nothing.
+				var notices = clientNotices.prepare(request);
 				var affectedId = handler.execute(request);
 
 				request.setStatus(BackOfficeChangeRequestStatus.COMPLETED);
@@ -817,6 +827,8 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 				event.with("capturedBy", request.getCreatedBy());
 				event.with("capturedByName", fullNameOf(request.getCreatedBy()));
 				auditEventPublisher.publish(event);
+
+				clientNotices.sendAfterCommit(notices);
 
 			} catch (Exception e) {
 				var explained = explain(e);

@@ -19,7 +19,7 @@ Every container is capped, so the stack can never take more than about 5.3 GB.
 | `app` | online-banking, built from the commit in `VERSION` | nginx, through `127.0.0.1:17095` |
 | `stand-ins` | the seven upstream stand-ins | the app only (they share one network) |
 | `postgres` | the app's own database, volume `pgdata` | the stack only |
-| `mail` | Mailpit: catches every email and sends nothing on | `/ib-admin/mailpit/` on the site |
+| `mail` | Mailpit: catches every email; forwards real ones as `MAIL_RELAY_TO` says (see Real email) | `/ib-admin/mailpit/` on the site |
 
 nginx (`/etc/nginx/conf.d/ib-admin-staging.conf`, a copy of `nginx/` here) ends HTTPS. A request
 reaches the app only if it comes from an address in `/etc/nginx/ib-admin-staging/allow.conf` OR
@@ -114,12 +114,20 @@ address the mail catcher accepts.
 - On a fresh database, the first sign-in asks the admin to accept the terms before any page opens.
 - Make each person their own user (Users screen). Their welcome link arrives in the mail catcher.
 
-## Real email for a chosen few
+## Real email
 
-Every email lands in the test inbox. Emails addressed to the people listed in `MAIL_RELAY_TO` in
-`~/internet-banking/.env` (comma-separated) are also forwarded for real, through Amazon SES
-(`email-smtp.eu-west-1.amazonaws.com:587`, as `banking@innbucks.co.zw`). Forwarding goes ONLY to those
-addresses: SES refuses any other, even an email someone releases by hand from the inbox.
+Every email lands in the test inbox. `MAIL_RELAY_TO` in `~/internet-banking/.env` decides which are also
+forwarded for real, through Amazon SES (`email-smtp.eu-west-1.amazonaws.com:587`, as
+`banking@innbucks.co.zw`):
+
+- `MAIL_RELAY_TO=*` (staging since 2026-12-03): every address. Clients created on staging get their
+  Welcome email and the emails telling them about approved changes to their profile. Addresses at
+  made-up test domains (`example.com/.net/.org`, `.test`, `.invalid`, `.example`, `.localhost`, `.local`)
+  are never sent, so SES does not collect bounces for them; they stay in the test inbox.
+- `MAIL_RELAY_TO=a@x.com,b@y.com`: ONLY those addresses. Every other email stays in the test inbox, and
+  even an email someone releases by hand from the inbox is refused.
+
+So on staging, type a real address only for a client who should really receive the emails.
 
 It needs SES SMTP credentials. Add them on the box with this command, which asks for them without
 showing them and then restarts the mail catcher:

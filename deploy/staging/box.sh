@@ -29,15 +29,24 @@ if [ ! -s mailpit-users ]; then
   chmod 644 mailpit-users
 fi
 
-# Real email for a chosen few. With MAIL_RELAY_USERNAME, MAIL_RELAY_PASSWORD (Amazon SES SMTP credentials)
-# and MAIL_RELAY_TO (comma-separated addresses) in .env, the mail catcher also forwards every email
-# addressed to one of MAIL_RELAY_TO, and refuses to send anything anywhere else, even when someone
-# releases a caught email by hand. If any of the three is missing, nothing leaves the box.
+# Real email. With MAIL_RELAY_USERNAME, MAIL_RELAY_PASSWORD (Amazon SES SMTP credentials) and
+# MAIL_RELAY_TO in .env, the mail catcher also forwards emails for real:
+#   MAIL_RELAY_TO=a@x.com,b@y.com  forwards only email addressed to those people, and refuses to send
+#                                  anywhere else, even when someone releases a caught email by hand;
+#   MAIL_RELAY_TO=*                forwards email to ANY address (clients created on staging get their
+#                                  welcome and profile emails), except made-up test domains, which are
+#                                  never sent so SES does not collect bounces.
+# If any of the three is missing, nothing leaves the box.
 env_value() { sed -n "s/^$1=//p" .env | tail -1; }
 export MAIL_RELAY_CONFIG="" MAIL_RELAY_MATCHING=""
+MAIL_RELAY_BLOCKED='(?i)(@example[.](com|net|org)|[.](test|invalid|example|localhost|local))$'
 : > mailpit-relay.yaml
 if [ -n "$(env_value MAIL_RELAY_USERNAME)" ] && [ -n "$(env_value MAIL_RELAY_PASSWORD)" ] && [ -n "$(env_value MAIL_RELAY_TO)" ]; then
-  MAIL_RELAY_MATCHING="^($(env_value MAIL_RELAY_TO | tr ',' '\n' | sed 's/^ *//; s/ *$//; /^$/d; s/[.]/\\./g' | paste -sd'|' -))\$"
+  if [ "$(env_value MAIL_RELAY_TO | tr -d ' ')" = "*" ]; then
+    MAIL_RELAY_MATCHING="@"
+  else
+    MAIL_RELAY_MATCHING="^($(env_value MAIL_RELAY_TO | tr ',' '\n' | sed 's/^ *//; s/ *$//; /^$/d; s/[.]/\\./g' | paste -sd'|' -))\$"
+  fi
   {
     echo "host: ${MAIL_RELAY_HOST:-email-smtp.eu-west-1.amazonaws.com}"
     echo "port: ${MAIL_RELAY_PORT:-587}"
@@ -46,9 +55,15 @@ if [ -n "$(env_value MAIL_RELAY_USERNAME)" ] && [ -n "$(env_value MAIL_RELAY_PAS
     echo "username: '$(env_value MAIL_RELAY_USERNAME)'"
     echo "password: '$(env_value MAIL_RELAY_PASSWORD)'"
     echo "allowed-recipients: '$MAIL_RELAY_MATCHING'"
+    # Mailpit applies this to automatic forwarding as well as to a release by hand.
+    echo "blocked-recipients: '$MAIL_RELAY_BLOCKED'"
   } > mailpit-relay.yaml
   MAIL_RELAY_CONFIG=/etc/mailpit/relay.yaml
-  echo "Real email is on for: $(env_value MAIL_RELAY_TO)"
+  if [ "$MAIL_RELAY_MATCHING" = "@" ]; then
+    echo "Real email is on for every address except made-up test domains"
+  else
+    echo "Real email is on for: $(env_value MAIL_RELAY_TO)"
+  fi
 fi
 
 export APP_TAG STAND_INS_TAG
