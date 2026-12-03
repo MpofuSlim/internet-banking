@@ -105,7 +105,9 @@ app:
     enabled: true
 
 service-config:
-  app-base-url: "https://ib-admin-staging.innbucks.co.zw/"
+  # Where the set-password link in Welcome and password-reset emails points: the admin frontend on Vercel,
+  # which serves /auth/change-password/{token} and sets the password through this backend.
+  app-base-url: "https://ibz-admin.vercel.app/"
   # The admin portal's backend: only back-office staff can sign in.
   staff-only: true
   # Only read when the database has no back-office participant yet: creates the first admin.
