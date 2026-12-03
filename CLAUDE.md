@@ -181,12 +181,17 @@ the rules are below.
      disable or quarantine a test.
    - **Review comments:** do the small asks; take design asks to Tawanda as a
      proposal.
-   - **Merge:** squash only, on Tawanda's go.
+   - **Merge:** squash only, and automatically: as soon as every check on the
+     PR's head is green, merge it, with no need to wait for Tawanda's go (owner
+     rule, 2026-12-02, every repo).
 8. **After the merge.**
    - **Check every run on the merge commit:**
      `gh api "repos/MpofuSlim/internet-banking/actions/runs?head_sha=<merge sha>"`.
-   - **Green:** move a Task or Story to Done. A Bug waits for Tawanda's staging
-     test.
+   - **Green:** deploy to STAGING yourself at once, with no need for Tawanda
+     (owner rule, 2026-12-02: "run it on staging from now on...no need for my
+     intervention"), then tell Tawanda what was deployed, the rollback and the
+     checks. Give Tawanda the production steps to run. Move a Task or Story to Done. A Bug
+     waits for Tawanda's staging test.
    - **Red:** fix forward in a new PR.
      - A red image scan on a new OS CVE is fixed by raising that package's
        minimum version in the Dockerfile, with the CVE named in the comment above
@@ -206,8 +211,20 @@ the rules are below.
    A change with no client surface needs no guide; say so. A Markdown file
    Tawanda asks for directly (a process doc, a summary) is sent as asked.
 10. **Deploy:** this repo's own release procedure, with `CHANGELOG.md` updated in its house style; note what is running before you deploy, so the rollback is known.
-    - Staging first, with the functional checks the PR lists.
-    - Production at a quiet time, never during a live event or a big on-sale.
+    - **Staging: Claude runs it** (owner rule, 2026-12-02), with the functional
+      checks the PR lists, on `innbucks-ticketing-staging` (`~/internet-banking`,
+      Compose project `internet-banking`; it moved there from `innbucks-cbs-staging`
+      on 2026-12-02, and nothing of it is left on cbs-staging). Work through the
+      Remote Control folder on Tawanda's Mac. From a clean checkout of `main`, run
+      `sh deploy/staging/deploy.sh`: it builds, uploads, and runs `box.sh up`, which
+      builds with plain `docker build` (Compose cannot build on that box) and
+      starts the stack. Then run `python3 check.py` on the box.
+      `deploy/staging/README.md` has the rest. Leave the other stacks on that box
+      (ticketing's k3s and its nginx sites) alone.
+      Nothing else on the box changes without Tawanda's yes, and no secret is
+      ever printed.
+    - **Production: Tawanda runs it**, from the commands Claude hands over, at a
+      quiet time, never during a live event or a big on-sale.
     - New features stay switched off in production until staging has proved
       them.
 
