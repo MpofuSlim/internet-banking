@@ -1,0 +1,83 @@
+# online-banking on the staging box: the app, its own Postgres, a mail catcher and the stand-ins for
+# the seven upstream services. NOTHING HERE MOVES REAL MONEY: every bank, wallet and switch is a
+# stand-in that keeps its books in memory. See README.md beside this file.
+name: internet-banking
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    # Every container here is capped, so this stack can never take more than about 5.3 GB from the
+    # box it shares (the ticketing services on k3s; the box has no swap).
+    mem_limit: 1g
+    environment:
+      POSTGRES_DB: online_banking
+      POSTGRES_USER: online_banking
+      POSTGRES_PASSWORD: ${OB_DB_PASSWORD:?set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs only when the volume is empty: the audit trail's partitioned table must exist before
+      # the app's first start, or Hibernate creates the wrong shape (docs/db/audit-trail.sql).
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U online_banking -d online_banking"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # Catches every email (sign-in codes, welcome links) and delivers nothing onward. Its inbox is at
+  # /ib-admin/mailpit/ (the same path on every route in), guarded by its own password (mailpit-users).
+  mail:
+    image: axllent/mailpit:v1.34.0
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      MP_WEBROOT: /ib-admin/mailpit/
+      MP_UI_AUTH_FILE: /etc/mailpit/users
+      MP_MAX_MESSAGES: "5000"
+      # Real email for a chosen few (box.sh sets these, see README): every email addressed to one of
+      # MAIL_RELAY_TO is also forwarded through Amazon SES. Empty = nothing leaves the box.
+      MP_SMTP_RELAY_CONFIG: ${MAIL_RELAY_CONFIG:-}
+      MP_SMTP_RELAY_MATCHING: ${MAIL_RELAY_MATCHING:-}
+    volumes:
+      - ./mailpit-users:/etc/mailpit/users:ro
+      - ./mailpit-relay.yaml:/etc/mailpit/relay.yaml:ro
+    ports:
+      - "127.0.0.1:18025:8025"
+
+  # The stand-ins answer only on 127.0.0.1 inside their own container, so the app joins that
+  # container's network (below) and finds them where it does on a laptop. Nothing outside the two
+  # can reach a stand-in. The app's ports are therefore published here.
+  stand-ins:
+    build: ./stand-ins
+    image: internet-banking/stand-ins:${STAND_INS_TAG:-latest}
+    restart: unless-stopped
+    mem_limit: 1g
+    ports:
+      - "127.0.0.1:17095:7095"   # the app (nginx proxies the site to this)
+      - "127.0.0.1:16095:6095"   # the app's health endpoint, for this box only
+
+  app:
+    build: ./app
+    image: internet-banking/online-banking:${APP_TAG:-latest}
+    restart: unless-stopped
+    network_mode: "service:stand-ins"
+    mem_limit: 3g
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mail:
+        condition: service_started
+      stand-ins:
+        condition: service_started
+    environment:
+      OB_DB_PASSWORD: ${OB_DB_PASSWORD:?set in .env}
+      OB_ADMIN_PASSWORD: ${OB_ADMIN_PASSWORD:?set in .env}
+    volumes:
+      - appdata:/app/data
+      - applogs:/var/log/apps
+
+volumes:
+  pgdata:
+  appdata:
+  applogs:
