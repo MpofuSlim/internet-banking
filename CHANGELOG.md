@@ -71,6 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Only the Operations Supervisor role can see and use the screen. Existing environments: run docs/db/wallet-outcome-process-role-grant.sql once after the upgrade has started, or the screen stays hidden from that role
 
 ### Changed
+- Online banking now uses the same version of the bank's shared core library as IT's own online banking (1.5.3), in place of a copy built only for this project
+  - Back office: the search on the STP Messages screen now asks the RTGS messaging service at its search address, with the amount range named the way that version names it
+  - Nothing else changes for staff or customers
 - ZIMRA: you are now told, on the ZIMRA Tax Accounts page, after registering and under the TIN on the ZIMRA Domestic Tax payment form, that you must first select InnBucks as your tax bank on the ZIMRA portal (website) before a tax payment through InnBucks can be made
 - Approving a tax or bill payment now confirms "Your payment was successful", where it used to say "Your transfer was successful"
 - Back office can no longer capture airtime or ZIMRA customs duty payments in the bank's own name. No screen offered this, but a direct request was accepted; it is now refused and recorded. The bank's domestic tax is paid from the new Payments → ZIMRA Domestic Tax screen
